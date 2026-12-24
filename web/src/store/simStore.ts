@@ -7,6 +7,7 @@ import {
 import type {
   Meta,
   ParamField,
+  PresetId,
   PresetInfo,
   Scenario,
   Stats,
@@ -46,6 +47,8 @@ interface SimState {
   fatalMessage: string | null;
   resultVersion: number;
   setScenario: (scenario: Scenario) => void;
+  /** 프리셋을 바꾸고 새 프리셋의 기본값으로 바로 계산한다. 치수를 이어받지 않는다(UI-SPEC). */
+  setPreset: (preset: PresetId) => void;
   /** 값을 그대로 시나리오에 넣어 요청한다. NaN과 범위 밖 값도 걸러지지 않는다(D-07). */
   setDim: (field: ParamField, value: number) => void;
   /** 시나리오에서 치수를 지워 코어의 기본값으로 돌아간다. */
@@ -107,6 +110,13 @@ export const useSimStore = create<SimState>()((set) => ({
   ...initialState,
   setScenario: (scenario) => {
     set((s) => ({ scenario, status: statusAfterRequest(s.status) }));
+    armComputingTimer();
+  },
+  setPreset: (preset) => {
+    set((s) => ({
+      scenario: { preset },
+      status: statusAfterRequest(s.status),
+    }));
     armComputingTimer();
   },
   setDim: (field, value) => {

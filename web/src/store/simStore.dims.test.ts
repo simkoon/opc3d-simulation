@@ -9,6 +9,7 @@ import type {
 } from "../compute/types";
 import {
   COMPUTING_INDICATOR_DELAY_MS,
+  getMask,
   resetSimStore,
   startEngine,
   stopEngine,
@@ -149,5 +150,28 @@ describe("simStore 치수 상태", () => {
     expect(useSimStore.getState().violations).toEqual([violation]);
     w.emit({ type: "result", seq: 3, result: ok(0.3) });
     expect(useSimStore.getState().violations).toEqual([]);
+  });
+
+  it("setPreset은 치수를 지우고 새 프리셋의 기본값으로 바로 요청한다", () => {
+    const w = boot();
+    useSimStore.getState().setDim("cd", 70);
+    useSimStore.getState().setDim("pitch", 90);
+    useSimStore.getState().setPreset("l_shape");
+    expect(useSimStore.getState().scenario).toEqual({ preset: "l_shape" });
+    expect(w.posted.at(-1)?.scenario).toEqual({ preset: "l_shape" });
+    expect(useSimStore.getState().status).toBe("recomputing");
+  });
+
+  it("결과의 mask 배열을 getMask로 읽고, mask가 없는 결과는 null이다", () => {
+    const w = boot();
+    expect(getMask()).toBeNull();
+    useSimStore.getState().setDim("cd", 61);
+    const mask = new Float32Array([0, 1]);
+    w.emit({
+      type: "result",
+      seq: 2,
+      result: { ...(ok(0.2) as Extract<ComputeResult, { ok: true }>), mask },
+    });
+    expect(getMask()).toBe(mask);
   });
 });

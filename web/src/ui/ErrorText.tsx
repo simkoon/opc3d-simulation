@@ -76,14 +76,23 @@ export function buildFieldErrors(violations: Violation[]): FieldErrors {
   return out;
 }
 
-/** 계산되지 않음 배지: 경고 아이콘, 상태 글자, 첫 위반 문장, 위반이 더 있으면 "외 n건" */
-export function NotComputedBadge({ violations }: { violations: Violation[] }) {
+/**
+ * 계산되지 않음 배지: 경고 아이콘, 상태 글자, 첫 위반 문장, 위반이 더 있으면 "외 n건".
+ * 마스크 패널에도 같은 배지가 붙으므로 testId로 두 배지를 구분한다.
+ */
+export function NotComputedBadge({
+  violations,
+  testId = "badge-not-computed",
+}: {
+  violations: Violation[];
+  testId?: string;
+}) {
   const first = violations[0];
   if (!first) return null;
   const more = violations.length - 1;
   return (
     <div
-      data-testid="badge-not-computed"
+      data-testid={testId}
       className="flex max-w-[90%] flex-col gap-1 border border-error bg-page px-4 py-2 text-error"
     >
       <div className="flex items-center gap-1 text-label font-semibold">

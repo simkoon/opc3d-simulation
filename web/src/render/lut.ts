@@ -55,3 +55,28 @@ export function aerialIndex(v: number): number {
   const i = Math.round((v / AERIAL_DISPLAY_MAX) * 255);
   return Math.max(0, Math.min(255, i));
 }
+
+// 마스크 컬러맵: 회색조 LUT. 투과율 0은 크롬(#111827, 어두움), 1은 투과(#FFFFFF, 밝음)이고 선형 보간이다.
+// 값은 면적 커버리지에서 온 0~1이라 서브픽셀 에지가 회색으로 보인다. 범위는 aerial처럼 고정이다.
+const MASK_DARK = parseHex("#111827");
+const MASK_LIGHT = parseHex("#ffffff");
+
+function buildMaskLut(): Uint8ClampedArray {
+  const lut = new Uint8ClampedArray(256 * 4);
+  for (let i = 0; i < 256; i++) {
+    const f = i / 255;
+    for (let c = 0; c < 3; c++) {
+      lut[i * 4 + c] = Math.round(MASK_DARK[c] * (1 - f) + MASK_LIGHT[c] * f);
+    }
+    lut[i * 4 + 3] = 255;
+  }
+  return lut;
+}
+
+export const maskLut: Uint8ClampedArray = buildMaskLut();
+
+/** 투과율(0~1)을 LUT 인덱스로 바꾼다. 범위 밖은 끝으로 모으고 유한하지 않은 값은 0이다. */
+export function maskIndex(v: number): number {
+  if (!Number.isFinite(v)) return 0;
+  return Math.max(0, Math.min(255, Math.round(v * 255)));
+}

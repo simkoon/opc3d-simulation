@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { AERIAL_DISPLAY_MAX, aerialIndex, aerialLut } from "./lut";
+import {
+  AERIAL_DISPLAY_MAX,
+  aerialIndex,
+  aerialLut,
+  maskIndex,
+  maskLut,
+} from "./lut";
 
 const rgb = (i: number) => [
   aerialLut[i * 4],
@@ -89,5 +95,61 @@ describe("aerialIndex", () => {
 
   it("색 범위는 이미지가 아니라 상수로 고정이다(절반 값은 128)", () => {
     expect(aerialIndex(AERIAL_DISPLAY_MAX / 2)).toBe(128);
+  });
+});
+
+describe("maskLut", () => {
+  const maskRgb = (i: number) => [
+    maskLut[i * 4],
+    maskLut[i * 4 + 1],
+    maskLut[i * 4 + 2],
+  ];
+  const maskHex = (i: number) =>
+    `#${maskRgb(i)
+      .map((c) => c.toString(16).padStart(2, "0"))
+      .join("")}`;
+  const maskLuma = (i: number) => {
+    const [r, g, b] = maskRgb(i);
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  };
+
+  it("길이 256x4이고 알파는 모두 255다", () => {
+    expect(maskLut).toBeInstanceOf(Uint8ClampedArray);
+    expect(maskLut.length).toBe(256 * 4);
+    for (let i = 0; i < 256; i++) expect(maskLut[i * 4 + 3]).toBe(255);
+  });
+
+  it("투과율 0은 크롬색 #111827, 1은 흰색이다", () => {
+    expect(maskHex(0)).toBe("#111827");
+    expect(maskHex(255)).toBe("#ffffff");
+  });
+
+  it("인덱스가 커질수록 휘도가 단조 증가한다", () => {
+    for (let i = 1; i < 256; i++) {
+      expect(maskLuma(i), `index ${i}`).toBeGreaterThan(maskLuma(i - 1));
+    }
+  });
+
+  it("절반 투과율은 두 끝의 중간색이다(채널당 1 이하 차이)", () => {
+    const mid = maskRgb(maskIndex(0.5));
+    const dark = [0x11, 0x18, 0x27];
+    mid.forEach((c, ch) => {
+      expect(Math.abs(c - (dark[ch] + 255) / 2)).toBeLessThanOrEqual(1);
+    });
+  });
+});
+
+describe("maskIndex", () => {
+  it("0은 0, 1은 255, 절반은 128이다", () => {
+    expect(maskIndex(0)).toBe(0);
+    expect(maskIndex(1)).toBe(255);
+    expect(maskIndex(0.5)).toBe(128);
+  });
+
+  it("범위 밖은 끝으로 모으고 유한하지 않은 값은 0이다", () => {
+    expect(maskIndex(-0.2)).toBe(0);
+    expect(maskIndex(7)).toBe(255);
+    expect(maskIndex(Number.NaN)).toBe(0);
+    expect(maskIndex(Number.POSITIVE_INFINITY)).toBe(0);
   });
 });

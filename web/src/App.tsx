@@ -1,11 +1,13 @@
 import { violationMessage } from "./i18n/errors";
 import { t } from "./i18n/t";
-import { aerialIndex, aerialLut } from "./render/lut";
-import { getAerial, retryEngine, useSimStore } from "./store/simStore";
+import { aerialIndex, aerialLut, maskIndex, maskLut } from "./render/lut";
+import { getAerial, getMask, retryEngine, useSimStore } from "./store/simStore";
 import { Controls } from "./ui/Controls";
 import { EngineError } from "./ui/EngineError";
 import { buildFieldErrors, NotComputedBadge } from "./ui/ErrorText";
 import { Heatmap } from "./ui/Heatmap";
+import { PlotPanel, ToneTile } from "./ui/PlotPanel";
+import { PresetPicker } from "./ui/PresetPicker";
 import { Stats } from "./ui/Stats";
 
 function Spinner() {
@@ -81,7 +83,8 @@ export function App() {
       </p>
 
       <main className="flex flex-col gap-6 px-4 py-6 min-[900px]:px-6 xl:flex-row xl:gap-8">
-        <aside className="w-full max-w-[480px] xl:w-80 xl:shrink-0">
+        <aside className="flex w-full max-w-[480px] flex-col gap-6 xl:w-80 xl:shrink-0">
+          <PresetPicker />
           <Controls fieldErrors={buildFieldErrors(violations)} />
         </aside>
 
@@ -92,47 +95,70 @@ export function App() {
             onRetry={retryEngine}
           />
         ) : (
-          <section className="flex w-full max-w-[480px] flex-col gap-3">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h2 className="m-0 text-body font-semibold">
-                  {t("panel.aerial.title")}
-                </h2>
-                <p className="m-0 text-body text-ink-secondary">
-                  {t("panel.aerial.subtitle")}
-                </p>
-              </div>
-              <div className="min-h-5 w-[120px] shrink-0">{slot}</div>
-            </div>
-            <Heatmap
-              testId="plot-aerial"
-              getData={getAerial}
-              width={meta?.display_grid[0] ?? 0}
-              height={meta?.display_grid[1] ?? 0}
-              lut={aerialLut}
-              toIndex={aerialIndex}
-              version={resultVersion}
-              dimmed={notComputed}
-              badge={
-                notComputed && hasData ? (
-                  <NotComputedBadge violations={violations} />
-                ) : null
+          // 마스크(왼쪽)와 aerial(오른쪽)은 같은 틀, 같은 플롯 크기로 나란히 놓는다(D-01).
+          // 900px 미만에서는 세로로 쌓는다.
+          <div className="grid w-full min-w-0 grid-cols-1 gap-6 min-[900px]:grid-cols-2">
+            <PlotPanel
+              title={t("panel.mask.title")}
+              subtitle={t("panel.mask.subtitle")}
+              plot={
+                <Heatmap
+                  testId="plot-mask"
+                  getData={getMask}
+                  width={meta?.display_grid[0] ?? 0}
+                  height={meta?.display_grid[1] ?? 0}
+                  lut={maskLut}
+                  toIndex={maskIndex}
+                  version={resultVersion}
+                  dimmed={notComputed}
+                  badge={
+                    notComputed && hasData ? (
+                      <NotComputedBadge
+                        violations={violations}
+                        testId="badge-not-computed-mask"
+                      />
+                    ) : null
+                  }
+                />
               }
-              empty={
-                notComputed ? (
-                  <>
-                    <p className="m-0 font-semibold text-ink">
-                      {t("empty.heading")}
-                    </p>
-                    <p className="m-0">{t("empty.body", { reason })}</p>
-                  </>
-                ) : (
-                  <p className="m-0">{t("empty.initial")}</p>
-                )
-              }
+              below={<ToneTile tone={meta?.tone ?? null} />}
             />
-            <Stats stats={stats} stale={notComputed} />
-          </section>
+            <PlotPanel
+              title={t("panel.aerial.title")}
+              subtitle={t("panel.aerial.subtitle")}
+              slot={slot}
+              plot={
+                <Heatmap
+                  testId="plot-aerial"
+                  getData={getAerial}
+                  width={meta?.display_grid[0] ?? 0}
+                  height={meta?.display_grid[1] ?? 0}
+                  lut={aerialLut}
+                  toIndex={aerialIndex}
+                  version={resultVersion}
+                  dimmed={notComputed}
+                  badge={
+                    notComputed && hasData ? (
+                      <NotComputedBadge violations={violations} />
+                    ) : null
+                  }
+                  empty={
+                    notComputed ? (
+                      <>
+                        <p className="m-0 font-semibold text-ink">
+                          {t("empty.heading")}
+                        </p>
+                        <p className="m-0">{t("empty.body", { reason })}</p>
+                      </>
+                    ) : (
+                      <p className="m-0">{t("empty.initial")}</p>
+                    )
+                  }
+                />
+              }
+              below={<Stats stats={stats} stale={notComputed} />}
+            />
+          </div>
         )}
       </main>
     </div>

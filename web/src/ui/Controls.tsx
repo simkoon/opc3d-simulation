@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { ParamField } from "../compute/types";
 import { fieldKey } from "../i18n/fields";
 import { formatDim } from "../i18n/format";
+import { fixedText } from "../i18n/presets";
 import { t } from "../i18n/t";
 import { scenarioDim, useSimStore } from "../store/simStore";
 import { NumberField } from "./NumberField.tsx";
@@ -124,6 +125,21 @@ export function Controls({ fieldErrors = {} }: ControlsProps) {
           >
             {t("controls.reset")}
           </button>
+          <section
+            aria-labelledby="fixed-title"
+            data-testid="fixed-dims"
+            className="flex flex-col gap-1"
+          >
+            <h3 id="fixed-title" className="m-0 text-body font-semibold">
+              {t("fixed.title")}
+            </h3>
+            <p
+              data-testid="fixed-dims-text"
+              className="m-0 text-body text-ink-secondary"
+            >
+              {fixedText(preset)}
+            </p>
+          </section>
         </>
       )}
     </section>
