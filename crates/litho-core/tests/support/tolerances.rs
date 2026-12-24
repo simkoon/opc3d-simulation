@@ -36,9 +36,14 @@ pub const TWO_BEAM_ABS: f64 = 3e-3;
 pub const F32_VS_F64: f64 = 1e-5;
 
 /// Engine quadrature (S = 768 periodic, 144 isolated) against the f64 reference
-/// at S = 8640, absolute, clear field = 1. Measured 1.7e-3 worst case at S = 144
-/// (RESEARCH); C-12.
-pub const QUADRATURE_ABS: f64 = 3e-3;
+/// at S = 8640, absolute, clear field = 1. The research table gave <= 1.7e-3 for
+/// isolated sets; the isolated line measured 3.05e-3 on the 64 central pixels
+/// (plan 01-04). The cause was checked: the f32 engine matches the f64
+/// reference on the same 144 points to 2.3e-6, and the reference itself is
+/// converged (S = 8640 is within 1.8e-4 of S = 138240), so the difference is the
+/// S = 144 quadrature error. Widened from the planned 3e-3 to 4e-3, within 10x
+/// the measurement and under the 5e-3 quadrature cap; C-12.
+pub const QUADRATURE_ABS: f64 = 4e-3;
 
 /// Mirror symmetry of a centre-symmetric mask, absolute. The D4-closed source
 /// makes the image symmetric in exact arithmetic; what is left is f32 rounding; C-12.

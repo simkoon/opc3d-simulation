@@ -7,10 +7,13 @@
 
 mod support;
 
-use litho_core::optics::{SOURCE_ANGLES_PERIODIC, SOURCE_RINGS_PERIODIC};
+use litho_core::optics::{
+    SOURCE_ANGLES_ISOLATED, SOURCE_ANGLES_PERIODIC, SOURCE_RINGS_ISOLATED, SOURCE_RINGS_PERIODIC,
+};
 use litho_core::{
-    Complex64, GridSpec, Mask, OpticalConditions, Rect, SourcePoint, abbe_aerial, annular_points,
-    mask_spectrum,
+    Complex32, Complex64, DISPLAY_UPSAMPLE, GridSpec, LithoError, Magnification, Mask, MaskNm,
+    OpticalConditions, Rect, SourcePoint, TileKind, WaferNm, abbe_aerial, annular_points,
+    fft2_forward, fft2_inverse, mask_spectrum, sample_bandlimited, smooth_ceil,
 };
 use support::reference_f64 as rf;
 use support::summary::{self, Entry};
@@ -93,6 +96,18 @@ fn engine_image(grid: &GridSpec, pat: &Pat, n_r: usize, n_phi: usize) -> Vec<f32
 
 fn periodic_image(grid: &GridSpec, pat: &Pat) -> Vec<f32> {
     engine_image(grid, pat, SOURCE_RINGS_PERIODIC, SOURCE_ANGLES_PERIODIC)
+}
+
+fn isolated_image(grid: &GridSpec, pat: &Pat) -> Vec<f32> {
+    engine_image(grid, pat, SOURCE_RINGS_ISOLATED, SOURCE_ANGLES_ISOLATED)
+}
+
+/// Isolated chrome line of width `cd` on the 4096 nm tile, bright background.
+fn isolated_line(cd: f64) -> Pat {
+    Pat {
+        bg: 1.0,
+        rects: vec![(-cd / 2.0, -2048.0, cd / 2.0, 2048.0, 0.0)],
+    }
 }
 
 /// Dense chrome line, bright background: line centred on the origin, full cell height.
@@ -452,5 +467,813 @@ mod summary_selftest {
         assert_eq!(tests.len(), 2);
         let a = tests.iter().find(|t| t["id"] == "selftest_a").unwrap();
         assert_eq!(a["status"], "fail");
+    }
+}
+
+mod invariances {
+    //! O-4: symmetry, translation and orientation of the image.
+    //! see docs/CONVENTIONS.md C-03 (axes), C-04 (sample position).
+    use super::*;
+    use proptest::prelude::*;
+    use proptest::test_runner::{Config, TestRunner};
+    use std::sync::{Mutex, OnceLock};
+
+    /// Largest violation of mirror symmetry in x and y (and, if asked, of the transpose).
+    fn symmetry_error(image: &[f32], n: usize, transpose: bool) -> f64 {
+        let mut worst = 0.0f64;
+        for r in 0..n {
+            for i in 0..n {
+                let v = image[r * n + i];
+                worst = worst.max((v - image[r * n + (n - 1 - i)]).abs() as f64);
+                worst = worst.max((v - image[(n - 1 - r) * n + i]).abs() as f64);
+                if transpose {
+                    worst = worst.max((v - image[i * n + r]).abs() as f64);
+                }
+            }
+        }
+        worst
+    }
+
+    #[test]
+    fn centre_symmetric_masks_give_symmetric_images_c04() {
+        let grid = GridSpec::isolated(&O).unwrap();
+        assert_eq!(grid.nx(), grid.ny());
+        let n = grid.nx();
+        let cases = [
+            ("line", isolated_line(60.0), false),
+            (
+                "contact",
+                Pat {
+                    bg: 0.0,
+                    rects: vec![(-30.0, -30.0, 30.0, 30.0, 1.0)],
+                },
+                true,
+            ),
+        ];
+        for (name, pat, transpose) in cases {
+            let image = isolated_image(&grid, &pat);
+            let worst = symmetry_error(&image, n, transpose);
+            summary::record(Entry::at_most(
+                &format!("invariances_symmetry_{name}"),
+                REQ,
+                &format!(
+                    "max asymmetry of the {name} image (x flip, y flip{})",
+                    if transpose { ", transpose" } else { "" }
+                ),
+                worst,
+                tol::SYMMETRY_ABS,
+                "O-4(a): D4-closed source and pixel-centre sampling make the image symmetric",
+            ));
+            assert!(worst <= tol::SYMMETRY_ABS, "{name}: {worst:e}");
+        }
+    }
+
+    fn base_rect() -> (f64, f64, f64, f64) {
+        (-30.0, -100.0, 30.0, 100.0)
+    }
+
+    fn rect_pat(dx: f64, dy: f64) -> Pat {
+        let (x0, y0, x1, y1) = base_rect();
+        Pat {
+            bg: 1.0,
+            rects: vec![(x0 + dx, y0 + dy, x1 + dx, y1 + dy, 0.0)],
+        }
+    }
+
+    fn base_image() -> &'static (GridSpec, Vec<f32>) {
+        static BASE: OnceLock<(GridSpec, Vec<f32>)> = OnceLock::new();
+        BASE.get_or_init(|| {
+            let grid = GridSpec::isolated(&O).unwrap();
+            let image = isolated_image(&grid, &rect_pat(0.0, 0.0));
+            (grid, image)
+        })
+    }
+
+    fn read(grid: &GridSpec, image: &[f32], x: f64, y: f64) -> f64 {
+        sample_bandlimited(
+            image,
+            grid.nx(),
+            grid.ny(),
+            grid.lx_nm(),
+            grid.ly_nm(),
+            x,
+            y,
+        ) as f64
+    }
+
+    #[test]
+    fn a_shifted_mask_gives_a_shifted_image_c04() {
+        let (grid, base) = base_image();
+        let worst = Mutex::new(0.0f64);
+        let mut runner = TestRunner::new(Config {
+            cases: 32,
+            failure_persistence: None,
+            ..Config::default()
+        });
+        let strategy = (
+            -20.0f64..20.0,
+            -20.0f64..20.0,
+            -150.0f64..150.0,
+            -250.0f64..250.0,
+        );
+        runner
+            .run(&strategy, |(dx, dy, x, y)| {
+                let shifted = isolated_image(grid, &rect_pat(dx, dy));
+                let a = read(grid, base, x, y);
+                let b = read(grid, &shifted, x + dx, y + dy);
+                let d = (a - b).abs();
+                let mut w = worst.lock().unwrap();
+                *w = w.max(d);
+                prop_assert!(
+                    d <= tol::TRANSLATION_ABS,
+                    "shift ({dx}, {dy}) at ({x}, {y}): {d:e}"
+                );
+                Ok(())
+            })
+            .unwrap_or_else(|e| {
+                let w = *worst.lock().unwrap();
+                summary::record(Entry::at_most(
+                    "invariances_translation",
+                    REQ,
+                    "max |I_shifted(x + d) - I_base(x)| over 32 random shifts (failed run)",
+                    w,
+                    tol::TRANSLATION_ABS,
+                    "O-4(b): a spectrum phase moves the image by exactly the shift",
+                ));
+                panic!("{e}");
+            });
+        let w = *worst.lock().unwrap();
+        summary::record(Entry::at_most(
+            "invariances_translation",
+            REQ,
+            "max |I_shifted(x + d) - I_base(x)| over 32 random shifts, off-grid d in +-20 nm",
+            w,
+            tol::TRANSLATION_ABS,
+            "O-4(b): a spectrum phase moves the image by exactly the shift",
+        ));
+    }
+
+    #[test]
+    fn the_shift_test_can_tell_a_moved_image_from_a_fixed_one_c04() {
+        // Negative control: reading the shifted image at the *unshifted* point
+        // must differ clearly, otherwise the translation test proves nothing.
+        let (grid, base) = base_image();
+        let shifted = isolated_image(grid, &rect_pat(7.3, 0.0));
+        let worst = (0..40)
+            .map(|i| {
+                let x = -60.0 + 3.0 * i as f64;
+                (read(grid, base, x, 0.0) - read(grid, &shifted, x, 0.0)).abs()
+            })
+            .fold(0.0, f64::max);
+        summary::record(Entry::at_least(
+            "invariances_translation_control",
+            REQ,
+            "max |I_shifted(x) - I_base(x)| for a 7.3 nm shift (the image must move)",
+            worst,
+            1e-2,
+            "negative control of O-4(b)",
+        ));
+        assert!(worst > 1e-2, "{worst}");
+    }
+
+    /// Centroid in nm of the weights `w(I)`; `image` is `[iy][ix]` on `grid`.
+    fn centroid(grid: &GridSpec, image: &[f32], weight: impl Fn(f64) -> f64) -> (f64, f64) {
+        let (nx, ny) = (grid.nx(), grid.ny());
+        let (mut sw, mut sx, mut sy) = (0.0f64, 0.0f64, 0.0f64);
+        for iy in 0..ny {
+            for ix in 0..nx {
+                let w = weight(image[iy * nx + ix] as f64);
+                sw += w;
+                sx += w * centre(ix, grid.lx_nm(), nx);
+                sy += w * centre(iy, grid.ly_nm(), ny);
+            }
+        }
+        (sx / sw, sy / sw)
+    }
+
+    /// Weight of the dark core only: the centroid must not depend on the faint,
+    /// mixed-sign ringing far from the pattern, which the periodic tile cuts
+    /// off asymmetrically when the pattern is 300 nm off centre.
+    fn dark_core(i: f64) -> f64 {
+        (0.8 - i).max(0.0)
+    }
+
+    #[test]
+    fn an_off_centre_rectangle_images_where_it_is_not_mirrored_c03() {
+        // The kernel golden cannot see an x mirror (RESEARCH Pitfall 1); this
+        // asymmetric placement is the test that can. x and y differ (300, 150).
+        let grid = GridSpec::isolated(&O).unwrap();
+        let pat = Pat {
+            bg: 1.0,
+            rects: vec![(200.0, 100.0, 400.0, 200.0, 0.0)],
+        };
+        let image = isolated_image(&grid, &pat);
+        let (cx, cy) = centroid(&grid, &image, dark_core);
+        let err = (cx - 300.0).abs().max((cy - 150.0).abs());
+        summary::record(Entry::at_most(
+            "invariances_direction",
+            REQ,
+            "max centroid error in nm of a 200 x 100 chrome rectangle centred at (+300, +150), weights max(0, 0.8 - I)",
+            err,
+            2.0,
+            "O-4(c): C-03 row 0 is the smallest y, column 0 the smallest x; an x mirror, y mirror or transpose moves the centroid by hundreds of nm",
+        ));
+        assert!(err <= 2.0, "centroid ({cx}, {cy}) wanted (300, 150)");
+
+        // The plan's literal (1 - I) weights over the whole tile, reported for
+        // transparency: the far ringing and the tile edge bias it by about 12 nm.
+        let (fx, fy) = centroid(&grid, &image, |i| 1.0 - i);
+        summary::record(Entry::report(
+            "invariances_direction_full_tile_weights",
+            REQ,
+            "max centroid error in nm with weights (1 - I) over the whole 4096 nm tile",
+            (fx - 300.0).abs().max((fy - 150.0).abs()),
+            "report: tile-edge truncation of far ringing, not an orientation error (see mirror check)",
+        ));
+
+        // The image is mirror symmetric about the rectangle's own centre,
+        // which is why the centroid above is trustworthy.
+        let read = |x: f64, y: f64| {
+            sample_bandlimited(
+                &image,
+                grid.nx(),
+                grid.ny(),
+                grid.lx_nm(),
+                grid.ly_nm(),
+                x,
+                y,
+            ) as f64
+        };
+        let mut mirror = 0.0f64;
+        for u in [0.0, 50.0, 100.0, 200.0, 400.0] {
+            for v in [0.0, 30.0, 80.0, 150.0] {
+                let a = read(300.0 + u, 150.0 + v);
+                mirror = mirror
+                    .max((a - read(300.0 - u, 150.0 + v)).abs())
+                    .max((a - read(300.0 + u, 150.0 - v)).abs());
+            }
+        }
+        summary::record(Entry::at_most(
+            "invariances_direction_mirror_about_centre",
+            REQ,
+            "max |I(c + u, c + v) - I(c - u, c + v)| and the y analogue, c = (300, 150)",
+            mirror,
+            tol::TRANSLATION_ABS,
+            "O-4(a) about the rectangle's own centre; f32 rounding",
+        ));
+        assert!(mirror <= tol::TRANSLATION_ABS, "{mirror:e}");
+
+        // Negative controls: the same check must fail for each wrong orientation.
+        let (nx, ny) = (grid.nx(), grid.ny());
+        let mut x_mirror = image.clone();
+        let mut y_mirror = image.clone();
+        let mut transposed = image.clone();
+        for iy in 0..ny {
+            for ix in 0..nx {
+                x_mirror[iy * nx + ix] = image[iy * nx + (nx - 1 - ix)];
+                y_mirror[iy * nx + ix] = image[(ny - 1 - iy) * nx + ix];
+                transposed[iy * nx + ix] = image[ix * nx + iy];
+            }
+        }
+        for (name, wrong) in [
+            ("x mirror", x_mirror),
+            ("y mirror", y_mirror),
+            ("transpose", transposed),
+        ] {
+            let (wx, wy) = centroid(&grid, &wrong, dark_core);
+            let wrong_err = (wx - 300.0).abs().max((wy - 150.0).abs());
+            assert!(wrong_err > 100.0, "{name} not detected: ({wx}, {wy})");
+        }
+    }
+}
+
+mod subpixel_cd {
+    //! O-5: a 1 nm change of CD changes the image, the line gets darker at its centre.
+    //! see docs/CONVENTIONS.md C-04.
+    use super::*;
+
+    fn centre_value(cd: f64) -> f64 {
+        let grid = GridSpec::isolated(&O).unwrap();
+        let image = isolated_image(&grid, &isolated_line(cd));
+        sample_bandlimited(
+            &image,
+            grid.nx(),
+            grid.ny(),
+            grid.lx_nm(),
+            grid.ly_nm(),
+            0.0,
+            0.0,
+        ) as f64
+    }
+
+    #[test]
+    fn one_nanometre_of_cd_moves_the_centre_intensity_c04() {
+        let (i60, i61) = (centre_value(60.0), centre_value(61.0));
+        let delta = i61 - i60;
+        summary::record(Entry::at_least(
+            "subpixel_cd_sensitivity",
+            REQ,
+            "|I_center(CD 61) - I_center(CD 60)| of an isolated line",
+            delta.abs(),
+            tol::CD_SENSITIVITY_MIN,
+            "O-5: measured -5.5e-3 in the research prototype; pixel is 34 nm, so the change is sub-pixel",
+        ));
+        assert!(delta.abs() >= tol::CD_SENSITIVITY_MIN, "{delta:e}");
+        assert!(
+            delta < 0.0,
+            "a wider line must be darker at its centre: {delta:e}"
+        );
+    }
+}
+
+mod quadrature_convergence {
+    //! The engine's source quadrature (S = 768 periodic, 144 isolated) against
+    //! the f64 reference with S = 8640 (24 rings x 360 angles) on the same masks.
+    //! see docs/CONVENTIONS.md C-12.
+    use super::*;
+
+    enum Tile {
+        Periodic(f64),
+        Isolated,
+    }
+
+    struct Case {
+        name: &'static str,
+        tile: Tile,
+        pat: Pat,
+        select: Select,
+    }
+
+    /// Which pixels to compare at.
+    #[derive(Clone, Copy)]
+    enum Select {
+        /// Up to 64 pixels spread over the middle row of the whole tile.
+        RowAcrossTile,
+        /// The 64 pixels around the tile centre on the middle row.
+        RowAroundCentre,
+        /// A 3 x 3 lattice of pixels around the tile centre, `step` pixels apart.
+        Lattice(i64),
+    }
+
+    impl Select {
+        fn pixels(self, nx: usize, ny: usize) -> Vec<(usize, usize)> {
+            let (cx, cy) = (nx as i64 / 2, ny as i64 / 2);
+            let pairs: Vec<(i64, i64)> = match self {
+                Select::RowAcrossTile => pixel_stride(nx, 64)
+                    .into_iter()
+                    .map(|ix| (ix as i64, cy))
+                    .collect(),
+                Select::RowAroundCentre => (cx - 32..cx + 32).map(|ix| (ix, cy)).collect(),
+                Select::Lattice(step) => {
+                    let s = [-step, 0, step];
+                    s.iter()
+                        .flat_map(|&y| s.iter().map(move |&x| (cx + x, cy + y)))
+                        .collect()
+                }
+            };
+            for &(ix, iy) in &pairs {
+                assert!(
+                    (0..nx as i64).contains(&ix) && (0..ny as i64).contains(&iy),
+                    "pixel ({ix}, {iy}) is outside the {nx} x {ny} grid"
+                );
+            }
+            pairs
+                .into_iter()
+                .map(|(ix, iy)| (ix as usize, iy as usize))
+                .collect()
+        }
+    }
+
+    fn cases() -> Vec<Case> {
+        vec![
+            Case {
+                name: "dense_ls_120_60",
+                tile: Tile::Periodic(120.0),
+                pat: dense_ls(120.0, 60.0),
+                select: Select::RowAcrossTile,
+            },
+            Case {
+                name: "isolated_line_60",
+                tile: Tile::Isolated,
+                pat: isolated_line(60.0),
+                select: Select::RowAroundCentre,
+            },
+            Case {
+                // Two lines of CD 60 facing each other across a 100 nm tip gap.
+                name: "line_end_60_gap_100",
+                tile: Tile::Isolated,
+                pat: Pat {
+                    bg: 1.0,
+                    rects: vec![
+                        (-30.0, 50.0, 30.0, 1550.0, 0.0),
+                        (-30.0, -1550.0, 30.0, -50.0, 0.0),
+                    ],
+                },
+                select: Select::Lattice(3),
+            },
+            Case {
+                name: "contact_120_60_dark",
+                tile: Tile::Periodic(120.0),
+                pat: Pat {
+                    bg: 0.0,
+                    rects: vec![(-30.0, -30.0, 30.0, 30.0, 1.0)],
+                },
+                select: Select::Lattice(3),
+            },
+            Case {
+                // Inner corner at the origin; the arms do not overlap (they share the edge y = 0).
+                name: "l_shape",
+                tile: Tile::Isolated,
+                pat: Pat {
+                    bg: 1.0,
+                    rects: vec![
+                        (-60.0, 0.0, 0.0, 500.0, 0.0),
+                        (-60.0, -60.0, 250.0, 0.0, 0.0),
+                    ],
+                },
+                select: Select::Lattice(3),
+            },
+        ]
+    }
+
+    #[test]
+    fn engine_quadrature_agrees_with_s8640_c12() {
+        let reference_sources =
+            rf::annular_points_f64(O.sigma_in, O.sigma_out, O.pupil_radius(), 24, 360);
+        for case in cases() {
+            let (grid, image) = match case.tile {
+                Tile::Periodic(p) => {
+                    let g = GridSpec::periodic(p, &O).unwrap();
+                    let i = periodic_image(&g, &case.pat);
+                    (g, i)
+                }
+                Tile::Isolated => {
+                    let g = GridSpec::isolated(&O).unwrap();
+                    let i = isolated_image(&g, &case.pat);
+                    (g, i)
+                }
+            };
+            let (nx, ny) = (grid.nx(), grid.ny());
+            let pixels = case.select.pixels(nx, ny);
+            let points: Vec<(f64, f64)> = pixels
+                .iter()
+                .map(|&(ix, iy)| (centre(ix, grid.lx_nm(), nx), centre(iy, grid.ly_nm(), ny)))
+                .collect();
+            let r = rf::aerial_at(
+                &case.pat.reference(cell_of(&grid)),
+                &rf::Optics::ICCAD13,
+                &reference_sources,
+                &points,
+            );
+            let worst = max_abs(
+                pixels
+                    .iter()
+                    .zip(&r)
+                    .map(|(&(ix, iy), v)| (image[iy * nx + ix] as f64 - v).abs()),
+            );
+            let s = match case.tile {
+                Tile::Periodic(_) => SOURCE_RINGS_PERIODIC * SOURCE_ANGLES_PERIODIC,
+                Tile::Isolated => SOURCE_RINGS_ISOLATED * SOURCE_ANGLES_ISOLATED,
+            };
+            summary::record(Entry::at_most(
+                &format!("quadrature_convergence_{}", case.name),
+                REQ,
+                &format!(
+                    "max |engine (S = {s}) - f64 reference (S = 8640)| at {} points, {}",
+                    points.len(),
+                    case.name
+                ),
+                worst,
+                tol::QUADRATURE_ABS,
+                "RESEARCH 'Abbe Quadrature' measurement table: <= 1.7e-3 isolated, <= 9e-4 periodic",
+            ));
+            assert!(worst <= tol::QUADRATURE_ABS, "{}: {worst:e}", case.name);
+        }
+    }
+}
+
+mod units_and_grid {
+    //! Unit types and the grid policy. see docs/CONVENTIONS.md C-06, C-10.
+    use super::*;
+
+    #[test]
+    fn mask_nm_becomes_wafer_nm_only_through_the_reduction_c06() {
+        let w = MaskNm::new(240.0).to_wafer(Magnification::new(O.magnification));
+        assert_eq!(w, WaferNm::new(60.0));
+        assert_eq!(O.magnification, 4.0);
+
+        // No implicit conversion exists between the length types (D-12): the
+        // unit module must not offer `From`, `Into` or `Deref` between them.
+        let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/units.rs"))
+            .expect("read units.rs");
+        for forbidden in ["impl From", "impl Into", "Deref", "impl<T> From"] {
+            assert!(!src.contains(forbidden), "units.rs contains `{forbidden}`");
+        }
+        assert_eq!(src.matches("pub fn to_wafer").count(), 1);
+    }
+
+    #[test]
+    fn periodic_tiles_hold_whole_cells_and_obey_the_pixel_limit_c10() {
+        let max_px = O.max_pixel_nm();
+        assert!((max_px - 35.7407).abs() < 1e-3);
+        let mut worst_ratio = 0.0f64;
+        for pitch in [60.0, 75.3, 100.0, 120.0, 333.3, 500.0, 999.9, 1000.0] {
+            let g = GridSpec::periodic(pitch, &O).unwrap();
+            let (rx, ry) = g.repeats();
+            assert_eq!(g.kind(), TileKind::Periodic);
+            assert!(rx >= 2 && rx == ry, "pitch {pitch}: repeats {rx}x{ry}");
+            let ratio = g.lx_nm() / pitch;
+            assert!(
+                (ratio - rx as f64).abs() < 1e-9,
+                "pitch {pitch}: tile/pitch = {ratio}"
+            );
+            assert!((ratio - ratio.round()).abs() < 1e-9);
+            let (px, py) = g.pixel_nm();
+            worst_ratio = worst_ratio.max(px / max_px).max(py / max_px);
+            assert_eq!(
+                smooth_ceil(g.nx()),
+                g.nx(),
+                "N = {} is not 2/3/5/7-smooth",
+                g.nx()
+            );
+        }
+        summary::record(Entry::at_most(
+            "units_and_grid_pixel_ratio",
+            REQ,
+            "max pixel / (lambda / (4 NA)) over eight periodic pitches",
+            worst_ratio,
+            1.0,
+            "C-10: the pixel never exceeds lambda/(4 NA) = 35.74 nm",
+        ));
+        assert!(worst_ratio <= 1.0, "{worst_ratio}");
+    }
+
+    #[test]
+    fn isolated_tile_and_policy_errors_c10() {
+        let g = GridSpec::isolated(&O).unwrap();
+        assert_eq!(g.kind(), TileKind::Isolated);
+        assert!(g.lx_nm() >= 4000.0 && g.ly_nm() >= 4000.0);
+        assert_eq!(smooth_ceil(g.nx()), g.nx());
+        assert!(g.pixel_nm().0 <= O.max_pixel_nm());
+        assert_eq!(DISPLAY_UPSAMPLE, 4);
+
+        // Too coarse a pixel is refused with the numbers that explain it.
+        match GridSpec::new(1920.0, 1920.0, 50, 50, TileKind::Periodic, &O) {
+            Err(LithoError::PixelTooCoarse {
+                pixel_nm,
+                max_pixel_nm,
+                ..
+            }) => {
+                assert!((pixel_nm - 38.4).abs() < 1e-9);
+                assert!((max_pixel_nm - O.max_pixel_nm()).abs() < 1e-12);
+            }
+            other => panic!("expected PixelTooCoarse, got {other:?}"),
+        }
+        match GridSpec::new(3000.0, 3000.0, 100, 100, TileKind::Isolated, &O) {
+            Err(LithoError::IsolatedTileTooSmall {
+                tile_nm,
+                min_tile_nm,
+            }) => {
+                assert_eq!((tile_nm, min_tile_nm), (3000.0, 4000.0));
+            }
+            other => panic!("expected IsolatedTileTooSmall, got {other:?}"),
+        }
+    }
+}
+
+mod fft_conventions {
+    //! The public FFT: forward is `e^{-2 pi i f.x} / (Nx Ny)`, inverse is
+    //! `e^{+2 pi i f.x}` unscaled, arrays are `[iy][ix]`.
+    //! see docs/CONVENTIONS.md C-01, C-02, C-03.
+    use super::*;
+    use std::f64::consts::TAU;
+
+    const NX: usize = 12;
+    const NY: usize = 10;
+
+    fn wave(kx: f64, ky: f64) -> Vec<Complex32> {
+        let mut v = Vec::with_capacity(NX * NY);
+        for iy in 0..NY {
+            for ix in 0..NX {
+                let ph = TAU * (kx * ix as f64 / NX as f64 + ky * iy as f64 / NY as f64);
+                v.push(Complex32::new(ph.cos() as f32, ph.sin() as f32));
+            }
+        }
+        v
+    }
+
+    fn worst_off_peak(spectrum: &[Complex32], peak: (usize, usize), value: f32) -> f64 {
+        let mut worst = 0.0f64;
+        for iy in 0..NY {
+            for ix in 0..NX {
+                let want = if (ix, iy) == peak {
+                    Complex32::new(value, 0.0)
+                } else {
+                    Complex32::new(0.0, 0.0)
+                };
+                worst = worst.max((spectrum[iy * NX + ix] - want).norm() as f64);
+            }
+        }
+        worst
+    }
+
+    #[test]
+    fn a_positive_frequency_lands_on_its_own_index_c01_c03() {
+        // e^{+2 pi i (3 x / Nx + 5 y / Ny)} has its energy at column 3, row 5.
+        let mut buf = wave(3.0, 5.0);
+        fft2_forward(&mut buf, NX, NY);
+        let positive = worst_off_peak(&buf, (3, 5), 1.0);
+        // The opposite sign lands on the mirrored index, which proves the sign.
+        let mut buf = wave(-3.0, -5.0);
+        fft2_forward(&mut buf, NX, NY);
+        let negative = worst_off_peak(&buf, (NX - 3, NY - 5), 1.0);
+        let worst = positive.max(negative);
+        summary::record(Entry::at_most(
+            "fft_conventions_peak_index",
+            REQ,
+            "max deviation of the forward spectrum of a single complex exponential from a unit delta",
+            worst,
+            tol::F32_VS_F64,
+            "C-01 sign and C-03 [iy][ix] order; f32 rounding",
+        ));
+        assert!(worst <= tol::F32_VS_F64, "{worst:e}");
+    }
+
+    #[test]
+    fn dc_is_the_mean_and_the_inverse_is_unscaled_c02() {
+        let mut image = Vec::with_capacity(NX * NY);
+        let mut mean = 0.0f64;
+        for i in 0..NX * NY {
+            let v = ((i * 37 % 101) as f32) / 101.0;
+            mean += v as f64;
+            image.push(Complex32::new(v, 0.0));
+        }
+        mean /= (NX * NY) as f64;
+        let original = image.clone();
+        fft2_forward(&mut image, NX, NY);
+        let dc_err = (image[0] - Complex32::new(mean as f32, 0.0)).norm() as f64;
+
+        // inverse(delta at (kx, ky)) = e^{+2 pi i f.x} with no 1/N factor.
+        let mut delta = vec![Complex32::new(0.0, 0.0); NX * NY];
+        delta[5 * NX + 3] = Complex32::new(1.0, 0.0);
+        fft2_inverse(&mut delta, NX, NY);
+        let want = wave(3.0, 5.0);
+        let inv_err = delta
+            .iter()
+            .zip(&want)
+            .map(|(a, b)| (a - b).norm() as f64)
+            .fold(0.0, f64::max);
+
+        fft2_inverse(&mut image, NX, NY);
+        let round_trip = image
+            .iter()
+            .zip(&original)
+            .map(|(a, b)| (a - b).norm() as f64)
+            .fold(0.0, f64::max);
+
+        let worst = dc_err.max(inv_err).max(round_trip);
+        summary::record(Entry::at_most(
+            "fft_conventions_normalization",
+            REQ,
+            "max of |DC - mean|, |inverse(delta) - exponential|, |inverse(forward(x)) - x|",
+            worst,
+            tol::F32_VS_F64,
+            "C-02: forward 1/(Nx Ny), inverse unscaled; f32 rounding",
+        ));
+        assert!(
+            worst <= tol::F32_VS_F64,
+            "dc {dc_err:e} inv {inv_err:e} rt {round_trip:e}"
+        );
+    }
+}
+
+mod source {
+    //! The annular source quadrature. see docs/CONVENTIONS.md C-08.
+    use super::*;
+
+    const SETS: [(usize, usize); 4] = [(6, 24), (8, 24), (12, 64), (24, 360)];
+
+    #[test]
+    fn weights_radii_and_symmetry_c08() {
+        let rp = O.pupil_radius();
+        let (mut worst_sum, mut worst_r2) = (0.0f64, 0.0f64);
+        for (n_r, n_phi) in SETS {
+            let pts = engine_sources(n_r, n_phi);
+            assert_eq!(pts.len(), n_r * n_phi);
+
+            // Neumaier-compensated weight sum.
+            let (mut s, mut c) = (0.0f64, 0.0f64);
+            for p in &pts {
+                let t = s + p.w;
+                c += if s.abs() >= p.w.abs() {
+                    (s - t) + p.w
+                } else {
+                    (p.w - t) + s
+                };
+                s = t;
+            }
+            worst_sum = worst_sum.max((s + c - 1.0).abs());
+
+            // sigma range, in units of NA/lambda.
+            for p in &pts {
+                let sigma = p.fx.hypot(p.fy) / rp;
+                assert!(sigma > O.sigma_in && sigma < O.sigma_out, "sigma {sigma}");
+            }
+
+            // Equal-area rings: the weighted mean of sigma^2 is (sin^2 + sout^2) / 2 exactly.
+            let mean_r2: f64 = pts
+                .iter()
+                .map(|p| p.w * (p.fx.powi(2) + p.fy.powi(2)) / (rp * rp))
+                .sum();
+            let want = (O.sigma_in.powi(2) + O.sigma_out.powi(2)) / 2.0;
+            worst_r2 = worst_r2.max((mean_r2 - want).abs());
+
+            // Closed under x flip, y flip and transpose (D4).
+            let tolerance = 1e-12 * rp;
+            let has = |fx: f64, fy: f64| {
+                pts.iter()
+                    .any(|q| (q.fx - fx).abs() < tolerance && (q.fy - fy).abs() < tolerance)
+            };
+            for p in &pts {
+                assert!(
+                    has(-p.fx, p.fy) && has(p.fx, -p.fy) && has(p.fy, p.fx),
+                    "{n_r}x{n_phi}"
+                );
+            }
+        }
+        summary::record(Entry::at_most(
+            "source_weight_sum",
+            REQ,
+            "max |sum of weights - 1| over four source sets",
+            worst_sum,
+            tol::CLEAR_FIELD_F64,
+            "C-08: the weights of one source sum to 1",
+        ));
+        summary::record(Entry::at_most(
+            "source_second_moment",
+            REQ,
+            "max |weighted mean of sigma^2 - (sigma_in^2 + sigma_out^2)/2|",
+            worst_r2,
+            tol::CLEAR_FIELD_F64,
+            "C-08: equal-area ring midpoints give the annulus second moment exactly",
+        ));
+        assert!(worst_sum <= tol::CLEAR_FIELD_F64, "{worst_sum:e}");
+        assert!(worst_r2 <= tol::CLEAR_FIELD_F64, "{worst_r2:e}");
+    }
+}
+
+mod mask_tone {
+    //! Bright-field and dark-field masks. see docs/CONVENTIONS.md C-07.
+    use super::*;
+
+    #[test]
+    fn dc_is_the_transmitted_area_fraction_c07() {
+        let grid = GridSpec::periodic(120.0, &O).unwrap();
+        let cell = cell_of(&grid);
+        let fraction = (40.0 * 70.0) / (120.0 * 120.0);
+        let rect = (-20.0, -35.0, 20.0, 35.0);
+        let bright = Pat {
+            bg: 1.0,
+            rects: vec![(rect.0, rect.1, rect.2, rect.3, 0.0)],
+        };
+        let dark = Pat {
+            bg: 0.0,
+            rects: vec![(rect.0, rect.1, rect.2, rect.3, 1.0)],
+        };
+        let sb = mask_spectrum(&bright.engine(cell), &grid, &O);
+        let sd = mask_spectrum(&dark.engine(cell), &grid, &O);
+        let (b, d) = (sb.at(0, 0), sd.at(0, 0));
+        let err = [
+            (b.re as f64 - (1.0 - fraction)).abs(),
+            (d.re as f64 - fraction).abs(),
+            b.im.abs() as f64,
+            d.im.abs() as f64,
+        ]
+        .into_iter()
+        .fold(0.0, f64::max);
+
+        // Every other harmonic of the two tones is the negative of each other.
+        let mut complement = 0.0f64;
+        for (mx, my) in [(16, 0), (0, 16), (16, 16), (-16, 16), (32, 0)] {
+            complement = complement.max((sb.at(mx, my) + sd.at(mx, my)).norm() as f64);
+        }
+        summary::record(Entry::at_most(
+            "mask_tone_dc",
+            REQ,
+            "max |DC - area fraction| of a bright (1 - f) and a dark (f) mask, f = 2800/14400",
+            err,
+            tol::CLEAR_FIELD_F32,
+            "C-07: bright field is background 1 with chrome 0, dark field background 0 with holes 1",
+        ));
+        summary::record(Entry::at_most(
+            "mask_tone_complement",
+            REQ,
+            "max |a_bright(k) + a_dark(k)| over five non-DC harmonics",
+            complement,
+            tol::CLEAR_FIELD_F32,
+            "C-07: the two tones are complements, so non-DC coefficients differ by sign",
+        ));
+        assert!(err <= tol::CLEAR_FIELD_F32, "{err:e}");
+        assert!(complement <= tol::CLEAR_FIELD_F32, "{complement:e}");
     }
 }
