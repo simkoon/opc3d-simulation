@@ -4,7 +4,14 @@ import {
   ComputeClient,
   type WorkerFactory,
 } from "../compute/client";
-import type { Meta, Scenario, Stats, Violation } from "../compute/types";
+import type {
+  Meta,
+  ParamField,
+  PresetInfo,
+  Scenario,
+  Stats,
+  Violation,
+} from "../compute/types";
 
 export type SimStatus =
   | "engine-loading"
@@ -22,20 +29,33 @@ let maskData: Float32Array | null = null;
 export const getAerial = (): Float32Array | null => aerialData;
 export const getMask = (): Float32Array | null => maskData;
 
+/** 응답이 이 시간 안에 오면 "계산 중" 표시를 깜빡이지 않는다(UI-SPEC). */
+export const COMPUTING_INDICATOR_DELAY_MS = 150;
+
 interface SimState {
   status: SimStatus;
-  // 치수는 넣지 않는다. 기본값은 코어가 정한다(D-07).
+  // 코어의 preset_catalog(). 슬라이더 범위와 기본값의 출처다(D-07). 엔진이 준비되기 전에는 null.
+  catalog: PresetInfo[] | null;
+  // 치수는 사용자가 바꾼 것만 들어간다. 없는 치수의 기본값은 코어가 정한다(D-07).
   scenario: Scenario;
+  // 요청 뒤 150ms가 지나도 응답이 없을 때만 true. 이전 결과는 흐리게 하지 않는다.
+  showComputing: boolean;
   meta: Meta | null;
   stats: Stats | null;
   violations: Violation[];
   fatalMessage: string | null;
   resultVersion: number;
   setScenario: (scenario: Scenario) => void;
+  /** 값을 그대로 시나리오에 넣어 요청한다. NaN과 범위 밖 값도 걸러지지 않는다(D-07). */
+  setDim: (field: ParamField, value: number) => void;
+  /** 시나리오에서 치수를 지워 코어의 기본값으로 돌아간다. */
+  resetDims: () => void;
 }
 
 const initialState = {
   status: "engine-loading" as SimStatus,
+  catalog: null as PresetInfo[] | null,
+  showComputing: false,
   scenario: { preset: "dense_ls" } as Scenario,
   meta: null,
   stats: null,
@@ -44,35 +64,86 @@ const initialState = {
   resultVersion: 0,
 };
 
+let computingTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearComputingTimer(): void {
+  if (computingTimer !== null) clearTimeout(computingTimer);
+  computingTimer = null;
+}
+
+// 요청이 나갈 때마다 타이머를 다시 건다. 150ms 안에 응답이 오면 showComputing은 켜지지 않는다.
+function armComputingTimer(): void {
+  clearComputingTimer();
+  computingTimer = setTimeout(() => {
+    computingTimer = null;
+    useSimStore.setState((s) =>
+      s.status === "recomputing" ? { showComputing: true } : {},
+    );
+  }, COMPUTING_INDICATOR_DELAY_MS);
+}
+
+// 엔진을 아직 못 불러왔거나 첫 결과 전이면 그 상태를 유지한다.
+function statusAfterRequest(status: SimStatus): SimStatus {
+  return status === "engine-loading" ||
+    status === "computing-first" ||
+    status === "engine-failed"
+    ? status
+    : "recomputing";
+}
+
+function dimKey(field: ParamField): "pitch_nm" | "cd_nm" | "gap_nm" {
+  return `${field}_nm`;
+}
+
+/** 시나리오에 담긴 치수. 사용자가 아직 바꾸지 않았으면 undefined(코어의 기본값이 쓰인다). */
+export function scenarioDim(
+  scenario: Scenario,
+  field: ParamField,
+): number | undefined {
+  return scenario[dimKey(field)];
+}
+
 export const useSimStore = create<SimState>()((set) => ({
   ...initialState,
-  setScenario: (scenario) =>
+  setScenario: (scenario) => {
+    set((s) => ({ scenario, status: statusAfterRequest(s.status) }));
+    armComputingTimer();
+  },
+  setDim: (field, value) => {
     set((s) => ({
-      scenario,
-      // 엔진을 아직 못 불러왔거나 첫 결과 전이면 그 상태를 유지한다.
-      status:
-        s.status === "engine-loading" ||
-        s.status === "computing-first" ||
-        s.status === "engine-failed"
-          ? s.status
-          : "recomputing",
-    })),
+      scenario: { ...s.scenario, [dimKey(field)]: value },
+      status: statusAfterRequest(s.status),
+    }));
+    armComputingTimer();
+  },
+  resetDims: () => {
+    set((s) => ({
+      scenario: { preset: s.scenario.preset },
+      status: statusAfterRequest(s.status),
+    }));
+    armComputingTimer();
+  },
 }));
 
 function onClientEvent(e: ClientEvent): void {
   switch (e.type) {
     case "ready":
-      useSimStore.setState((s) =>
-        s.status === "engine-loading" ? { status: "computing-first" } : {},
-      );
+      useSimStore.setState((s) => ({
+        catalog: e.catalog,
+        ...(s.status === "engine-loading"
+          ? { status: "computing-first" as const }
+          : {}),
+      }));
       return;
     case "result": {
+      clearComputingTimer();
       const r = e.result;
       if (r.ok) {
         aerialData = r.aerial;
         maskData = r.mask ?? null;
         useSimStore.setState((s) => ({
           status: "ready",
+          showComputing: false,
           stats: r.stats,
           meta: r.meta,
           violations: [],
@@ -82,20 +153,25 @@ function onClientEvent(e: ClientEvent): void {
         // 직전의 유효한 배열과 stats는 지우지 않는다.
         useSimStore.setState({
           status: "not-computed",
+          showComputing: false,
           violations: r.violations,
         });
       }
       return;
     }
     case "engine-failed":
+      clearComputingTimer();
       useSimStore.setState({
         status: "engine-failed",
+        showComputing: false,
         fatalMessage: e.message,
       });
       return;
     case "engine-crashed":
+      clearComputingTimer();
       useSimStore.setState({
         status: "engine-crashed",
+        showComputing: false,
         fatalMessage: e.message,
       });
       return;
@@ -126,6 +202,7 @@ export function retryEngine(): void {
 }
 
 export function stopEngine(): void {
+  clearComputingTimer();
   unsubscribeStore?.();
   unsubscribeStore = null;
   client?.dispose();
@@ -133,6 +210,7 @@ export function stopEngine(): void {
 }
 
 export function resetSimStore(): void {
+  clearComputingTimer();
   aerialData = null;
   maskData = null;
   useSimStore.setState({ ...initialState });

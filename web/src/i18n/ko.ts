@@ -14,5 +14,16 @@ export const ko = {
   "engine.crashed.heading": "계산 중 오류가 발생했습니다",
   "engine.crashed.body":
     "계산 엔진이 멈춰 다시 시작했습니다. 같은 오류가 반복되면 값을 바꿔 보거나 페이지를 새로고침하세요.",
+  "controls.title": "치수",
+  "controls.reset": "치수를 기본값으로 되돌리기",
+  "field.pitch": "피치",
+  "field.cd": "CD",
+  "field.gap": "팁 간격",
   "control.unit": "nm",
+  "control.range": (p: { min: string; max: string }) =>
+    `허용 범위 ${p.min}~${p.max} nm`,
+  "control.slider_aria": (p: { field: string }) =>
+    `${p.field} 슬라이더, 단위 nm`,
+  "control.input_aria": (p: { field: string }) =>
+    `${p.field} 숫자 입력, 단위 nm`,
 } as const;

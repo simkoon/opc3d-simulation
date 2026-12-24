@@ -387,6 +387,11 @@ mod tests {
         assert!(!validate(&dense(Some(pitch.max + 1.0), Some(cd.min))).is_empty());
         assert!(!validate(&dense(Some(pitch.max), Some(cd.min - 1.0))).is_empty());
         assert!(!validate(&dense(Some(pitch.max), Some(cd.max + 1.0))).is_empty());
+        // A scenario without dimensions is computed at the catalog defaults, so the UI may
+        // show the catalog default for a dimension it never sent.
+        let dims = simulate(&dense(None, None)).unwrap().meta.dims;
+        assert_eq!(dims.pitch_nm, Some(pitch.default));
+        assert_eq!(dims.cd_nm, Some(cd.default));
     }
 
     #[test]
