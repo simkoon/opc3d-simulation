@@ -122,7 +122,7 @@ node scripts/update-readme-validation.mjs --check                               
 | `invariances_direction_mirror_about_centre` | PHYS-05 | max \|I(c + u, c + v) - I(c - u, c + v)\| and the y analogue, c = (300, 150) | ≤ 1e-5 | 6.6e-7 | O-4(a) about the rectangle's own centre; f32 rounding |
 | `invariances_symmetry_contact` | PHYS-05 | max asymmetry of the contact image (x flip, y flip, transpose) | ≤ 1e-6 | 7.5e-9 | O-4(a): D4-closed source and pixel-centre sampling make the image symmetric |
 | `invariances_symmetry_line` | PHYS-05 | max asymmetry of the line image (x flip, y flip) | ≤ 1e-6 | 3.6e-7 | O-4(a): D4-closed source and pixel-centre sampling make the image symmetric |
-| `invariances_translation` | PHYS-05 | max \|I_shifted(x + d) - I_base(x)\| over 32 random shifts, off-grid d in +-20 nm | ≤ 1e-5 | 7.7e-7 | O-4(b): a spectrum phase moves the image by exactly the shift |
+| `invariances_translation` | PHYS-05 | max \|I_shifted(x + d) - I_base(x)\| over 32 random shifts, off-grid d in +-20 nm | ≤ 1e-5 | 7.2e-7 | O-4(b): a spectrum phase moves the image by exactly the shift |
 | `invariances_translation_control` | PHYS-05 | max \|I_shifted(x) - I_base(x)\| for a 7.3 nm shift (the image must move) | ≥ 1e-2 | 0.11 | negative control of O-4(b) |
 | `mask_tone_complement` | PHYS-05 | max \|a_bright(k) + a_dark(k)\| over five non-DC harmonics | ≤ 1e-6 | 0 | C-07: the two tones are complements, so non-DC coefficients differ by sign |
 | `mask_tone_dc` | PHYS-05 | max \|DC - area fraction\| of a bright (1 - f) and a dark (f) mask, f = 2800/14400 | ≤ 1e-6 | 2.6e-8 | C-07: bright field is background 1 with chrome 0, dark field background 0 with holes 1 |
@@ -206,9 +206,9 @@ node scripts/update-readme-validation.mjs --check                               
 
 | 프리셋 | 광원점 수 | 중앙값(ms) |
 |---|---|---|
-| `dense_ls` | 768 | 22 |
-| `iso_line` | 144 | 21 |
-| `line_end` | 144 | 24 |
-| `contact_array` | 768 | 23 |
-| `l_shape` | 144 | 25 |
+| `dense_ls` | 768 | 28 |
+| `iso_line` | 144 | 26 |
+| `line_end` | 144 | 30 |
+| `contact_array` | 768 | 27 |
+| `l_shape` | 144 | 30 |
 <!-- validation:end -->
