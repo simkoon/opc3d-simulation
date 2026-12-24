@@ -1,0 +1,24 @@
+[package]
+name = "litho-wasm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "wasm-bindgen bindings for litho-core"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+litho-core = { path = "../litho-core" }
+wasm-bindgen = "=0.2.130"
+serde-wasm-bindgen = "0.6.5"
+serde = "1"
+js-sys = "0.3"
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-O3", "--enable-simd"]
+
+[package.metadata.wasm-pack.profile.wasm-release]
+wasm-opt = ["-O3", "--enable-simd"]
