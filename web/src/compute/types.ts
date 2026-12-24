@@ -1,0 +1,114 @@
+// WASM / Worker 계약의 TypeScript 쪽 모양. 정답은
+// .planning/phases/01-validated-imaging-skeleton/01-SKELETON.md 의 "WASM / Worker Contract" 이고,
+// Rust 쪽(crates/litho-core)이 이 모양대로 직렬화한다. 물리 상수와 검증 규칙은 여기에 두지 않는다.
+
+export type PresetId =
+  "dense_ls" | "iso_line" | "line_end" | "contact_array" | "l_shape";
+export type ParamField = "pitch" | "cd" | "gap";
+
+export interface Scenario {
+  preset: PresetId;
+  pitch_nm?: number;
+  cd_nm?: number;
+  gap_nm?: number;
+}
+
+export type LithoError =
+  | {
+      code: "cd_not_less_than_pitch";
+      params: { cd_nm: number; pitch_nm: number };
+    }
+  | {
+      code: "out_of_range";
+      params: { field: ParamField; value: number; min: number; max: number };
+    }
+  | { code: "not_finite"; params: { field: ParamField } }
+  | {
+      code: "pixel_too_coarse";
+      params: {
+        axis: "x" | "y";
+        pixel_nm: number;
+        max_pixel_nm: number;
+        na: number;
+        lambda_nm: number;
+      };
+    }
+  | {
+      code: "isolated_tile_too_small";
+      params: { tile_nm: number; min_tile_nm: number };
+    }
+  | { code: "grid_too_large"; params: { n: number; max_n: number } }
+  | { code: "overlapping_features"; params: { a: number; b: number } };
+
+export interface Violation {
+  field: ParamField | null;
+  error: LithoError;
+}
+
+export interface Meta {
+  preset: PresetId;
+  dims: {
+    pitch_nm: number | null;
+    cd_nm: number | null;
+    gap_nm: number | null;
+  };
+  tile_nm: [number, number];
+  grid: [number, number];
+  display_grid: [number, number];
+  pixel_nm: number;
+  display_pixel_nm: number;
+  source_points: number;
+  boundary: "periodic" | "window";
+  tone: "bright_field" | "dark_field";
+  anchor_nm: [number, number];
+  cutoff_pitch_nm: number | null;
+  optics: {
+    lambda_nm: number;
+    na: number;
+    illumination: "annular";
+    sigma_in: number;
+    sigma_out: number;
+    defocus_nm: number;
+    dose: number;
+    magnification: number;
+  };
+}
+
+export interface Stats {
+  min: number;
+  max: number;
+  center: number;
+}
+
+export type ComputeResult =
+  | {
+      ok: true;
+      aerial: Float32Array;
+      mask?: Float32Array;
+      stats: Stats;
+      meta: Meta;
+    }
+  | { ok: false; violations: Violation[] };
+
+export interface PresetInfo {
+  id: PresetId;
+  tone: Meta["tone"];
+  boundary: Meta["boundary"];
+  anchor_nm: [number, number];
+  controls: { field: ParamField; default: number; min: number; max: number }[];
+  fixed: Record<string, number>;
+}
+
+// 워커 메시지 (main -> worker)
+export type WorkerRequest = {
+  type: "compute";
+  seq: number;
+  scenario: Scenario;
+};
+
+// 워커 메시지 (worker -> main)
+export type WorkerResponse =
+  | { type: "ready"; version: string; catalog: PresetInfo[] }
+  | { type: "result"; seq: number; result: ComputeResult }
+  | { type: "fatal"; seq: number; message: string }
+  | { type: "init-failed"; message: string };

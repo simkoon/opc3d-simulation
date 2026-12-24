@@ -1,9 +1,53 @@
 //! `litho-core`를 브라우저 워커에 노출하는 wasm-bindgen 바인딩.
 
+use js_sys::{Float32Array, Object, Reflect};
+use litho_core::{Scenario, simulate};
+use serde::Serialize;
+use serde_wasm_bindgen::Serializer;
 use wasm_bindgen::prelude::*;
 
 /// 엔진(`litho-core`)의 버전 문자열.
 #[wasm_bindgen]
 pub fn engine_version() -> String {
     litho_core::VERSION.to_string()
+}
+
+/// Plain JS objects (not `Map`) and `null` for missing options, as the TypeScript contract says.
+fn serializer() -> Serializer {
+    Serializer::new()
+        .serialize_maps_as_objects(true)
+        .serialize_missing_as_null(true)
+}
+
+fn set(obj: &Object, key: &str, value: &JsValue) -> Result<(), JsValue> {
+    Reflect::set(obj, &JsValue::from_str(key), value).map(|_| ())
+}
+
+/// 시나리오를 계산한다.
+///
+/// 성공하면 `{ ok: true, aerial: Float32Array, stats, meta }`, 입력 위반이면
+/// `{ ok: false, violations }`를 돌려준다. 시나리오의 형식이 틀리면(알 수 없는 프리셋,
+/// 객체가 아님) JS 예외를 던진다.
+#[wasm_bindgen]
+pub fn compute(scenario: JsValue) -> Result<JsValue, JsValue> {
+    let scenario: Scenario = serde_wasm_bindgen::from_value(scenario)?;
+    let ser = serializer();
+    let result = Object::new();
+    match simulate(&scenario) {
+        Ok(out) => {
+            set(&result, "ok", &JsValue::TRUE)?;
+            set(
+                &result,
+                "aerial",
+                &Float32Array::from(out.aerial.as_slice()),
+            )?;
+            set(&result, "stats", &out.stats.serialize(&ser)?)?;
+            set(&result, "meta", &out.meta.serialize(&ser)?)?;
+        }
+        Err(violations) => {
+            set(&result, "ok", &JsValue::FALSE)?;
+            set(&result, "violations", &violations.serialize(&ser)?)?;
+        }
+    }
+    Ok(result.into())
 }

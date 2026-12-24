@@ -162,12 +162,134 @@ pub struct SimOutput {
 
 /// Check a scenario; every violation is returned, none are computed around.
 pub fn validate(s: &Scenario) -> Vec<Violation> {
-    todo!("{s:?}")
+    match s.preset {
+        PresetId::DenseLs => validate_dense_ls(s),
+    }
+}
+
+fn validate_dense_ls(s: &Scenario) -> Vec<Violation> {
+    let pitch = s.pitch_nm.unwrap_or(DENSE_LS_PITCH_DEFAULT_NM);
+    let cd = s.cd_nm.unwrap_or(DENSE_LS_CD_DEFAULT_NM);
+    let mut out = Vec::new();
+    check_range(ParamField::Pitch, pitch, PITCH_RANGE_NM, &mut out);
+    check_range(ParamField::Cd, cd, CD_RANGE_NM, &mut out);
+    // The relation is checked whenever both numbers are real, even if one is out of range.
+    let both_finite = pitch.is_finite() && cd.is_finite();
+    if both_finite && cd >= pitch {
+        out.push(Violation {
+            field: Some(ParamField::Cd),
+            error: LithoError::CdNotLessThanPitch {
+                cd_nm: cd,
+                pitch_nm: pitch,
+            },
+        });
+    }
+    out
+}
+
+/// Push a violation for `value` unless it is finite and within `range`.
+fn check_range(field: ParamField, value: f64, range: (f64, f64), out: &mut Vec<Violation>) {
+    let error = if !value.is_finite() {
+        LithoError::NotFinite { field }
+    } else if value < range.0 || value > range.1 {
+        LithoError::OutOfRange {
+            field,
+            value,
+            min: range.0,
+            max: range.1,
+        }
+    } else {
+        return;
+    };
+    out.push(Violation {
+        field: Some(field),
+        error,
+    });
 }
 
 /// Compute the aerial image of a scenario, or return its violations.
 pub fn simulate(s: &Scenario) -> Result<SimOutput, Vec<Violation>> {
-    todo!("{s:?}")
+    let violations = validate(s);
+    if !violations.is_empty() {
+        return Err(violations);
+    }
+    match s.preset {
+        PresetId::DenseLs => simulate_dense_ls(
+            s.pitch_nm.unwrap_or(DENSE_LS_PITCH_DEFAULT_NM),
+            s.cd_nm.unwrap_or(DENSE_LS_CD_DEFAULT_NM),
+        ),
+    }
+}
+
+/// Errors from the grid or the mask constructor belong to no single control.
+fn unowned(error: LithoError) -> Vec<Violation> {
+    vec![Violation { field: None, error }]
+}
+
+fn simulate_dense_ls(pitch: f64, cd: f64) -> Result<SimOutput, Vec<Violation>> {
+    let optics = OpticalConditions::ICCAD13;
+    let grid = GridSpec::periodic(pitch, &optics).map_err(unowned)?;
+    // One chrome line, full cell height, centred in a pitch x pitch cell.
+    let line = Rect::new(
+        -cd / 2.0,
+        -pitch / 2.0,
+        cd / 2.0,
+        pitch / 2.0,
+        Complex64::new(0.0, 0.0),
+    );
+    let mask = Mask::new(Complex64::new(1.0, 0.0), vec![line], (pitch, pitch)).map_err(unowned)?;
+    let spectrum = mask_spectrum(&mask, &grid, &optics);
+    let sources = annular_points(
+        optics.sigma_in,
+        optics.sigma_out,
+        SOURCE_RINGS_PERIODIC,
+        SOURCE_ANGLES_PERIODIC,
+        optics.pupil_radius(),
+    );
+    let aerial = abbe_aerial(&spectrum, &grid, &sources, &optics);
+    let (nx, ny) = (grid.nx(), grid.ny());
+    let display = fourier_upsample(&aerial, nx, ny, DISPLAY_UPSAMPLE);
+    let (mut min, mut max) = (f32::INFINITY, f32::NEG_INFINITY);
+    for &v in &display {
+        min = min.min(v);
+        max = max.max(v);
+    }
+    // The anchor is evaluated on the band-limited interpolant, not on the display grid:
+    // bilinear lookup on a 8.9 nm grid would lose about 3% of the modulation.
+    let center = sample_bandlimited(&aerial, nx, ny, grid.lx_nm(), grid.ly_nm(), 0.0, 0.0);
+    let (px, _) = grid.pixel_nm();
+    Ok(SimOutput {
+        aerial: display,
+        stats: Stats { min, max, center },
+        meta: Meta {
+            preset: PresetId::DenseLs,
+            dims: Dims {
+                pitch_nm: Some(pitch),
+                cd_nm: Some(cd),
+                gap_nm: None,
+            },
+            tile_nm: [grid.lx_nm(), grid.ly_nm()],
+            grid: [nx, ny],
+            display_grid: [nx * DISPLAY_UPSAMPLE, ny * DISPLAY_UPSAMPLE],
+            pixel_nm: px,
+            display_pixel_nm: px / DISPLAY_UPSAMPLE as f64,
+            source_points: sources.len(),
+            boundary: Boundary::Periodic,
+            tone: Tone::BrightField,
+            anchor_nm: [0.0, 0.0],
+            cutoff_pitch_nm: Some(optics.cutoff_pitch_nm()),
+            optics: MetaOptics {
+                lambda_nm: optics.lambda_nm,
+                na: optics.na,
+                illumination: "annular",
+                sigma_in: optics.sigma_in,
+                sigma_out: optics.sigma_out,
+                defocus_nm: optics.defocus_nm,
+                dose: optics.dose,
+                magnification: optics.magnification,
+            },
+        },
+    })
 }
 
 #[cfg(test)]
@@ -243,7 +365,7 @@ mod tests {
 
     #[test]
     fn pitch_below_range_reports_the_bounds() {
-        let v = validate(&dense(Some(59.0), None));
+        let v = validate(&dense(Some(59.0), Some(30.0)));
         assert_eq!(v.len(), 1);
         assert_eq!(v[0].field, Some(ParamField::Pitch));
         assert_eq!(
