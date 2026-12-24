@@ -3,6 +3,11 @@
 export const ko = {
   "app.title": "OPC 3D 리소그래피 시뮬레이션",
   "app.subtitle": "프리셋 마스크의 aerial image를 브라우저에서 직접 계산합니다",
+  "app.verified.badge": "검증됨",
+  "app.verified.link": "검증 근거 보기",
+  "app.verified.tooltip":
+    "해석해와 OPC Studio 기준 데이터로 결상 계산을 자동 검증합니다.",
+  "app.verified.new_tab": "(새 탭에서 열림)",
   "panel.mask.title": "마스크 패턴",
   "panel.mask.subtitle": "웨이퍼 기준 치수(1x)",
   "panel.aerial.title": "Aerial image",

@@ -17,6 +17,7 @@ import { PlotInteraction, PlotMarks } from "./ui/PlotInteraction";
 import { PlotPanel, TileBoundary, ToneTile } from "./ui/PlotPanel";
 import { PresetPicker } from "./ui/PresetPicker";
 import { Stats } from "./ui/Stats";
+import { VerifiedBadge } from "./ui/VerifiedBadge";
 import { ViewToolbar } from "./ui/ViewToolbar";
 
 function Spinner() {
@@ -94,16 +95,19 @@ export function App() {
   return (
     <div className="min-h-screen bg-page text-body text-ink">
       <header className="bg-secondary">
-        <div className="mx-auto max-w-[1440px] px-4 py-4 min-[900px]:px-6">
-          <h1
-            data-testid="app-title"
-            className="m-0 text-heading font-semibold"
-          >
-            {t("app.title")}
-          </h1>
-          <p className="m-0 text-body text-ink-secondary">
-            {t("app.subtitle")}
-          </p>
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-4 min-[900px]:px-6">
+          <div>
+            <h1
+              data-testid="app-title"
+              className="m-0 text-heading font-semibold"
+            >
+              {t("app.title")}
+            </h1>
+            <p className="m-0 text-body text-ink-secondary">
+              {t("app.subtitle")}
+            </p>
+          </div>
+          <VerifiedBadge />
         </div>
       </header>
 
