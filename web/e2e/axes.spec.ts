@@ -219,3 +219,15 @@ test("(14) 뷰포트 360px에서 가로 스크롤이 없다", async ({ page }) =
   // 툴바는 패널 위에 한 번만 있다.
   await expect(page.getByTestId("view-roi")).toHaveCount(1);
 });
+
+test("(15) 1.0 눈금은 키보드 포커스에서 clear field 설명 툴팁을 보인다", async ({
+  page,
+}) => {
+  const legend = page.getByTestId("legend-aerial");
+  const clear = legend.locator('[tabindex="0"]');
+  await expect(clear).toHaveText("1.0");
+  await clear.focus();
+  await expect(page.getByRole("tooltip").first()).toContainText(
+    "마스크 없이 빛이 그대로 통과했을 때의 강도를 1.0으로 맞춘 값입니다.",
+  );
+});
