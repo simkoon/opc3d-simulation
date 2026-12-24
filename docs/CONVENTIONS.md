@@ -2,8 +2,6 @@
 
 이 문서는 `litho-core`의 부호, 정규화, 축 방향, 표본 위치, 단위, 허용오차를 한곳에 적는다(PHYS-01). 코드는 `//! see docs/CONVENTIONS.md C-NN`으로 이 문서를 가리키고, 테스트는 함수 이름이나 주석에 규약 ID를 넣는다. `crates/litho-core/tests/conventions.rs`가 이 문서의 모든 `### C-NN` 헤딩이 `crates/litho-core/tests/` 아래 소스에서 한 번 이상 참조되는지, 그리고 C-12 표가 `tests/support/tolerances.rs`의 상수와 같은 값을 적고 있는지 검사한다. 문서와 테스트가 어긋나면 `cargo test`가 실패한다.
 
-규약 ID 중 C-09(커널 경로)는 이 문서에 아직 없다. 그 경로를 구현하는 plan이 테스트와 함께 헤딩을 더한다.
-
 길이는 별도 표기가 없으면 웨이퍼 기준 nm, 주파수는 cycles/nm이다. 광학 조건의 출발점은 ICCAD-13 기준(λ 193 nm, NA 1.35, 환형 σ 0.7/0.9, 4x 축소)이다.
 
 ### C-01 FFT 부호
@@ -54,6 +52,21 @@
 - 코드 위치: `optics/source.rs`, `optics/mod.rs`.
 - 테스트: `source::weights_radii_and_symmetry_c08`(가중치 합, σ 범위, 등면적 링의 σ² 평균, D4 닫힘), `clear_field::clear_field_is_one_c02_c08`.
 
+### C-09 SOCS 커널 경로
+
+- 규칙: OPC Studio의 `aerial()`과 같은 수식이다. `aerial = Σ_i scale_i · |ifft2(fft2(dose·mask) ⊙ K_i)|²`.
+  - **커널 배치:** 커널은 `[h_k][w_k]`(ICCAD-13 뱅크는 35 × 35) 복소 값이고 DC는 `(h_k/2, w_k/2) = (17, 17)`이다. 커널 인덱스 `(r, c)`의 부호 있는 주파수는 `(r − h_k/2, c − w_k/2)`이고, 스펙트럼의 인덱스 `rem_euclid(크기)`에 곱한다(코너 랩: 양의 주파수는 스펙트럼의 앞쪽 코너에, 음의 주파수는 끝쪽 코너에 온다). 커널 밖 주파수는 0이다. 패딩된 크기는 커널 이상이어야 한다.
+  - **가드와 자르기:** 마스크를 `guard`(골든은 64) 폭의 0으로 4변 패딩하고 패딩된 캔버스에서 계산한 뒤 가운데 `h × w`를 자른다. 가드가 0이 아니면 원형 합성곱이 선형 합성곱이 되어 이웃이 타일 끝에서 감기지 않는다.
+  - **정규화:** 정방향 FFT는 `1/(Nx·Ny)`(C-02), 역방향은 스케일하지 않는다. `dose`는 FFT 앞에서 마스크에 곱하므로 강도는 `dose²`배가 된다. `scale_i`는 강도에 곱한다.
+  - **정규화하지 않는다.** 이 경로의 clear field는 1이 아니라 `Σ scale_i·|K_i(DC)|²`다. ICCAD-13 focus 뱅크 24개에서 0.951537(매니페스트의 `clear_field_reference`)이고 테스트가 뱅크에서 다시 계산해 3.8e-8 안에서 확인한다. Abbe 경로(C-02, clear field 정확히 1)와 비교할 때만 골든을 이 값으로 나눈다.
+  - **OPC Studio 영상의 행 방향 이동:** 뱅크의 커널은 행(y) 방향 선형 위상을 갖는다. 그래서 OPC Studio 영상은 마스크에 대해 행 방향(+y, C-03)으로 이동해 있다. `contact_array` 골든에서 영상의 무게중심이 마스크의 무게중심보다 +1.459행, 열 방향은 −0.0023열이다(측정). Rust 커널 경로는 같은 데이터를 쓰므로 이 이동을 그대로 재현한다. 이것은 OPC Studio와만 어긋나는 점이고(D-17) 우리 엔진의 오류가 아니다.
+  - **x 거울 대칭:** 이 뱅크는 x 거울에 대칭이라(열을 뒤집어 계산하고 다시 뒤집은 결과가 원래 결과와 최대 7.0e-7·peak 안에서 같다) 열 뒤집기 오류를 골든으로는 잡지 못한다. x 방향 규약은 `analytic.rs`의 방향 테스트(C-03)가 지킨다. 행 뒤집기, 전치, 가드, 커널 수의 오류는 골든이 잡는다.
+  - **불일치 때의 우선순위:** 해석해 > f64 기준 구현 > OPC Studio(D-17). 골든과 어긋나는 점은 규약 차이를 먼저 의심해 이 문서에 기록하고, 골든에 맞추려고 해석해의 허용오차를 바꾸지 않는다.
+  - 앱 화면은 Abbe 경로만 쓴다(D-14). 커널 경로는 `litho-wasm`으로 내보내지 않고 뱅크 파일을 라이브러리에 넣지 않는다(호출자가 바이트를 준다). 커널 데이터의 출처와 라이선스는 저장소 루트의 `THIRD_PARTY_NOTICES.md`에 있다.
+- 검증 범위: 골든 일치가 검증하는 것은 **인덱스 공간의 규약**(FFT 부호, 정규화, 축과 행 순서, 래스터화, 커널 배치)뿐이다. 커널 경로의 결과는 패딩된 크기와 마스크의 픽셀 패턴에만 의존하고 픽셀의 nm 크기는 계산에 들어가지 않는다. 매니페스트의 `px_nm` 4는 이 저장소가 붙인 라벨이고 OPC Studio의 메타데이터는 픽셀을 1 nm라고 적는다. 어느 쪽 값도 쓰이지 않으므로 **nm 스케일(주파수 `f = m/L`, 차단 피치, 간섭 주기)은 이 비교로 검증되지 않는다.** nm 스케일은 C-05와 `tests/analytic.rs`의 cutoff, two_beam 테스트가 맡는다.
+- 코드 위치: `imaging/socs.rs`(`socs_aerial`), `imaging/kernel_bank.rs`(`KernelBank`, `SocsError`). FFT는 `imaging/fft2.rs`의 `fft2_forward`와 `fft2_inverse`만 쓴다. 뱅크 헤더의 `n`, `h`, `w`는 할당 전에 범위(각각 64 이하) 검사를 거치고, 패딩된 한 변은 `MAX_SOCS_PAD_N`(2304, Phase 4의 ICCAD-13 캔버스 2176을 담는다) 이하여야 한다.
+- 테스트: `golden_socs::the_kernel_path_matches_opc_studio_on_all_seven_fixtures_c09`(7종 모두 픽셀 단위로 `|차| ≤ GOLDEN_ATOL_REL_PEAK·peak + GOLDEN_RTOL·|골든|`), `golden_socs::the_rasterizer_reproduces_the_fixture_masks_exactly_c09_c11`(래스터가 직접 채운 배열과 정확히 같다), `golden_socs::a_wrong_guard_kernel_count_row_order_or_transpose_fails_the_comparison_c09`(가드 128, 커널 20개, 행 뒤집기, 전치가 모두 같은 비교에서 실패한다), `golden_socs::the_bank_cannot_tell_a_column_flip_so_the_direction_test_owns_x_c03_c09`, `golden_socs::the_golden_image_is_shifted_along_the_row_axis_but_not_the_column_axis_c09`, `golden_socs::the_clear_field_of_the_bank_matches_the_reference_c09`, `golden_socs::the_committed_files_have_the_hashes_of_the_manifest_c09`, 단위 테스트(`imaging::socs`, `imaging::kernel_bank`: 델타와 전대역 통과 커널의 닫힌 값, dose와 scale의 배율, 헤더 DoS 음성 테스트). Abbe와의 비교는 `golden_report::abbe_against_the_golden_images_is_reported_not_judged_d15`다(아래 "보고 전용 비교").
+
 ### C-10 격자 정책
 
 - 규칙: 타일 `(Lx, Ly)`는 광학 변수이고 표본 수 `(Nx, Ny)`는 성능 변수다. 픽셀은 `λ/(4NA)`(기본 조건에서 35.74 nm)를 넘을 수 없다. 고립 타일은 4000 nm 이상이고 기본은 4096 nm다. 주기 타일은 셀을 `max(2, ceil(1920/P))`번 반복한 `n_p·P`이고, `N`은 소인수가 2, 3, 5, 7뿐인 가장 가까운 값(`smooth_ceil`)이며 512를 넘지 않는다. 표시용 푸리에 업샘플은 4배다. 정책을 어기는 격자는 `GridSpec` 생성이 구조화된 오류로 거부하고, `abbe_aerial`은 검증된 `GridSpec`만 받는다.
@@ -72,7 +85,7 @@
 허용오차 상수의 정본은 `crates/litho-core/tests/support/tolerances.rs`다. 아래 표의 값은 그 파일과 같아야 하고 `conventions` 테스트가 이를 검사한다. 실측값은 `target/validation/summary.json`(테스트가 실행될 때마다 다시 쓴다)에서 옮겼다. 규칙은 다음과 같다.
 
 - 허용오차는 실측값의 10배까지만 넓힌다. 넓히면 근거(측정)를 상수 위 주석과 이 표에 적는다.
-- 상한: f32 대 f64 관련 1e-5, 구적 관련 5e-3, OPC Studio 골든 관련 1e-3. 실측이 상한을 넘으면 넓히지 않고 엔진의 발견 사항으로 처리한다.
+- 상한: f32 대 f64 관련 1e-5, 구적 관련 5e-3, OPC Studio 골든 관련 1e-3(상대 허용오차 `GOLDEN_RTOL`은 1e-4이므로 이 상한 안이다). 실측이 상한을 넘으면 넓히지 않고 엔진의 발견 사항으로 처리한다.
 - OPC Studio에 맞추려고 해석해 허용오차를 넓히지 않는다(D-17).
 
 | 상수 | 값 | 실측값 | 근거 |
@@ -88,8 +101,8 @@
 | `CD_SENSITIVITY_MIN` | 1e-3 | 5.54e-3 | 고립 라인 CD 60에서 61로 바꿀 때 중심 강도 변화의 하한. 연구 단계 측정 −5.5e-3의 5분의 1 |
 | `SPECTRUM_VS_RASTER_REL` | 5e-4 | 최대 8.9e-5(콘택 어레이 피치 120 CD 61), 밀집 L/S 7.4e-5, 고립 라인·L 형상·라인 엔드 1.1e-6 이하 | 해석 스펙트럼 대 2 nm 면적 커버리지 래스터의 스펙트럼, 대역 내 최대 계수 차이를 `\|a_0\|`로 나눔. 출발값 1e-3은 최악 실측의 11배라서 5.6배인 5e-4로 조였다. 남는 차이는 래스터의 에일리어싱이다(C-11) |
 | `RASTER_PATH_AERIAL_ABS` | 2e-4 | 2.3e-5(고립 라인 CD 61) | 같은 격자와 같은 광원 144점에서 래스터 경로 aerial 대 해석 경로 aerial, clear field = 1. 출발값 1e-3은 실측의 44배라서 8.7배인 2e-4로 조였다(C-11) |
-| `GOLDEN_RTOL` | 1e-4 | 아직 측정 없음 | OPC Studio 골든 상대 허용오차(보고용, D-15). 출발값 |
-| `GOLDEN_ATOL_REL_PEAK` | 1e-6 | 아직 측정 없음 | 골든 영상 최대값 대비 절대 바닥. 출발값 |
+| `GOLDEN_RTOL` | 1e-4 | 7종의 최대 `\|차\|/peak` 1.16e-6(iso_line), 가장 작은 값 6.9e-7(dense_ls) | SOCS 커널 경로 대 OPC Studio 골든의 픽셀별 상대 허용오차(통과 기준, C-09). 출발값 1e-4는 최대 차의 약 87배라서 "실측의 10배" 규칙보다 느슨하다. 이 plan은 `tolerances.rs`를 바꾸지 않았다. 변이 검사(가드, 커널 수, 행 뒤집기, 전치)는 최소 5.9e-3·peak로 어긋나 이 값으로도 구별된다 |
+| `GOLDEN_ATOL_REL_PEAK` | 1e-6 | 같은 측정(최대 `\|차\|/peak` 1.16e-6) | 골든 영상 최대값 대비 절대 바닥. 상대 항 `GOLDEN_RTOL·\|골든\|`이 큰 값에서 따로 허용하므로 최대 차 1.16e-6이 바닥 1e-6을 넘어도 통과한다. 출발값 |
 
 ## 불일치 처리 순서
 
@@ -104,8 +117,26 @@ OPC Studio와만 어긋나면 규약 차이(부호, 정규화, 표본 위치, �
 ## 통과 기준
 
 - Abbe 경로의 통과 기준은 해석해다(D-15, PHYS-05). clear field = 1.0, NA/λ 차단, 2광속 닫힌 식, 그리고 독립 f64 기준 구현과의 일치가 `cargo test`의 통과 조건이다.
-- OPC Studio(OpenILT 커널) 골든과의 차이는 수치로 보고만 하고 통과 기준으로 삼지 않는다.
+- OPC Studio(OpenILT 커널) 골든은 두 가지로 쓴다. SOCS **커널 경로**(`socs_aerial`)와 골든의 일치는 통과 기준이다(C-09, 인덱스 공간의 규약 검증). **Abbe 경로**와 골든의 차이는 수치로 보고만 하고 통과 기준으로 삼지 않는다(D-15).
 - 테스트는 측정값, 허용오차, 근거, 판정을 `target/validation/summary.json`에 남긴다(D-18). 이 파일이 Phase 7 검증 페이지의 입력이다.
+
+## 보고 전용 비교 (Abbe 대 OPC Studio 골든)
+
+Abbe 경로의 통과 기준은 해석해이고, OPC Studio 골든과의 차이는 통과 기준이 아니다(D-15). `golden_report` 테스트가 7종 픽스처에서 차이를 재서 `target/validation/summary.json`에 `abbe_vs_golden.*` 항목(종류 report)으로 남긴다. 테스트가 실패하는 경우는 파일이 없거나 값이 유한하지 않을 때뿐이다.
+
+**가정(A10):** SOCS 커널이 전제하는 물리 타일 길이와 광원은 알려지지 않았다(OPC Studio의 광학 메타데이터는 문서이고 입력이 아니다). 비교를 하려고 0으로 가드 패딩한 384 × 384 래스터(4 nm 픽셀)를 **1536 nm 주기 타일**로 가정하고, ICCAD-13 조건(광원 12 × 64점)의 Abbe 경로로 96 × 96 격자에서 계산해 4배 푸리에 업샘플한 뒤 가운데 256 × 256을 골든 ÷ 0.9515(clear field)와 비교했다. 1536 nm는 임의 가정이다. 아래 수치는 한 가지 읽기 아래에서 서로 다른 두 모델이 얼마나 다른지를 보일 뿐 어느 쪽이 맞다는 근거가 아니다.
+
+| 픽스처 | 최대 절대 차 | RMS 차 | 행 무게중심 차(px) | 골든 이동이 가장 잘 맞는 행(px) |
+|--------|-------------|--------|--------------------|-------------------------------|
+| `dense_ls` | 0.127 | 0.039 | +0.73 | +1 |
+| `iso_line` | 0.147 | 0.053 | +1.09 | +1 |
+| `line_end` | 0.149 | 0.051 | +1.27 | +1 |
+| `contact_array` | 0.107 | 0.017 | −0.24 | 0 |
+| `l_shape` | 0.192 | 0.051 | +1.74 | +1 |
+| `l_shape_asym` | 0.187 | 0.053 | −0.19 | +1 |
+| `line_end_offcentre` | 0.156 | 0.050 | +1.02 | +1 |
+
+값은 clear field를 1로 맞춘 단위다. 행 무게중심 차는 `|I − 평균|`의 행 무게중심에서 Abbe를 빼고 골든을 뺀 값이고, 마지막 열은 골든을 행 방향으로 −3 ~ +3 px 옮기며 RMS가 가장 작아지는 이동이다. 읽는 법에 주의할 점이 있다. (1) 무게중심은 영상 전체의 분포에 좌우되어 이동량의 깨끗한 측정이 아니다(부호도 픽스처마다 다르다). 이동량의 직접 측정은 C-09의 `contact_array` 무게중심 차(+1.459행)다. (2) `contact_array`의 가장 잘 맞는 이동이 0인 이유는 확인하지 않았다. 두 모델의 점 크기 차이가 이동보다 크게 RMS에 들어가는 것으로 보이지만 검증하지 않았다. 차이의 크기(최대 0.107 ~ 0.192)는 이 가정 아래서 두 모델의 모양이 다르다는 사실만 보이고, Abbe 경로의 정확성은 해석해 테스트가 판단한다.
 
 ## 알려진 한계
 
@@ -123,3 +154,4 @@ OPC Studio와만 어긋나면 규약 차이(부호, 정규화, 표본 위치, �
   3. 앱 화면의 Abbe 경로는 같은 값의 극한(픽셀 0)인 해석 스펙트럼을 입력으로 쓰고, 두 경로의 동치(계수와 aerial image)를 테스트(`spectrum_vs_raster::*`)가 보인다. 이 사실은 C-11, 검증 요약의 `spectrum_vs_raster.*` 항목의 근거 칸, README의 검증 절에 적는다.
 
   이 해석을 확정하기 전까지는 "화면 경로 자체가 래스터"라고 말하지 않는다. 화면 경로가 래스터이기를 원하면 `presets.rs`의 `simulate`가 `mask_spectrum`을 부르는 자리를 `rasterize` + `spectrum_from_raster`로 바꾸면 된다. 두 입력이 모두 구현되어 있으므로 다른 곳은 고치지 않아도 된다. 그때 해석 경로의 1 nm 민감도와 `analytic` 테스트의 오차 예산은 래스터의 에일리어싱(위 표의 `SPECTRUM_VS_RASTER_REL`)만큼 다시 확인해야 한다.
+- **A10: Abbe 대 골든 비교의 물리 타일 길이.** SOCS 커널이 전제하는 타일 길이를 알 수 없어서 보고용 비교(위 "보고 전용 비교")는 패딩된 캔버스를 1536 nm 주기 타일로 임의 가정했다. 다른 길이를 가정하면 수치가 바뀐다. 이 비교는 설명용이고 통과 기준이 아니므로 가정을 바꿔도 `cargo test`의 판정은 달라지지 않는다. 확정하려면 OpenILT 커널을 만든 광학 조건(타일 길이, 광원, 퓨필)을 원본에서 확인해야 한다.
