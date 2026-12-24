@@ -47,7 +47,7 @@ impl MaskNm {
     }
     /// Project a mask length onto the wafer. This is the only mask-to-wafer conversion.
     pub fn to_wafer(self, m: Magnification) -> WaferNm {
-        todo!("{:?} {:?}", self, m)
+        WaferNm(self.0 / m.0)
     }
 }
 

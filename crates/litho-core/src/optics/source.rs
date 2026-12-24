@@ -39,7 +39,25 @@ pub fn annular_points(
     n_phi: usize,
     rp: f64,
 ) -> Vec<SourcePoint> {
-    todo!("{sigma_in} {sigma_out} {n_r} {n_phi} {rp}")
+    assert!(n_r > 0, "n_r must be positive");
+    assert!(n_phi % 4 == 0, "n_phi must be a multiple of 4");
+    let w = 1.0 / (n_r * n_phi) as f64;
+    let mut v = Vec::with_capacity(n_r * n_phi);
+    for j in 0..n_r {
+        let r2 = sigma_in.powi(2)
+            + (j as f64 + 0.5) / n_r as f64 * (sigma_out.powi(2) - sigma_in.powi(2));
+        let r = r2.sqrt();
+        let offset = 0.5 + if j % 2 == 1 { 0.5 } else { 0.0 };
+        for k in 0..n_phi {
+            let phi = std::f64::consts::TAU * (k as f64 + offset) / n_phi as f64;
+            v.push(SourcePoint {
+                fx: r * rp * phi.cos(),
+                fy: r * rp * phi.sin(),
+                w,
+            });
+        }
+    }
+    v
 }
 
 #[cfg(test)]
@@ -55,8 +73,19 @@ mod tests {
     fn count_and_weight_sum() {
         let (p, _) = pts();
         assert_eq!(p.len(), 768);
-        let s: f64 = p.iter().map(|q| q.w).sum();
-        assert!((s - 1.0).abs() < 1e-15);
+        // Neumaier-compensated sum: the property under test is that the stored
+        // weights add up to 1, not how a naive left-to-right sum rounds.
+        let (mut s, mut c) = (0.0f64, 0.0f64);
+        for q in &p {
+            let t = s + q.w;
+            c += if s.abs() >= q.w.abs() {
+                (s - t) + q.w
+            } else {
+                (q.w - t) + s
+            };
+            s = t;
+        }
+        assert!((s + c - 1.0).abs() < 1e-15, "sum = {}", s + c);
     }
 
     #[test]
@@ -69,7 +98,8 @@ mod tests {
     }
 
     fn contains(p: &[SourcePoint], fx: f64, fy: f64, tol: f64) -> bool {
-        p.iter().any(|q| (q.fx - fx).abs() < tol && (q.fy - fy).abs() < tol)
+        p.iter()
+            .any(|q| (q.fx - fx).abs() < tol && (q.fy - fy).abs() < tol)
     }
 
     #[test]

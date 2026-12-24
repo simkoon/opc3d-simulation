@@ -21,6 +21,9 @@ pub const MAX_GRID_N: usize = 512;
 /// Fourier up-sampling factor of the display grid.
 pub const DISPLAY_UPSAMPLE: usize = 4;
 
+/// A periodic tile never repeats its cell more often than this.
+const MAX_REPEATS: f64 = 1_048_576.0;
+
 /// Relative slack on the pixel limit, so that exactly-at-limit grids pass despite rounding.
 const PIXEL_SLACK: f64 = 1e-9;
 
@@ -46,9 +49,39 @@ pub struct GridSpec {
     repeats: (usize, usize),
 }
 
+/// A tile length must be finite and positive; it is reported on the pitch control.
+fn check_length(l: f64) -> Result<(), LithoError> {
+    if !l.is_finite() {
+        return Err(LithoError::NotFinite {
+            field: ParamField::Pitch,
+        });
+    }
+    if l <= 0.0 {
+        return Err(LithoError::OutOfRange {
+            field: ParamField::Pitch,
+            value: l,
+            min: f64::MIN_POSITIVE,
+            max: f64::MAX,
+        });
+    }
+    Ok(())
+}
+
 /// Smallest integer `>= n` whose only prime factors are 2, 3, 5 and 7.
 pub fn smooth_ceil(n: usize) -> usize {
-    todo!("{n}")
+    let mut m = n.max(1);
+    loop {
+        let mut r = m;
+        for p in [2, 3, 5, 7] {
+            while r % p == 0 {
+                r /= p;
+            }
+        }
+        if r == 1 {
+            return m;
+        }
+        m += 1;
+    }
 }
 
 impl GridSpec {
@@ -65,18 +98,117 @@ impl GridSpec {
         kind: TileKind,
         optics: &OpticalConditions,
     ) -> Result<GridSpec, LithoError> {
-        todo!("{lx_nm} {ly_nm} {nx} {ny} {kind:?} {optics:?}")
+        Self::build(lx_nm, ly_nm, nx, ny, kind, (1, 1), optics)
     }
 
     /// Grid for a periodic pattern with the given pitch (nm): `max(2, ceil(1920/P))`
     /// cells per axis, `N = smooth_ceil(ceil(L / max_pixel))`.
     pub fn periodic(pitch_nm: f64, optics: &OpticalConditions) -> Result<GridSpec, LithoError> {
-        todo!("{pitch_nm} {optics:?}")
+        check_length(pitch_nm)?;
+        let repeats_f = (PERIODIC_TILE_TARGET_NM / pitch_nm).ceil().max(2.0);
+        if repeats_f > MAX_REPEATS {
+            return Err(LithoError::OutOfRange {
+                field: ParamField::Pitch,
+                value: pitch_nm,
+                min: PERIODIC_TILE_TARGET_NM / MAX_REPEATS,
+                max: f64::MAX,
+            });
+        }
+        let tile_f = repeats_f * pitch_nm;
+        let n_f = (tile_f / optics.max_pixel_nm()).ceil();
+        // Reject before any float -> integer cast: extreme pitches would saturate usize.
+        if !repeats_f.is_finite()
+            || !tile_f.is_finite()
+            || !n_f.is_finite()
+            || n_f > MAX_GRID_N as f64
+        {
+            let n = if n_f.is_finite() && n_f < usize::MAX as f64 {
+                n_f as usize
+            } else {
+                usize::MAX
+            };
+            return Err(LithoError::grid_too_large(n, MAX_GRID_N));
+        }
+        let n = smooth_ceil(n_f as usize);
+        let repeats = repeats_f as usize;
+        Self::build(
+            tile_f,
+            tile_f,
+            n,
+            n,
+            TileKind::Periodic,
+            (repeats, repeats),
+            optics,
+        )
     }
 
     /// Grid for an isolated pattern: a fixed 4096 nm tile.
     pub fn isolated(optics: &OpticalConditions) -> Result<GridSpec, LithoError> {
-        todo!("{optics:?}")
+        let n = smooth_ceil((ISOLATED_TILE_NM / optics.max_pixel_nm()).ceil() as usize);
+        Self::build(
+            ISOLATED_TILE_NM,
+            ISOLATED_TILE_NM,
+            n,
+            n,
+            TileKind::Isolated,
+            (1, 1),
+            optics,
+        )
+    }
+
+    fn build(
+        lx_nm: f64,
+        ly_nm: f64,
+        nx: usize,
+        ny: usize,
+        kind: TileKind,
+        repeats: (usize, usize),
+        optics: &OpticalConditions,
+    ) -> Result<GridSpec, LithoError> {
+        check_length(lx_nm)?;
+        check_length(ly_nm)?;
+        if nx == 0 || ny == 0 {
+            return Err(LithoError::OutOfRange {
+                field: ParamField::Pitch,
+                value: 0.0,
+                min: 1.0,
+                max: MAX_GRID_N as f64,
+            });
+        }
+        let n_max = nx.max(ny);
+        if n_max > MAX_GRID_N {
+            return Err(LithoError::grid_too_large(n_max, MAX_GRID_N));
+        }
+        let max_px = optics.max_pixel_nm();
+        for (axis, l, n) in [(Axis::X, lx_nm, nx), (Axis::Y, ly_nm, ny)] {
+            let px = l / n as f64;
+            if px > max_px * (1.0 + PIXEL_SLACK) {
+                return Err(LithoError::pixel_too_coarse(
+                    axis,
+                    px,
+                    max_px,
+                    optics.na,
+                    optics.lambda_nm,
+                ));
+            }
+        }
+        if kind == TileKind::Isolated {
+            let tile = lx_nm.min(ly_nm);
+            if tile < MIN_ISOLATED_TILE_NM {
+                return Err(LithoError::isolated_tile_too_small(
+                    tile,
+                    MIN_ISOLATED_TILE_NM,
+                ));
+            }
+        }
+        Ok(GridSpec {
+            lx_nm,
+            ly_nm,
+            nx,
+            ny,
+            kind,
+            repeats,
+        })
     }
 
     /// Tile width in nm.
@@ -244,7 +376,10 @@ mod tests {
         ));
         assert!(matches!(
             GridSpec::periodic(1e-9, &O),
-            Err(LithoError::GridTooLarge { .. })
+            Err(LithoError::OutOfRange {
+                field: ParamField::Pitch,
+                ..
+            })
         ));
     }
 }

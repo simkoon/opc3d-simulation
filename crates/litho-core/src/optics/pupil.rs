@@ -4,7 +4,7 @@
 
 /// Whether the frequency `(fx, fy)` (cycles/nm) lies inside the pupil of radius `rp`.
 pub fn pupil_contains(fx: f64, fy: f64, rp: f64) -> bool {
-    todo!("{fx} {fy} {rp}")
+    fx * fx + fy * fy <= rp * rp
 }
 
 #[cfg(test)]
