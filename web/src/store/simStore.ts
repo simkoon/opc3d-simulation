@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { create } from "zustand";
 import {
   type ClientEvent,
@@ -13,6 +14,7 @@ import type {
   Stats,
   Violation,
 } from "../compute/types";
+import { computeView, type View, type ViewMode } from "../render/view";
 
 export type SimStatus =
   | "engine-loading"
@@ -46,6 +48,9 @@ interface SimState {
   violations: Violation[];
   fatalMessage: string | null;
   resultVersion: number;
+  // 표시 영역(관심 영역/전체). 프리셋과 치수가 바뀌어도 유지하고, 반폭과 중심만 새 meta로 다시 계산한다.
+  viewMode: ViewMode;
+  setViewMode: (mode: ViewMode) => void;
   setScenario: (scenario: Scenario) => void;
   /** 프리셋을 바꾸고 새 프리셋의 기본값으로 바로 계산한다. 치수를 이어받지 않는다(UI-SPEC). */
   setPreset: (preset: PresetId) => void;
@@ -65,6 +70,7 @@ const initialState = {
   violations: [] as Violation[],
   fatalMessage: null,
   resultVersion: 0,
+  viewMode: "roi" as ViewMode,
 };
 
 let computingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -108,6 +114,7 @@ export function scenarioDim(
 
 export const useSimStore = create<SimState>()((set) => ({
   ...initialState,
+  setViewMode: (viewMode) => set({ viewMode }),
   setScenario: (scenario) => {
     set((s) => ({ scenario, status: statusAfterRequest(s.status) }));
     armComputingTimer();
@@ -134,6 +141,20 @@ export const useSimStore = create<SimState>()((set) => ({
     armComputingTimer();
   },
 }));
+
+/** 두 패널이 공유하는 표시 영역. 결과(meta)가 아직 없으면 null이다. */
+export function selectView(
+  state: Pick<SimState, "meta" | "viewMode">,
+): View | null {
+  return state.meta ? computeView(state.viewMode, state.meta) : null;
+}
+
+/** `selectView`의 React 훅. 객체를 새로 만들므로 meta와 viewMode가 바뀔 때만 다시 계산한다. */
+export function useView(): View | null {
+  const meta = useSimStore((s) => s.meta);
+  const viewMode = useSimStore((s) => s.viewMode);
+  return useMemo(() => selectView({ meta, viewMode }), [meta, viewMode]);
+}
 
 function onClientEvent(e: ClientEvent): void {
   switch (e.type) {

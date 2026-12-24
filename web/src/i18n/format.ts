@@ -19,5 +19,10 @@ export const formatTransmission = (v: number): string => fixed(v, 2);
 export const formatCoord = (v: number): string => fixed(v, 1);
 /** 축 눈금: 정수 */
 export const formatAxisTick = (v: number): string => fixed(v, 0);
+/** 범례 눈금과 색 범위의 상한: 소수 1자리 */
+export const formatLegendTick = (v: number): string => fixed(v, 1);
+/** 타일과 표시 영역의 크기(nm): 0.1 nm까지 반올림하고 뒤의 0은 쓰지 않는다 */
+export const formatLength = (v: number): string =>
+  withMinus(String(Number(v.toFixed(1))));
 /** 피치, CD, 팁 간격: 입력한 값 그대로 */
 export const formatDim = (v: number): string => withMinus(String(v));

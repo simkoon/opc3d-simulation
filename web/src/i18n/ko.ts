@@ -7,6 +7,27 @@ export const ko = {
   "panel.mask.subtitle": "웨이퍼 기준 치수(1x)",
   "panel.aerial.title": "Aerial image",
   "panel.aerial.subtitle": "부분 간섭 강도",
+  "axis.x": "x (nm)",
+  "axis.y": "y (nm)",
+  "scalebar.label": (p: { len: string }) => `${p.len} nm`,
+  "legend.aerial.title": "강도",
+  "legend.aerial.caption": (p: { max: string }) =>
+    `색 범위는 0~${p.max}로 고정됩니다. 1.0 = clear field(마스크가 없을 때의 강도).`,
+  "legend.aerial.clear_tooltip":
+    "마스크 없이 빛이 그대로 통과했을 때의 강도를 1.0으로 맞춘 값입니다.",
+  "legend.mask.title": "투과율",
+  "legend.mask.caption": "0 = 크롬(빛 차단), 1 = 투과",
+  "readout.placeholder": "그래프 위에 포인터를 올리거나 방향키로 값을 읽으세요",
+  "view.group_aria": "표시 영역",
+  "view.roi": "관심 영역",
+  "view.full": "계산 타일 전체",
+  "view.caption.roi": (p: { tx: string; ty: string; vx: string; vy: string }) =>
+    `계산 타일 ${p.tx} × ${p.ty} nm · 표시 ${p.vx} × ${p.vy} nm`,
+  "view.caption.full": (p: { tx: string; ty: string }) =>
+    `계산 타일 ${p.tx} × ${p.ty} nm 전체 표시`,
+  "view.boundary.window": "점선 = 계산 윈도 경계",
+  "view.boundary.periodic": "점선 = 주기 경계(바깥은 같은 패턴이 반복됩니다)",
+  "view.minimap_aria": "계산 타일 안에서 지금 표시 중인 영역",
   "preset.group": "패턴 선택",
   "preset.dense_ls.name": "밀집 라인/스페이스",
   "preset.dense_ls.desc": "일정한 피치로 반복되는 라인",

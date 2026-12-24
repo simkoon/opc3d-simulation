@@ -1,7 +1,13 @@
 import { violationMessage } from "./i18n/errors";
 import { t } from "./i18n/t";
 import { aerialIndex, aerialLut, maskIndex, maskLut } from "./render/lut";
-import { getAerial, getMask, retryEngine, useSimStore } from "./store/simStore";
+import {
+  getAerial,
+  getMask,
+  retryEngine,
+  useSimStore,
+  useView,
+} from "./store/simStore";
 import { Controls } from "./ui/Controls";
 import { EngineError } from "./ui/EngineError";
 import { buildFieldErrors, NotComputedBadge } from "./ui/ErrorText";
@@ -36,6 +42,8 @@ export function App() {
   const violations = useSimStore((s) => s.violations);
   const fatalMessage = useSimStore((s) => s.fatalMessage);
   const resultVersion = useSimStore((s) => s.resultVersion);
+  // 두 패널은 같은 표시 영역 하나를 읽는다(D-01).
+  const view = useView();
 
   const failed = status === "engine-failed";
   const crashed = status === "engine-crashed";
@@ -99,11 +107,16 @@ export function App() {
           // 900px 미만에서는 세로로 쌓는다.
           <div className="grid w-full min-w-0 grid-cols-1 gap-6 min-[900px]:grid-cols-2">
             <PlotPanel
+              panel="mask"
+              view={view}
               title={t("panel.mask.title")}
               subtitle={t("panel.mask.subtitle")}
               plot={
                 <Heatmap
                   testId="plot-mask"
+                  scalebarTestId="scalebar-mask"
+                  view={view}
+                  meta={meta}
                   getData={getMask}
                   width={meta?.display_grid[0] ?? 0}
                   height={meta?.display_grid[1] ?? 0}
@@ -124,12 +137,17 @@ export function App() {
               below={<ToneTile tone={meta?.tone ?? null} />}
             />
             <PlotPanel
+              panel="aerial"
+              view={view}
               title={t("panel.aerial.title")}
               subtitle={t("panel.aerial.subtitle")}
               slot={slot}
               plot={
                 <Heatmap
                   testId="plot-aerial"
+                  scalebarTestId="scalebar-aerial"
+                  view={view}
+                  meta={meta}
                   getData={getAerial}
                   width={meta?.display_grid[0] ?? 0}
                   height={meta?.display_grid[1] ?? 0}

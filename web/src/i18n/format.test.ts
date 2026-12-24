@@ -4,12 +4,26 @@ import {
   formatCoord,
   formatDim,
   formatIntensity,
+  formatLegendTick,
+  formatLength,
   formatTransmission,
 } from "./format";
 import { ko } from "./ko";
 import { t } from "./t";
 
 describe("format", () => {
+  it("범례 눈금은 소수 1자리다", () => {
+    expect(formatLegendTick(1)).toBe("1.0");
+    expect(formatLegendTick(0.5)).toBe("0.5");
+    expect(formatLegendTick(1.25)).toBe("1.3");
+  });
+
+  it("타일 크기는 0.1 nm까지 반올림하고 뒤의 0을 쓰지 않는다", () => {
+    expect(formatLength(1920)).toBe("1920");
+    expect(formatLength(1920.0000000000002)).toBe("1920");
+    expect(formatLength(1200.5)).toBe("1200.5");
+  });
+
   it("강도는 소수 4자리다", () => {
     expect(formatIntensity(0.21344)).toBe("0.2134");
     expect(formatIntensity(1)).toBe("1.0000");

@@ -1,0 +1,150 @@
+import { Tooltip } from "radix-ui";
+import { useEffect, useRef } from "react";
+import { formatAxisTick, formatLegendTick } from "../i18n/format";
+import { t } from "../i18n/t";
+import { AERIAL_DISPLAY_MAX, aerialLut, maskLut } from "../render/lut";
+
+/** 막대의 너비(px). 범례 열(PlotPanel의 48px) 안에서 막대 16px, 눈금선, 눈금 숫자가 이어진다. */
+const BAR_WIDTH_PX = 16;
+const TICK_LENGTH_PX = 4;
+const EMPHASIS_TICK_LENGTH_PX = 8;
+/** 이 값이 clear field(마스크 없이 통과한 빛)의 강도다. 색 범위의 끝이 아니다. */
+const CLEAR_FIELD_VALUE = 1;
+const AERIAL_MID_TICK = 0.5;
+
+interface LegendTick {
+  value: number;
+  label: string;
+  /** 1.0 눈금: 긴 눈금선, 굵은 글자, 툴팁 */
+  emphasis?: boolean;
+  testId?: string;
+}
+
+// 눈금 위치는 값 / 색 범위의 상한이다. 상한은 lut.ts의 상수 하나에서만 온다(D-02).
+function aerialTicks(): { max: number; ticks: LegendTick[] } {
+  const max = AERIAL_DISPLAY_MAX;
+  return {
+    max,
+    ticks: [
+      { value: 0, label: formatAxisTick(0) },
+      { value: AERIAL_MID_TICK, label: formatLegendTick(AERIAL_MID_TICK) },
+      {
+        value: CLEAR_FIELD_VALUE,
+        label: formatLegendTick(CLEAR_FIELD_VALUE),
+        emphasis: true,
+      },
+      { value: max, label: formatLegendTick(max), testId: "legend-max-label" },
+    ],
+  };
+}
+
+function maskTicks(): { max: number; ticks: LegendTick[] } {
+  return {
+    max: 1,
+    ticks: [
+      { value: 0, label: formatAxisTick(0) },
+      { value: 1, label: formatAxisTick(1) },
+    ],
+  };
+}
+
+// LUT 256항을 1 x 256 canvas에 옮긴다. 위가 큰 값이다. CSS가 막대 높이에 맞춰 늘린다.
+function LutBar({ lut }: { lut: Uint8ClampedArray }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const ctx = ref.current?.getContext("2d");
+    if (!ctx) return;
+    const image = ctx.createImageData(1, 256);
+    for (let row = 0; row < 256; row++) {
+      const li = (255 - row) * 4;
+      image.data.set(lut.subarray(li, li + 4), row * 4);
+    }
+    ctx.putImageData(image, 0, 0);
+  }, [lut]);
+  return (
+    <div
+      aria-hidden="true"
+      style={{ width: BAR_WIDTH_PX }}
+      className="absolute top-0 left-0 h-full border border-line-control"
+    >
+      <canvas
+        ref={ref}
+        width={1}
+        height={256}
+        className="block h-full w-full"
+      />
+    </div>
+  );
+}
+
+function TickLabel({ tick, top }: { tick: LegendTick; top: string }) {
+  const tickLength = tick.emphasis ? EMPHASIS_TICK_LENGTH_PX : TICK_LENGTH_PX;
+  const weight = tick.emphasis ? "font-semibold" : "font-normal";
+  const label = (
+    <span
+      data-testid={tick.testId}
+      // 1.0 눈금은 키보드로도 닿고, 호버와 포커스에서 clear field를 설명한다.
+      tabIndex={tick.emphasis ? 0 : undefined}
+      style={{ left: BAR_WIDTH_PX + tickLength + 2 }}
+      className={`absolute -translate-y-1/2 text-label text-ink-secondary ${weight} ${
+        tick.emphasis
+          ? "cursor-help focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          : ""
+      }`}
+    >
+      {tick.label}
+    </span>
+  );
+  return (
+    <div style={{ top }} className="absolute left-0 w-full">
+      <span
+        aria-hidden="true"
+        style={{ left: BAR_WIDTH_PX, width: tickLength }}
+        className="absolute h-px bg-ink-secondary"
+      />
+      {tick.emphasis ? (
+        <Tooltip.Root>
+          <Tooltip.Trigger asChild>{label}</Tooltip.Trigger>
+          <Tooltip.Portal>
+            <Tooltip.Content
+              side="right"
+              sideOffset={8}
+              className="z-10 max-w-[240px] bg-ink px-2 py-1 text-label text-white"
+            >
+              {t("legend.aerial.clear_tooltip")}
+            </Tooltip.Content>
+          </Tooltip.Portal>
+        </Tooltip.Root>
+      ) : (
+        label
+      )}
+    </div>
+  );
+}
+
+interface LegendProps {
+  kind: "aerial" | "mask";
+}
+
+/** 플롯 오른쪽의 고정 범위 범례. 높이는 플롯과 같고 제목은 플롯 위쪽의 빈 줄에 둔다. */
+export function Legend({ kind }: LegendProps) {
+  const { max, ticks } = kind === "aerial" ? aerialTicks() : maskTicks();
+  const lut = kind === "aerial" ? aerialLut : maskLut;
+  return (
+    <div data-testid={`legend-${kind}`} className="absolute inset-0">
+      <span className="absolute -top-6 left-0 text-label font-semibold text-ink-secondary">
+        {t(kind === "aerial" ? "legend.aerial.title" : "legend.mask.title")}
+      </span>
+      <LutBar lut={lut} />
+      <Tooltip.Provider delayDuration={100}>
+        {ticks.map((tick) => (
+          <TickLabel
+            key={tick.value}
+            tick={tick}
+            top={`${100 - (tick.value / max) * 100}%`}
+          />
+        ))}
+      </Tooltip.Provider>
+    </div>
+  );
+}

@@ -10,6 +10,8 @@
   --color-ink-secondary: #475569;
   --color-line: #cbd5e1;
   --color-line-control: #64748b;
+  /* 히트맵 위에 올라가는 칩의 배경(스케일 바) */
+  --color-overlay-chip-bg: rgba(15, 23, 42, 0.72);
 
   --font-sans:
     system-ui, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR",
