@@ -1,0 +1,112 @@
+name: CI
+
+# 테스트가 통과해야만 배포된다(D-18). deploy job은 verify에 의존한다.
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      # 프로젝트 페이지는 /<저장소이름>/ 아래에서 서비스된다. Vite base는 GITHUB_REPOSITORY에서 유도한다.
+      E2E_BASE_PATH: /${{ github.event.repository.name }}/
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: cargo fmt
+        run: cargo fmt --all --check
+
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: cargo test
+        run: cargo test --workspace --release --locked
+
+      - name: wasm-pack 설치
+        run: cargo install wasm-pack --version 0.15.2 --locked
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: npm ci
+        working-directory: web
+        run: npm ci --ignore-scripts
+
+      - name: WASM 빌드
+        working-directory: web
+        run: npm run build:wasm
+
+      - name: Biome
+        working-directory: web
+        run: npm run lint
+
+      - name: 타입 검사
+        working-directory: web
+        run: npm run typecheck
+
+      - name: Vitest
+        working-directory: web
+        run: npx vitest run
+
+      - name: 웹 빌드
+        working-directory: web
+        run: npm run build
+
+      - name: 검증 요약을 사이트에 포함
+        run: |
+          mkdir -p web/dist/validation
+          cp target/validation/summary.json web/dist/validation/summary.json
+
+      - name: Playwright 브라우저 설치
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+
+      - name: Playwright
+        working-directory: web
+        run: npx playwright test
+
+      - name: Pages 설정
+        if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        uses: actions/configure-pages@v6
+
+      - name: Pages 아티팩트 업로드
+        if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: web/dist
+
+  deploy:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
