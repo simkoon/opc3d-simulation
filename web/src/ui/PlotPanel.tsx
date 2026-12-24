@@ -4,7 +4,7 @@ import { formatLegendTick } from "../i18n/format";
 import { toneText } from "../i18n/presets";
 import { t } from "../i18n/t";
 import { AERIAL_DISPLAY_MAX } from "../render/lut";
-import type { View } from "../render/view";
+import { tileRectInPlot, type View, type ViewMeta } from "../render/view";
 import { AxisX, AxisY, type PanelId, X_AXIS_HEIGHT_PX } from "./Axes";
 import { Legend } from "./Legend";
 
@@ -93,5 +93,37 @@ export function ToneTile({ tone }: { tone: Meta["tone"] | null }) {
         {tone ? toneText(tone) : ""}
       </div>
     </div>
+  );
+}
+
+const DASH = "6 4";
+
+/**
+ * 전체 보기의 타일 경계: `overlay-line` 점선 사각형(흰색 1.5px 선 + 어두운 3px 후광).
+ * 좌표는 플롯을 100으로 둔 백분율이라 `Heatmap`의 overlay SVG에 그대로 들어간다.
+ */
+export function TileBoundary({
+  panel,
+  view,
+  meta,
+}: {
+  panel: PanelId;
+  view: View;
+  meta: ViewMeta;
+}) {
+  const r = tileRectInPlot(view, 100, meta);
+  const box = {
+    x: `${r.x}%`,
+    y: `${r.y}%`,
+    width: `${r.w}%`,
+    height: `${r.h}%`,
+    fill: "none",
+    strokeDasharray: DASH,
+  };
+  return (
+    <g data-testid={`tile-boundary-${panel}`}>
+      <rect {...box} stroke="rgba(15, 23, 42, 0.6)" strokeWidth={3} />
+      <rect {...box} stroke="#ffffff" strokeWidth={1.5} />
+    </g>
   );
 }

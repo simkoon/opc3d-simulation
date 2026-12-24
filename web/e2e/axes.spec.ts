@@ -1,4 +1,4 @@
-import { expect, type Locator, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { AERIAL_DISPLAY_MAX } from "../src/render/lut";
 
 // nm 축, 스케일 바, 범례, 표시 영역의 e2e(성공 기준 3, APP-05). 값을 바꾼 뒤에는 통계나 눈금 글자가
@@ -97,4 +97,125 @@ test("(6) 축 제목에 x (nm)과 y (nm)이 있다", async ({ page }) => {
     await expect(page.getByTestId(`axis-x-${panel}`)).toContainText("x (nm)");
     await expect(page.getByTestId(`axis-y-${panel}`)).toContainText("y (nm)");
   }
+});
+
+const STAT_IDS = ["stat-min", "stat-max", "stat-center"] as const;
+
+async function stats(page: Page): Promise<string[]> {
+  return Promise.all(
+    STAT_IDS.map(async (id) => (await page.getByTestId(id).innerText()).trim()),
+  );
+}
+
+test("(8) 기본은 관심 영역이고 캡션과 미니맵이 있으며 타일 경계선은 없다", async ({
+  page,
+}) => {
+  await expect(page.getByTestId("view-roi")).toHaveAttribute(
+    "data-state",
+    "on",
+  );
+  await expect(page.getByTestId("view-full")).toHaveAttribute(
+    "data-state",
+    "off",
+  );
+  const caption = page.getByTestId("tile-caption");
+  await expect(caption).toContainText("1920");
+  await expect(caption).toContainText("1200");
+  await expect(page.getByTestId("minimap")).toBeVisible();
+  await expect(page.getByTestId("tile-boundary-aerial")).toHaveCount(0);
+  await expect(page.getByTestId("tile-boundary-mask")).toHaveCount(0);
+});
+
+test("(9) 전체 보기에서는 경계선이 보이고 축과 스케일 바가 남으며 눈금이 바뀐다", async ({
+  page,
+}) => {
+  await page.getByTestId("view-full").click();
+  await expect(page.getByTestId("tile-boundary-mask")).toBeVisible();
+  await expect(page.getByTestId("tile-boundary-aerial")).toBeVisible();
+  for (const panel of PANELS) {
+    await expect(page.getByTestId(`axis-x-${panel}`)).toBeVisible();
+    await expect(page.getByTestId(`axis-y-${panel}`)).toBeVisible();
+    await expect(page.getByTestId(`scalebar-${panel}`)).toBeVisible();
+  }
+  await expect
+    .poll(() => tickValues(page.getByTestId("axis-x-aerial")))
+    .toEqual([-500, 0, 500]);
+  await expect(page.getByTestId("tile-caption")).toContainText("전체 표시");
+  await expect(page.getByTestId("minimap")).toBeVisible();
+});
+
+test("(10) 보기를 바꿔도 요약 통계는 같다", async ({ page }) => {
+  const before = await stats(page);
+  await page.getByTestId("view-full").click();
+  await expect(page.getByTestId("tile-boundary-aerial")).toBeVisible();
+  expect(await stats(page)).toEqual(before);
+  await page.getByTestId("view-roi").click();
+  await expect(page.getByTestId("tile-boundary-aerial")).toHaveCount(0);
+  expect(await stats(page)).toEqual(before);
+});
+
+test("(11) 전체 보기에서 고립 라인으로 바꿔도 전체 보기가 남고 값이 새 타일을 따른다", async ({
+  page,
+}) => {
+  await page.getByTestId("view-full").click();
+  await page.getByTestId("preset-radio-iso_line").click();
+  await expect(page.getByTestId("tile-caption")).toContainText("4096");
+  await expect(page.getByTestId("view-full")).toHaveAttribute(
+    "data-state",
+    "on",
+  );
+  await expect(page.getByTestId("scalebar-aerial")).toHaveText("500 nm");
+  await expect(page.getByTestId("boundary-caption")).toHaveText(
+    "점선 = 계산 윈도 경계",
+  );
+  await expect(page.getByTestId("tile-boundary-aerial")).toBeVisible();
+});
+
+test("(12) 밀집 L/S와 콘택 어레이의 경계 문구는 주기 경계다", async ({
+  page,
+}) => {
+  const periodic = "점선 = 주기 경계(바깥은 같은 패턴이 반복됩니다)";
+  await expect(page.getByTestId("boundary-caption")).toHaveText(periodic);
+  await page.getByTestId("preset-radio-contact_array").click();
+  await expect(page.getByTestId("preset-radio-contact_array")).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await expect(page.getByTestId("boundary-caption")).toHaveText(periodic);
+  await page.getByTestId("preset-radio-l_shape").click();
+  await expect(page.getByTestId("boundary-caption")).toHaveText(
+    "점선 = 계산 윈도 경계",
+  );
+});
+
+test("(13) 선택된 토글을 다시 눌러도 선택이 풀리지 않는다", async ({
+  page,
+}) => {
+  await page.getByTestId("view-roi").click();
+  await expect(page.getByTestId("view-roi")).toHaveAttribute(
+    "data-state",
+    "on",
+  );
+  await page.getByTestId("view-full").click();
+  await page.getByTestId("view-full").click();
+  await expect(page.getByTestId("view-full")).toHaveAttribute(
+    "data-state",
+    "on",
+  );
+  await expect(page.getByTestId("view-roi")).toHaveAttribute(
+    "data-state",
+    "off",
+  );
+});
+
+test("(14) 뷰포트 360px에서 가로 스크롤이 없다", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect(page.getByTestId("axis-x-aerial")).toBeVisible();
+  const overflow = await page.evaluate(() => ({
+    scroll: document.documentElement.scrollWidth,
+    client: document.documentElement.clientWidth,
+  }));
+  expect(overflow.scroll).toBeLessThanOrEqual(overflow.client);
+  // 툴바는 패널 위에 한 번만 있다.
+  await expect(page.getByTestId("view-roi")).toHaveCount(1);
 });

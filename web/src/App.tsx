@@ -12,9 +12,10 @@ import { Controls } from "./ui/Controls";
 import { EngineError } from "./ui/EngineError";
 import { buildFieldErrors, NotComputedBadge } from "./ui/ErrorText";
 import { Heatmap } from "./ui/Heatmap";
-import { PlotPanel, ToneTile } from "./ui/PlotPanel";
+import { PlotPanel, TileBoundary, ToneTile } from "./ui/PlotPanel";
 import { PresetPicker } from "./ui/PresetPicker";
 import { Stats } from "./ui/Stats";
+import { ViewToolbar } from "./ui/ViewToolbar";
 
 function Spinner() {
   return (
@@ -44,6 +45,12 @@ export function App() {
   const resultVersion = useSimStore((s) => s.resultVersion);
   // 두 패널은 같은 표시 영역 하나를 읽는다(D-01).
   const view = useView();
+  const viewMode = useSimStore((s) => s.viewMode);
+  // 전체 보기에서는 계산 타일 경계가 점선으로 보인다. 관심 영역에서는 캡션과 미니맵이 그 몫을 한다.
+  const boundary = (panel: "mask" | "aerial") =>
+    viewMode === "full" && view && meta ? (
+      <TileBoundary panel={panel} view={view} meta={meta} />
+    ) : null;
 
   const failed = status === "engine-failed";
   const crashed = status === "engine-crashed";
@@ -103,79 +110,84 @@ export function App() {
             onRetry={retryEngine}
           />
         ) : (
-          // 마스크(왼쪽)와 aerial(오른쪽)은 같은 틀, 같은 플롯 크기로 나란히 놓는다(D-01).
-          // 900px 미만에서는 세로로 쌓는다.
-          <div className="grid w-full min-w-0 grid-cols-1 gap-6 min-[900px]:grid-cols-2">
-            <PlotPanel
-              panel="mask"
-              view={view}
-              title={t("panel.mask.title")}
-              subtitle={t("panel.mask.subtitle")}
-              plot={
-                <Heatmap
-                  testId="plot-mask"
-                  scalebarTestId="scalebar-mask"
-                  view={view}
-                  meta={meta}
-                  getData={getMask}
-                  width={meta?.display_grid[0] ?? 0}
-                  height={meta?.display_grid[1] ?? 0}
-                  lut={maskLut}
-                  toIndex={maskIndex}
-                  version={resultVersion}
-                  dimmed={notComputed}
-                  badge={
-                    notComputed && hasData ? (
-                      <NotComputedBadge
-                        violations={violations}
-                        testId="badge-not-computed-mask"
-                      />
-                    ) : null
-                  }
-                />
-              }
-              below={<ToneTile tone={meta?.tone ?? null} />}
-            />
-            <PlotPanel
-              panel="aerial"
-              view={view}
-              title={t("panel.aerial.title")}
-              subtitle={t("panel.aerial.subtitle")}
-              slot={slot}
-              plot={
-                <Heatmap
-                  testId="plot-aerial"
-                  scalebarTestId="scalebar-aerial"
-                  view={view}
-                  meta={meta}
-                  getData={getAerial}
-                  width={meta?.display_grid[0] ?? 0}
-                  height={meta?.display_grid[1] ?? 0}
-                  lut={aerialLut}
-                  toIndex={aerialIndex}
-                  version={resultVersion}
-                  dimmed={notComputed}
-                  badge={
-                    notComputed && hasData ? (
-                      <NotComputedBadge violations={violations} />
-                    ) : null
-                  }
-                  empty={
-                    notComputed ? (
-                      <>
-                        <p className="m-0 font-semibold text-ink">
-                          {t("empty.heading")}
-                        </p>
-                        <p className="m-0">{t("empty.body", { reason })}</p>
-                      </>
-                    ) : (
-                      <p className="m-0">{t("empty.initial")}</p>
-                    )
-                  }
-                />
-              }
-              below={<Stats stats={stats} stale={notComputed} />}
-            />
+          <div className="flex w-full min-w-0 flex-col gap-6">
+            <ViewToolbar />
+            {/* 마스크(왼쪽)와 aerial(오른쪽)은 같은 틀, 같은 플롯 크기로 나란히 놓는다(D-01).
+                900px 미만에서는 세로로 쌓고, 툴바는 그래도 패널 위에 한 번만 온다. */}
+            <div className="grid w-full min-w-0 grid-cols-1 gap-6 min-[900px]:grid-cols-2">
+              <PlotPanel
+                panel="mask"
+                view={view}
+                title={t("panel.mask.title")}
+                subtitle={t("panel.mask.subtitle")}
+                plot={
+                  <Heatmap
+                    testId="plot-mask"
+                    scalebarTestId="scalebar-mask"
+                    overlay={boundary("mask")}
+                    view={view}
+                    meta={meta}
+                    getData={getMask}
+                    width={meta?.display_grid[0] ?? 0}
+                    height={meta?.display_grid[1] ?? 0}
+                    lut={maskLut}
+                    toIndex={maskIndex}
+                    version={resultVersion}
+                    dimmed={notComputed}
+                    badge={
+                      notComputed && hasData ? (
+                        <NotComputedBadge
+                          violations={violations}
+                          testId="badge-not-computed-mask"
+                        />
+                      ) : null
+                    }
+                  />
+                }
+                below={<ToneTile tone={meta?.tone ?? null} />}
+              />
+              <PlotPanel
+                panel="aerial"
+                view={view}
+                title={t("panel.aerial.title")}
+                subtitle={t("panel.aerial.subtitle")}
+                slot={slot}
+                plot={
+                  <Heatmap
+                    testId="plot-aerial"
+                    scalebarTestId="scalebar-aerial"
+                    overlay={boundary("aerial")}
+                    view={view}
+                    meta={meta}
+                    getData={getAerial}
+                    width={meta?.display_grid[0] ?? 0}
+                    height={meta?.display_grid[1] ?? 0}
+                    lut={aerialLut}
+                    toIndex={aerialIndex}
+                    version={resultVersion}
+                    dimmed={notComputed}
+                    badge={
+                      notComputed && hasData ? (
+                        <NotComputedBadge violations={violations} />
+                      ) : null
+                    }
+                    empty={
+                      notComputed ? (
+                        <>
+                          <p className="m-0 font-semibold text-ink">
+                            {t("empty.heading")}
+                          </p>
+                          <p className="m-0">{t("empty.body", { reason })}</p>
+                        </>
+                      ) : (
+                        <p className="m-0">{t("empty.initial")}</p>
+                      )
+                    }
+                  />
+                }
+                below={<Stats stats={stats} stale={notComputed} />}
+              />
+            </div>
           </div>
         )}
       </main>

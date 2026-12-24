@@ -1,0 +1,80 @@
+import { ToggleGroup } from "radix-ui";
+import { formatLength } from "../i18n/format";
+import { t } from "../i18n/t";
+import type { ViewMode } from "../render/view";
+import { useSimStore, useView } from "../store/simStore";
+import { Minimap } from "./Minimap";
+
+const focusRing =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+
+const itemClass = `min-h-11 min-w-11 border border-line-control px-4 text-body font-semibold text-ink data-[state=on]:border-accent data-[state=on]:bg-accent data-[state=on]:text-white ${focusRing}`;
+
+/**
+ * 본문 맨 위의 한 줄. 두 패널이 공유하는 표시 영역을 바꾼다(관심 영역 또는 계산 타일 전체).
+ * 타일 크기와 표시 크기는 결과 메타와 표시 영역에서만 온다. 휠, 드래그, 핀치 확대는 없다(D-03).
+ */
+export function ViewToolbar() {
+  const viewMode = useSimStore((s) => s.viewMode);
+  const setViewMode = useSimStore((s) => s.setViewMode);
+  const meta = useSimStore((s) => s.meta);
+  const view = useView();
+
+  const tx = meta ? formatLength(meta.tile_nm[0]) : "";
+  const ty = meta ? formatLength(meta.tile_nm[1]) : "";
+  const caption =
+    meta && view
+      ? viewMode === "roi"
+        ? t("view.caption.roi", {
+            tx,
+            ty,
+            vx: formatLength(2 * view.halfWidth),
+            vy: formatLength(2 * view.halfWidth),
+          })
+        : t("view.caption.full", { tx, ty })
+      : "";
+  const boundary = meta
+    ? t(
+        meta.boundary === "window"
+          ? "view.boundary.window"
+          : "view.boundary.periodic",
+      )
+    : "";
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <ToggleGroup.Root
+        type="single"
+        value={viewMode}
+        // 선택된 항목을 다시 눌러 빈 값이 오면 무시한다(선택 해제 불가).
+        onValueChange={(v) => {
+          if (v === "roi" || v === "full") setViewMode(v as ViewMode);
+        }}
+        aria-label={t("view.group_aria")}
+        className="flex"
+      >
+        <ToggleGroup.Item
+          value="roi"
+          data-testid="view-roi"
+          className={`${itemClass} border-r-0`}
+        >
+          {t("view.roi")}
+        </ToggleGroup.Item>
+        <ToggleGroup.Item
+          value="full"
+          data-testid="view-full"
+          className={itemClass}
+        >
+          {t("view.full")}
+        </ToggleGroup.Item>
+      </ToggleGroup.Root>
+      <div className="flex h-8 w-8 shrink-0 items-center justify-center">
+        {meta && view && <Minimap view={view} meta={meta} />}
+      </div>
+      <div className="flex min-w-0 flex-wrap gap-x-3 text-label text-ink-secondary">
+        <span data-testid="tile-caption">{caption}</span>
+        <span data-testid="boundary-caption">{boundary}</span>
+      </div>
+    </div>
+  );
+}
