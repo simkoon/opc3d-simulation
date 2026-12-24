@@ -1,0 +1,61 @@
+//! Tolerances of the validation tests, in one place. see docs/CONVENTIONS.md C-12
+//!
+//! The values are the code-side source of truth for the C-12 table. The
+//! `conventions` test checks that every constant below appears in that table.
+//!
+//! Rules (C-12, D-17, T-01-12):
+//!
+//! * A tolerance may be widened only to at most 10 times the measured error,
+//!   and the reason (the measurement) goes into the comment above the constant.
+//! * Upper bounds: 1e-5 for anything about f32 against f64, 5e-3 for anything
+//!   about source quadrature, 1e-3 for anything against OPC Studio golden data.
+//!   A measurement above its bound is a finding about the engine, not a reason
+//!   to widen.
+//! * An analytic tolerance is never widened to make OPC Studio agree (D-17).
+//!   When the closed form and OPC Studio disagree, the closed form wins.
+
+/// Clear field in the f64 reference: `|I - 1|`. Measured 1.4e-15 (RESEARCH O-1); C-12.
+pub const CLEAR_FIELD_F64: f64 = 1e-12;
+
+/// Clear field in the f32 engine: `|I - 1|`. The f32 sum of 768 equal weights
+/// rounds at about 1e-7; C-12.
+pub const CLEAR_FIELD_F32: f64 = 1e-6;
+
+/// Contrast `(max - min)` of a blocked image and error of its mean against
+/// `(1 - CD/P)^2`. Below the NA/lambda cutoff only the 0th order passes, so the
+/// image is uniform up to f32 rounding (~1e-7); C-12.
+pub const CUTOFF_CONTRAST: f64 = 1e-6;
+
+/// Engine (S = 768 quadrature) against the three-beam closed form, absolute,
+/// clear field = 1. Measured quadrature error 9e-4 at S = 768 (RESEARCH, table
+/// of 'Abbe Quadrature'); 3e-3 is the planned start value; C-12.
+pub const TWO_BEAM_ABS: f64 = 3e-3;
+
+/// f32 engine against the f64 reference on the same source points. f32 FFT and
+/// sum rounding is ~1e-6; the bound is the f32-against-f64 cap; C-12.
+pub const F32_VS_F64: f64 = 1e-5;
+
+/// Engine quadrature (S = 768 periodic, 144 isolated) against the f64 reference
+/// at S = 8640, absolute, clear field = 1. Measured 1.7e-3 worst case at S = 144
+/// (RESEARCH); C-12.
+pub const QUADRATURE_ABS: f64 = 3e-3;
+
+/// Mirror symmetry of a centre-symmetric mask, absolute. The D4-closed source
+/// makes the image symmetric in exact arithmetic; what is left is f32 rounding; C-12.
+pub const SYMMETRY_ABS: f64 = 1e-6;
+
+/// Translation invariance with a sub-pixel shift, absolute, read through the
+/// band-limited interpolant. f32 rounding of the shifted spectrum; C-12.
+pub const TRANSLATION_ABS: f64 = 1e-5;
+
+/// Smallest centre-intensity change a 1 nm CD change must produce. The measured
+/// change is -5.5e-3 (RESEARCH O-5), so this floor is a factor 5 below it; C-12.
+pub const CD_SENSITIVITY_MIN: f64 = 1e-3;
+
+/// Relative tolerance against OPC Studio golden aerial images (reported, not a
+/// pass criterion for the Abbe path, D-15). Starting value; C-12.
+pub const GOLDEN_RTOL: f64 = 1e-4;
+
+/// Absolute floor, as a fraction of the golden image peak, that goes with
+/// [`GOLDEN_RTOL`]. Starting value; C-12.
+pub const GOLDEN_ATOL_REL_PEAK: f64 = 1e-6;
