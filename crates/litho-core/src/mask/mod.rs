@@ -1,1 +1,117 @@
-//! Mask (placeholder, filled in Task 2).
+//! Mask description: complex background plus non-overlapping rectangles.
+//! see docs/CONVENTIONS.md C-07
+//!
+//! Bright field is background 1 with chrome (value 0) rectangles; dark field
+//! is background 0 with clear (value 1) holes (D-08, D-13). The internal
+//! representation is always complex transmission.
+
+mod rect;
+mod spectrum;
+
+pub use rect::Rect;
+pub use spectrum::{Spectrum, mask_spectrum};
+
+use crate::error::LithoError;
+use rustfft::num_complex::Complex64;
+
+/// Most rectangles a mask may hold (presets use one to three).
+pub const MAX_RECTS: usize = 16;
+
+/// A unit cell of a mask pattern.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Mask {
+    background: Complex64,
+    rects: Vec<Rect>,
+    cell_nm: (f64, f64),
+}
+
+impl Mask {
+    /// Build a mask on a cell of `cell_nm` (x, y) nanometres, centred on the origin.
+    ///
+    /// Returns [`LithoError::OverlappingFeatures`] if two rectangles overlap in
+    /// their interiors, because the analytic spectrum would count the overlap twice.
+    ///
+    /// # Panics
+    ///
+    /// Panics if there are more than [`MAX_RECTS`] rectangles, if a rectangle is
+    /// empty or leaves the cell, or if the cell is not positive and finite.
+    /// These are invariants of the preset code, not reachable from user input.
+    pub fn new(
+        background: Complex64,
+        rects: Vec<Rect>,
+        cell_nm: (f64, f64),
+    ) -> Result<Mask, LithoError> {
+        todo!("{background:?} {rects:?} {cell_nm:?}")
+    }
+
+    /// Complex transmission outside every rectangle.
+    pub fn background(&self) -> Complex64 {
+        self.background
+    }
+
+    /// The rectangles.
+    pub fn rects(&self) -> &[Rect] {
+        &self.rects
+    }
+
+    /// The unit cell size `(x, y)` in nm. For an isolated pattern this is the tile size.
+    pub fn cell_nm(&self) -> (f64, f64) {
+        self.cell_nm
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(x0: f64, x1: f64) -> Rect {
+        Rect::new(x0, -50.0, x1, 50.0, Complex64::new(0.0, 0.0))
+    }
+
+    #[test]
+    fn overlapping_rects_are_rejected() {
+        let e = Mask::new(
+            Complex64::new(1.0, 0.0),
+            vec![rect(-30.0, 10.0), rect(0.0, 30.0)],
+            (120.0, 120.0),
+        )
+        .unwrap_err();
+        assert_eq!(e, LithoError::OverlappingFeatures { a: 0, b: 1 });
+    }
+
+    #[test]
+    fn edge_sharing_rects_are_accepted() {
+        let m = Mask::new(
+            Complex64::new(1.0, 0.0),
+            vec![rect(-30.0, 0.0), rect(0.0, 30.0)],
+            (120.0, 120.0),
+        )
+        .unwrap();
+        assert_eq!(m.rects().len(), 2);
+        assert_eq!(m.cell_nm(), (120.0, 120.0));
+        assert_eq!(m.background(), Complex64::new(1.0, 0.0));
+    }
+
+    #[test]
+    #[should_panic]
+    fn too_many_rects_panics() {
+        let rects: Vec<Rect> = (0..=MAX_RECTS)
+            .map(|i| {
+                let x = -50.0 + i as f64 * 5.0;
+                rect(x, x + 4.0)
+            })
+            .collect();
+        let _ = Mask::new(Complex64::new(1.0, 0.0), rects, (200.0, 200.0));
+    }
+
+    #[test]
+    #[should_panic]
+    fn rect_outside_cell_panics() {
+        let _ = Mask::new(
+            Complex64::new(1.0, 0.0),
+            vec![rect(-30.0, 80.0)],
+            (120.0, 120.0),
+        );
+    }
+}
