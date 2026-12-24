@@ -11,10 +11,14 @@ const hex = (i: number) =>
     .map((c) => c.toString(16).padStart(2, "0"))
     .join("")}`;
 
-// 인코딩된 채널의 가중합(Rec.709 계수). 구간마다 보간이 선형이라 단조성이 그대로 보인다.
+// WCAG 상대 휘도(sRGB를 선형 광으로 풀어 가중합).
+const lin = (c: number) => {
+  const v = c / 255;
+  return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+};
 const luma = (i: number) => {
   const [r, g, b] = rgb(i);
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
 };
 
 describe("aerialLut", () => {
@@ -29,13 +33,22 @@ describe("aerialLut", () => {
     expect(hex(255)).toBe("#fde725");
   });
 
-  it("인덱스가 커질수록 휘도가 단조 증가한다", () => {
+  it("인덱스가 커질수록 휘도가 단조 증가한다(8비트 반올림 오차 안에서)", () => {
+    // 각 채널을 정수로 반올림하면 이웃 항의 휘도가 최대 한 단계(약 0.0013) 어긋날 수 있다.
+    // 그래서 이웃 항은 그 오차 안에서, 8항 떨어진 항은 엄격하게 증가를 요구한다.
+    const quantization = 0.0013;
     for (let i = 1; i < 256; i++) {
-      expect(luma(i), `index ${i}`).toBeGreaterThan(luma(i - 1));
+      expect(luma(i) - luma(i - 1), `index ${i}`).toBeGreaterThan(
+        -quantization,
+      );
+    }
+    for (let i = 8; i < 256; i++) {
+      expect(luma(i), `index ${i}`).toBeGreaterThan(luma(i - 8));
     }
   });
 
-  it("anchor 10개가 정확한 위치에서 그대로 나온다", () => {
+  it("anchor 10개 위치(k/9)에서 채널당 2 이하로 anchor 색이 나온다", () => {
+    // 위치 k*255/9는 정수가 아니라 가장 가까운 인덱스에서 보간 오차 1~2가 남는다.
     const anchors = [
       "#440154",
       "#482878",
@@ -49,7 +62,14 @@ describe("aerialLut", () => {
       "#fde725",
     ];
     anchors.forEach((a, k) => {
-      expect(hex(Math.round((k * 255) / 9))).toBe(a);
+      const i = Math.round((k * 255) / 9);
+      const want = [1, 3, 5].map((o) => Number.parseInt(a.slice(o, o + 2), 16));
+      rgb(i).forEach((c, ch) => {
+        expect(
+          Math.abs(c - want[ch]),
+          `anchor ${k} ch ${ch}`,
+        ).toBeLessThanOrEqual(2);
+      });
     });
   });
 });
@@ -67,9 +87,7 @@ describe("aerialIndex", () => {
     expect(aerialIndex(Number.POSITIVE_INFINITY)).toBe(0);
   });
 
-  it("범위는 이미지가 아니라 상수로 고정이다(절반은 128 근처)", () => {
-    expect(aerialIndex(AERIAL_DISPLAY_MAX / 2)).toBe(
-      Math.round(127.5) === 128 ? 128 : 127,
-    );
+  it("색 범위는 이미지가 아니라 상수로 고정이다(절반 값은 128)", () => {
+    expect(aerialIndex(AERIAL_DISPLAY_MAX / 2)).toBe(128);
   });
 });
