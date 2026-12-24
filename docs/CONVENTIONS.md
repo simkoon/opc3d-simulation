@@ -2,7 +2,7 @@
 
 이 문서는 `litho-core`의 부호, 정규화, 축 방향, 표본 위치, 단위, 허용오차를 한곳에 적는다(PHYS-01). 코드는 `//! see docs/CONVENTIONS.md C-NN`으로 이 문서를 가리키고, 테스트는 함수 이름이나 주석에 규약 ID를 넣는다. `crates/litho-core/tests/conventions.rs`가 이 문서의 모든 `### C-NN` 헤딩이 `crates/litho-core/tests/` 아래 소스에서 한 번 이상 참조되는지, 그리고 C-12 표가 `tests/support/tolerances.rs`의 상수와 같은 값을 적고 있는지 검사한다. 문서와 테스트가 어긋나면 `cargo test`가 실패한다.
 
-규약 ID 중 C-09(커널 경로)와 C-11(래스터)은 이 문서에 아직 없다. 각각 해당 경로를 구현하는 plan이 테스트와 함께 헤딩을 더한다.
+규약 ID 중 C-09(커널 경로)는 이 문서에 아직 없다. 그 경로를 구현하는 plan이 테스트와 함께 헤딩을 더한다.
 
 길이는 별도 표기가 없으면 웨이퍼 기준 nm, 주파수는 cycles/nm이다. 광학 조건의 출발점은 ICCAD-13 기준(λ 193 nm, NA 1.35, 환형 σ 0.7/0.9, 4x 축소)이다.
 
@@ -60,6 +60,13 @@
 - 코드 위치: `grid.rs`, `imaging/upsample.rs`.
 - 테스트: `units_and_grid::periodic_tiles_hold_whole_cells_and_obey_the_pixel_limit_c10`, `units_and_grid::isolated_tile_and_policy_errors_c10`.
 
+### C-11 래스터
+
+- 규칙: 마스크 래스터는 면적 커버리지다. 픽셀 `i`는 타일 중심 기준 `-L/2 + i·px`부터 `-L/2 + (i+1)·px`까지를 덮고(C-04의 픽셀 중심이 그 구간의 한가운데다), 값은 `배경 + Σ (도형 값 − 배경) · 커버리지`의 실수부다. 직사각형의 커버리지는 x와 y 방향 겹침 길이 비의 곱이고, 직사각형이 서로 겹치지 않으므로 합이 정확하다. 에지가 픽셀 경계에 있으면 값은 0과 1뿐이다. 에지를 1 nm 옮기면 경계 픽셀의 커버리지가 `1 nm / px`만큼 바뀐다(4 nm 픽셀에서 정확히 0.25). 마스크 셀이 타일보다 작으면 셀을 반복 수만큼 깔고 타일 끝에서 감는다(타일 끝에 걸친 라인은 양쪽 끝에 반쪽씩 나타난다). 배열은 `[iy][ix]` 행 우선이고 행 0이 `-y`다(C-03). 화면에 그리는 마스크는 계산 격자의 4배인 표시 격자(`DISPLAY_UPSAMPLE`, aerial과 같은 격자)에서 래스터한다.
+- 경로별 입력: **앱 화면의 Abbe 경로는 래스터가 아니라 해석 스펙트럼을 입력으로 쓴다.** 해석 스펙트럼은 면적 커버리지 래스터에서 픽셀을 0으로 보낸 극한이다(C-07). 래스터는 마스크 패널, SOCS 커널 경로, 그리고 두 경로의 동치 테스트가 쓴다. 래스터를 스펙트럼으로 바꾸는 `spectrum_from_raster`는 FFT(`imaging/fft2.rs`) 뒤에 픽셀의 박스 필터 `sinc(mx/Nx)·sinc(my/Ny)`를 나누고 표본 위치 위상(C-04)을 되돌린다. 래스터 쪽 오차는 에일리어싱이고 픽셀이 작을수록 줄어든다.
+- 코드 위치: `mask/raster.rs`(`rasterize`, `spectrum_from_raster`), `presets.rs`(`simulate`가 `SimOutput.mask`를 표시 격자에서 래스터한다).
+- 테스트: `raster::moving_an_edge_by_one_nanometre_changes_the_boundary_pixel_by_a_quarter_c11`, `raster::the_chrome_area_is_the_sum_of_one_minus_value_c11`, `raster::edges_on_pixel_boundaries_give_only_zero_and_one_c11`, `raster::a_dense_tile_holds_sixteen_lines_that_join_across_the_tile_edge_c11`, `raster::the_layout_is_row_major_with_row_zero_at_minus_y_c11`, `spectrum_vs_raster::*`(해석 스펙트럼과 래스터 스펙트럼의 대역 내 계수 일치, 래스터 경로 aerial과 해석 경로 aerial의 일치, 래스터 경로에서도 1 nm CD 변화가 영상에 반영됨).
+
 ### C-12 허용오차
 
 허용오차 상수의 정본은 `crates/litho-core/tests/support/tolerances.rs`다. 아래 표의 값은 그 파일과 같아야 하고 `conventions` 테스트가 이를 검사한다. 실측값은 `target/validation/summary.json`(테스트가 실행될 때마다 다시 쓴다)에서 옮겼다. 규칙은 다음과 같다.
@@ -79,6 +86,8 @@
 | `SYMMETRY_ABS` | 1e-6 | 3.6e-7 | 타일 중심 대칭 마스크의 뒤집기 대칭. D4 광원에서는 정확히 대칭이고 남는 것은 f32 반올림 |
 | `TRANSLATION_ABS` | 1e-5 | 7.2e-7(이동), 6.6e-7(마스크 중심 기준 거울) | 격자와 무관한 이동이 만드는 스펙트럼 위상의 f32 반올림 |
 | `CD_SENSITIVITY_MIN` | 1e-3 | 5.54e-3 | 고립 라인 CD 60에서 61로 바꿀 때 중심 강도 변화의 하한. 연구 단계 측정 −5.5e-3의 5분의 1 |
+| `SPECTRUM_VS_RASTER_REL` | 5e-4 | 최대 8.9e-5(콘택 어레이 피치 120 CD 61), 밀집 L/S 7.4e-5, 고립 라인·L 형상·라인 엔드 1.1e-6 이하 | 해석 스펙트럼 대 2 nm 면적 커버리지 래스터의 스펙트럼, 대역 내 최대 계수 차이를 `\|a_0\|`로 나눔. 출발값 1e-3은 최악 실측의 11배라서 5.6배인 5e-4로 조였다. 남는 차이는 래스터의 에일리어싱이다(C-11) |
+| `RASTER_PATH_AERIAL_ABS` | 2e-4 | 2.3e-5(고립 라인 CD 61) | 같은 격자와 같은 광원 144점에서 래스터 경로 aerial 대 해석 경로 aerial, clear field = 1. 출발값 1e-3은 실측의 44배라서 8.7배인 2e-4로 조였다(C-11) |
 | `GOLDEN_RTOL` | 1e-4 | 아직 측정 없음 | OPC Studio 골든 상대 허용오차(보고용, D-15). 출발값 |
 | `GOLDEN_ATOL_REL_PEAK` | 1e-6 | 아직 측정 없음 | 골든 영상 최대값 대비 절대 바닥. 출발값 |
 
@@ -108,4 +117,9 @@ OPC Studio와만 어긋나면 규약 차이(부호, 정규화, 표본 위치, �
 ## 가정
 
 - **A7: 스펙트럼 설정 단계는 f64.** 마스크 스펙트럼의 설정 단계(직사각형의 `(w/C)·sinc(kw/C)` 계수와 위상 `k·c/C`를 `[0, 1)`로 줄이는 계산)는 f64로 하고 `Complex32`로 캐스트한다. FFT와 광원 합은 f32다. f32에서 작은 `k`의 취소 오차와 큰 `k·c/C`의 위상 오차를 피하려는 것이며, 시나리오당 한 번 수십 개 계수에만 드는 비용이라 성능 영향이 없다. "f32가 기본이고 f64는 기준 테스트 안에서만"이라는 원칙의 예외이므로 사용자 확인을 기다리고 있다. 반대하면 `mask/spectrum.rs`의 `rect_factor`를 f32로 바꾸고 이 문서의 테스트(`two_beam`, `invariances`, `quadrature_convergence`)로 정밀도가 충분함을 다시 보여야 한다.
-- **A8: 직사각형은 해석 계수.** Abbe 경로는 래스터화하지 않으므로 1 nm CD 변화가 픽셀 크기와 무관하게 반영된다(`subpixel_cd`).
+- **A8: 화면의 Abbe 경로는 해석 스펙트럼을 쓰고, PHYS-03은 래스터와의 동치로 충족한다고 본다. (사용자 확인 전의 해석)** PHYS-03은 "면적 커버리지 방식으로 래스터화되어 서브픽셀 에지 이동이 결과에 반영된다"를 요구한다. 이것을 다음 세 가지로 충족한다고 해석했다.
+  1. 면적 커버리지 래스터라이저가 `litho-core`(`mask/raster.rs`)에 있고, 마스크 패널과 이후의 커널 경로가 그것을 쓴다.
+  2. 래스터 → `spectrum_from_raster` → Abbe 경로가 구현되어 있고, 1 nm CD 변화가 그 경로의 aerial image에 반영됨을 테스트(`spectrum_vs_raster::a_one_nanometre_cd_change_reaches_the_raster_path_aerial_image_c11`)가 보인다.
+  3. 앱 화면의 Abbe 경로는 같은 값의 극한(픽셀 0)인 해석 스펙트럼을 입력으로 쓰고, 두 경로의 동치(계수와 aerial image)를 테스트(`spectrum_vs_raster::*`)가 보인다. 이 사실은 C-11, 검증 요약의 `spectrum_vs_raster.*` 항목의 근거 칸, README의 검증 절에 적는다.
+
+  이 해석을 확정하기 전까지는 "화면 경로 자체가 래스터"라고 말하지 않는다. 화면 경로가 래스터이기를 원하면 `presets.rs`의 `simulate`가 `mask_spectrum`을 부르는 자리를 `rasterize` + `spectrum_from_raster`로 바꾸면 된다. 두 입력이 모두 구현되어 있으므로 다른 곳은 고치지 않아도 된다. 그때 해석 경로의 1 nm 민감도와 `analytic` 테스트의 오차 예산은 래스터의 에일리어싱(위 표의 `SPECTRUM_VS_RASTER_REL`)만큼 다시 확인해야 한다.

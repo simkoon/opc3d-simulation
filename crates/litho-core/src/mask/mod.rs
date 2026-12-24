@@ -5,9 +5,11 @@
 //! is background 0 with clear (value 1) holes (D-08, D-13). The internal
 //! representation is always complex transmission.
 
+mod raster;
 mod rect;
 mod spectrum;
 
+pub use raster::{rasterize, spectrum_from_raster};
 pub use rect::Rect;
 pub use spectrum::{Spectrum, mask_spectrum};
 

@@ -20,7 +20,7 @@ pub use grid::{
 pub use imaging::{
     abbe_aerial, fft2_forward, fft2_inverse, fourier_upsample, sample_bandlimited, sample_phase,
 };
-pub use mask::{MAX_RECTS, Mask, Rect, Spectrum, mask_spectrum};
+pub use mask::{MAX_RECTS, Mask, Rect, Spectrum, mask_spectrum, rasterize, spectrum_from_raster};
 pub use optics::pupil_contains;
 pub use optics::{OpticalConditions, SourcePoint, annular_points};
 pub use presets::{

@@ -78,6 +78,15 @@ fn rect_factor(k: i64, centre: f64, width: f64, cell: f64) -> Complex64 {
     Complex64::from_polar(width / cell * sinc, -std::f64::consts::TAU * turns)
 }
 
+/// Largest signed frequency index `(x, y)` the pupil can ever see, plus one index of
+/// margin, but never the Nyquist index (the largest signed index is `(N - 1) / 2`).
+pub(super) fn band_limit(grid: &GridSpec, optics: &OpticalConditions) -> (i64, i64) {
+    let fmax = optics.pupil_radius() * (1.0 + optics.sigma_out);
+    let band =
+        |l: f64, n: usize| -> i64 { ((fmax * l).ceil() as i64 + 1).min(((n - 1) / 2) as i64) };
+    (band(grid.lx_nm(), grid.nx()), band(grid.ly_nm(), grid.ny()))
+}
+
 /// Fourier coefficients of the periodic extension of `mask` on `grid`'s tile.
 ///
 /// The tile is `grid.repeats()` copies of the mask cell, so cell harmonic `k`
@@ -97,12 +106,7 @@ pub fn mask_spectrum(mask: &Mask, grid: &GridSpec, optics: &OpticalConditions) -
     );
     let mut coeffs = vec![Complex32::new(0.0, 0.0); nx * ny];
 
-    // Band: frequencies the pupil can ever see, plus one index of margin, but
-    // never the Nyquist index (the largest signed index is (N - 1) / 2).
-    let fmax = optics.pupil_radius() * (1.0 + optics.sigma_out);
-    let band =
-        |l: f64, n: usize| -> i64 { ((fmax * l).ceil() as i64 + 1).min(((n - 1) / 2) as i64) };
-    let (bx, by) = (band(grid.lx_nm(), nx), band(grid.ly_nm(), ny));
+    let (bx, by) = band_limit(grid, optics);
 
     let bg = mask.background();
     for my in -by..=by {

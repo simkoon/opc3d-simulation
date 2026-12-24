@@ -1,5 +1,5 @@
 //! Preset scenarios: validated inputs in, aerial image and metadata out.
-//! see docs/CONVENTIONS.md C-07, C-10
+//! see docs/CONVENTIONS.md C-07, C-10, C-11
 //!
 //! `simulate` is the single entry point the WASM boundary and the native tests
 //! share. It validates first, so nothing is computed for an input the engine
@@ -11,7 +11,7 @@
 use crate::error::{LithoError, ParamField, Violation};
 use crate::grid::{DISPLAY_UPSAMPLE, GridSpec};
 use crate::imaging::{abbe_aerial, fourier_upsample, sample_bandlimited};
-use crate::mask::{Mask, Rect, mask_spectrum};
+use crate::mask::{Mask, Rect, mask_spectrum, rasterize};
 use crate::optics::{
     OpticalConditions, SOURCE_ANGLES_ISOLATED, SOURCE_ANGLES_PERIODIC, SOURCE_RINGS_ISOLATED,
     SOURCE_RINGS_PERIODIC, SourcePoint, annular_points,
@@ -180,6 +180,9 @@ pub struct Meta {
 pub struct SimOutput {
     /// Row-major `[iy][ix]` intensity on the display grid, row 0 at -y (C-03).
     pub aerial: Vec<f32>,
+    /// Mask transmission (0 to 1) on the same display grid, drawn by the area-coverage
+    /// rasterizer (C-11). Same layout and tile as `aerial`.
+    pub mask: Vec<f32>,
     /// Summary numbers.
     pub stats: Stats,
     /// Labelling and placement data.
@@ -527,15 +530,18 @@ pub fn simulate(s: &Scenario) -> Result<SimOutput, Vec<Violation>> {
     // bilinear lookup on a 8.9 nm grid would lose about 3% of the modulation.
     let center = sample_bandlimited(&aerial, nx, ny, grid.lx_nm(), grid.ly_nm(), 0.0, 0.0);
     let (px, _) = grid.pixel_nm();
+    let (dnx, dny) = (nx * DISPLAY_UPSAMPLE, ny * DISPLAY_UPSAMPLE);
+    let mask_raster = rasterize(&mask, grid.lx_nm(), grid.ly_nm(), dnx, dny);
     Ok(SimOutput {
         aerial: display,
+        mask: mask_raster,
         stats: Stats { min, max, center },
         meta: Meta {
             preset: s.preset,
             dims,
             tile_nm: [grid.lx_nm(), grid.ly_nm()],
             grid: [nx, ny],
-            display_grid: [nx * DISPLAY_UPSAMPLE, ny * DISPLAY_UPSAMPLE],
+            display_grid: [dnx, dny],
             pixel_nm: px,
             display_pixel_nm: px / DISPLAY_UPSAMPLE as f64,
             source_points: sources.len(),

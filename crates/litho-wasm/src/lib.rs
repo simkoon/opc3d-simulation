@@ -25,7 +25,8 @@ fn set(obj: &Object, key: &str, value: &JsValue) -> Result<(), JsValue> {
 
 /// 시나리오를 계산한다.
 ///
-/// 성공하면 `{ ok: true, aerial: Float32Array, stats, meta }`, 입력 위반이면
+/// 성공하면 `{ ok: true, aerial: Float32Array, mask: Float32Array, stats, meta }`(마스크는
+/// aerial과 같은 표시 격자의 면적 커버리지 래스터), 입력 위반이면
 /// `{ ok: false, violations }`를 돌려준다. 시나리오의 형식이 틀리면(알 수 없는 프리셋,
 /// 객체가 아님) JS 예외를 던진다.
 #[wasm_bindgen]
@@ -41,6 +42,7 @@ pub fn compute(scenario: JsValue) -> Result<JsValue, JsValue> {
                 "aerial",
                 &Float32Array::from(out.aerial.as_slice()),
             )?;
+            set(&result, "mask", &Float32Array::from(out.mask.as_slice()))?;
             set(&result, "stats", &out.stats.serialize(&ser)?)?;
             set(&result, "meta", &out.meta.serialize(&ser)?)?;
         }

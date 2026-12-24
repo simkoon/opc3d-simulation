@@ -64,3 +64,18 @@ pub const GOLDEN_RTOL: f64 = 1e-4;
 /// Absolute floor, as a fraction of the golden image peak, that goes with
 /// [`GOLDEN_RTOL`]. Starting value; C-12.
 pub const GOLDEN_ATOL_REL_PEAK: f64 = 1e-6;
+
+/// Analytic spectrum against the spectrum of an area-coverage raster (2 nm pixels,
+/// box filter divided out by the sinc correction), largest coefficient difference
+/// over the band relative to |a_0|. Measured (plan 01-07): isolated line CD 61
+/// 1.1e-6, L shape 1.1e-6, line end 8.3e-7, dense L/S 7.4e-5, contact array 8.9e-5.
+/// The residual is the aliasing of the raster, which is deterministic, not f32
+/// rounding. The research plan started at 1e-3; that is 11 times the worst
+/// measurement, so it is tightened to 5e-4 (5.6 times); C-12.
+pub const SPECTRUM_VS_RASTER_REL: f64 = 5e-4;
+
+/// Aerial image through the raster path against the analytic path, absolute,
+/// clear field = 1, on the same grid and the same 144 source points (isolated line
+/// CD 61). Measured 2.3e-5 (plan 01-07). The research plan started at 1e-3, which is
+/// 44 times the measurement, so it is tightened to 2e-4 (8.7 times); C-12.
+pub const RASTER_PATH_AERIAL_ABS: f64 = 2e-4;

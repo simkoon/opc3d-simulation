@@ -123,5 +123,11 @@ describe("WASM preset_catalog", () => {
     expect(r.meta.tile_nm).toEqual([4096, 4096]);
     expect(r.meta.dims.pitch_nm).toBeNull();
     expect(r.meta.cutoff_pitch_nm).toBeNull();
+    // 마스크는 aerial과 같은 표시 격자의 면적 커버리지 래스터다.
+    expect(r.mask).toBeInstanceOf(Float32Array);
+    expect(r.mask?.length).toBe(
+      r.meta.display_grid[0] * r.meta.display_grid[1],
+    );
+    expect(r.mask?.every((v) => v >= 0 && v <= 1)).toBe(true);
   });
 });
