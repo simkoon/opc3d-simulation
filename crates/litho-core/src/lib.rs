@@ -1,5 +1,23 @@
 //! Lithography imaging engine. 마스크 패턴과 광학 조건에서 aerial image를 계산하는
 //! 물리 코어로, 브라우저 의존성 없이 네이티브 테스트와 WASM 빌드가 같은 코드를 쓴다.
+//!
+//! see docs/CONVENTIONS.md for the numbered conventions (C-01 ...) the modules cite.
+
+mod error;
+mod grid;
+mod units;
+
+pub mod imaging;
+pub mod mask;
+pub mod optics;
+
+pub use error::{Axis, LithoError, ParamField, Violation};
+pub use grid::{
+    DISPLAY_UPSAMPLE, GridSpec, ISOLATED_TILE_NM, MAX_GRID_N, MIN_ISOLATED_TILE_NM,
+    PERIODIC_TILE_TARGET_NM, TileKind, smooth_ceil,
+};
+pub use optics::{OpticalConditions, SourcePoint, annular_points};
+pub use units::{CyclesPerNm, Magnification, MaskNm, Px, WaferNm};
 
 /// 크레이트 버전 문자열(`CARGO_PKG_VERSION`).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
