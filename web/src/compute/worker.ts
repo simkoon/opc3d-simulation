@@ -1,6 +1,15 @@
 // 계산 전용 모듈 워커. WASM 인스턴스를 소유하고 계산 외의 일은 하지 않는다.
-import init, { compute, engine_version } from "../wasm-pkg/litho_wasm.js";
-import type { ComputeResult, WorkerRequest, WorkerResponse } from "./types";
+import init, {
+  compute,
+  engine_version,
+  preset_catalog,
+} from "../wasm-pkg/litho_wasm.js";
+import type {
+  ComputeResult,
+  PresetInfo,
+  WorkerRequest,
+  WorkerResponse,
+} from "./types";
 
 interface WorkerScope {
   postMessage(msg: WorkerResponse, transfer?: Transferable[]): void;
@@ -10,7 +19,11 @@ const ctx = self as unknown as WorkerScope;
 
 const initialized: Promise<boolean> = init().then(
   () => {
-    ctx.postMessage({ type: "ready", version: engine_version() });
+    ctx.postMessage({
+      type: "ready",
+      version: engine_version(),
+      catalog: preset_catalog() as PresetInfo[],
+    });
     return true;
   },
   (err: unknown) => {

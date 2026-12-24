@@ -1,5 +1,6 @@
 import type {
   ComputeResult,
+  PresetInfo,
   Scenario,
   WorkerRequest,
   WorkerResponse,
@@ -18,7 +19,7 @@ export interface WorkerLike {
 }
 
 export type ClientEvent =
-  | { type: "ready"; version: string }
+  | { type: "ready"; version: string; catalog: PresetInfo[] }
   | { type: "result"; result: ComputeResult }
   | { type: "engine-failed"; message: string }
   | { type: "engine-crashed"; message: string };
@@ -123,7 +124,11 @@ export class ComputeClient {
     switch (msg.type) {
       case "ready":
         this.ready = true;
-        this.emit({ type: "ready", version: msg.version });
+        this.emit({
+          type: "ready",
+          version: msg.version,
+          catalog: msg.catalog,
+        });
         if (this.pending && this.last && this.worker) {
           this.pending = false;
           this.worker.postMessage(this.last);

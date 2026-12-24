@@ -15,6 +15,7 @@ use crate::optics::{
 };
 use rustfft::num_complex::Complex64;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Default pitch of the dense line/space preset in nm.
 pub const DENSE_LS_PITCH_DEFAULT_NM: f64 = 120.0;
@@ -158,6 +159,65 @@ pub struct SimOutput {
     pub stats: Stats,
     /// Labelling and placement data.
     pub meta: Meta,
+}
+
+/// One dimension control of a preset: the field, its default and its allowed interval.
+///
+/// The UI draws its sliders from this list and shows the interval from these numbers;
+/// `validate` reads the same constants, so the range exists in exactly one place (D-07).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct ControlSpec {
+    /// Which control this is.
+    pub field: ParamField,
+    /// Default value in nm.
+    pub default: f64,
+    /// Lower bound in nm.
+    pub min: f64,
+    /// Upper bound in nm.
+    pub max: f64,
+}
+
+/// Static description of a preset for the UI: controls, tone, boundary and anchor.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct PresetInfo {
+    /// The preset.
+    pub id: PresetId,
+    /// Mask polarity.
+    pub tone: Tone,
+    /// Tile boundary treatment.
+    pub boundary: Boundary,
+    /// Anchor point relative to the tile centre, nm.
+    pub anchor_nm: [f64; 2],
+    /// Adjustable dimensions, in display order.
+    pub controls: Vec<ControlSpec>,
+    /// Read-only dimensions of the pattern, by name.
+    pub fixed: BTreeMap<&'static str, f64>,
+}
+
+/// Every preset the engine can simulate, with its controls.
+pub fn preset_catalog() -> Vec<PresetInfo> {
+    vec![PresetInfo {
+        id: PresetId::DenseLs,
+        tone: Tone::BrightField,
+        boundary: Boundary::Periodic,
+        anchor_nm: [0.0, 0.0],
+        controls: vec![
+            ControlSpec {
+                field: ParamField::Pitch,
+                default: DENSE_LS_PITCH_DEFAULT_NM,
+                min: PITCH_RANGE_NM.0,
+                max: PITCH_RANGE_NM.1,
+            },
+            ControlSpec {
+                field: ParamField::Cd,
+                default: DENSE_LS_CD_DEFAULT_NM,
+                min: CD_RANGE_NM.0,
+                max: CD_RANGE_NM.1,
+            },
+        ],
+        fixed: BTreeMap::new(),
+    }]
 }
 
 /// Check a scenario; every violation is returned, none are computed around.
@@ -304,6 +364,29 @@ mod tests {
             cd_nm: cd,
             gap_nm: None,
         }
+    }
+
+    #[test]
+    fn catalog_dense_ls_matches_the_validated_ranges() {
+        let c = preset_catalog();
+        assert_eq!(c.len(), 1);
+        let d = &c[0];
+        assert_eq!(d.id, PresetId::DenseLs);
+        assert_eq!(d.tone, Tone::BrightField);
+        assert_eq!(d.boundary, Boundary::Periodic);
+        assert_eq!(d.anchor_nm, [0.0, 0.0]);
+        let fields: Vec<_> = d.controls.iter().map(|c| c.field).collect();
+        assert_eq!(fields, [ParamField::Pitch, ParamField::Cd]);
+        // The catalog default is a valid scenario, and the catalog bounds are the validated ones.
+        let pitch = d.controls[0];
+        let cd = d.controls[1];
+        assert!(validate(&dense(Some(pitch.default), Some(cd.default))).is_empty());
+        assert!(validate(&dense(Some(pitch.min), Some(cd.min))).is_empty());
+        assert!(validate(&dense(Some(pitch.max), Some(cd.max))).is_empty());
+        assert!(!validate(&dense(Some(pitch.min - 1.0), Some(cd.min))).is_empty());
+        assert!(!validate(&dense(Some(pitch.max + 1.0), Some(cd.min))).is_empty());
+        assert!(!validate(&dense(Some(pitch.max), Some(cd.min - 1.0))).is_empty());
+        assert!(!validate(&dense(Some(pitch.max), Some(cd.max + 1.0))).is_empty());
     }
 
     #[test]

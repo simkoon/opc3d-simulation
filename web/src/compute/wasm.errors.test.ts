@@ -1,0 +1,87 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { beforeAll, describe, expect, it } from "vitest";
+import { compute, initSync, preset_catalog } from "../wasm-pkg/litho_wasm.js";
+import type { ComputeResult, PresetInfo, Scenario } from "./types";
+
+// WASM 경계에서 구조화 오류가 네이티브(crates/litho-core/tests/grid_errors.rs)와 같은
+// 코드와 params로 나오는지 본다(PHYS-04, T-01-01). 검증은 코어에만 있다.
+
+const here = dirname(fileURLToPath(import.meta.url));
+const wasmPath = resolve(here, "../wasm-pkg/litho_wasm_bg.wasm");
+
+beforeAll(() => {
+  initSync({ module: readFileSync(wasmPath) });
+});
+
+function violationsOf(s: Scenario) {
+  const r = compute(s) as ComputeResult;
+  if (r.ok)
+    throw new Error(`위반이어야 하는데 계산이 되었다: ${JSON.stringify(s)}`);
+  return r.violations;
+}
+
+describe("WASM 경계의 구조화 오류", () => {
+  it("CD가 피치 이상이면 cd 필드의 cd_not_less_than_pitch와 두 값이 온다", () => {
+    const r = compute({ preset: "dense_ls", pitch_nm: 120, cd_nm: 120 });
+    expect((r as ComputeResult).ok).toBe(false);
+    const v = violationsOf({ preset: "dense_ls", pitch_nm: 120, cd_nm: 120 });
+    expect(v).toHaveLength(1);
+    expect(v[0].field).toBe("cd");
+    expect(v[0].error.code).toBe("cd_not_less_than_pitch");
+    expect(v[0].error.params).toEqual({ cd_nm: 120, pitch_nm: 120 });
+  });
+
+  it("CD NaN은 not_finite다", () => {
+    const v = violationsOf({ preset: "dense_ls", cd_nm: Number.NaN });
+    expect(v).toHaveLength(1);
+    expect(v[0].field).toBe("cd");
+    expect(v[0].error.code).toBe("not_finite");
+    expect(v[0].error.params).toEqual({ field: "cd" });
+  });
+
+  it("피치 59는 out_of_range이고 params에 허용 범위가 있다", () => {
+    const v = violationsOf({ preset: "dense_ls", pitch_nm: 59, cd_nm: 30 });
+    expect(v).toHaveLength(1);
+    expect(v[0].field).toBe("pitch");
+    expect(v[0].error.code).toBe("out_of_range");
+    expect(v[0].error.params).toEqual({
+      field: "pitch",
+      value: 59,
+      min: 60,
+      max: 1000,
+    });
+  });
+
+  it("위반이 둘이면 둘 다 온다", () => {
+    const v = violationsOf({
+      preset: "dense_ls",
+      pitch_nm: 2000,
+      cd_nm: Number.NaN,
+    });
+    expect(v.map((x) => x.field).sort()).toEqual(["cd", "pitch"]);
+  });
+
+  it("알 수 없는 프리셋 이름은 예외를 던진다", () => {
+    expect(() => compute({ preset: "nope" })).toThrow();
+  });
+});
+
+describe("WASM preset_catalog", () => {
+  it("dense_ls 항목이 일반 객체로 온다", () => {
+    const catalog = preset_catalog() as PresetInfo[];
+    expect(Array.isArray(catalog)).toBe(true);
+    const dense = catalog.find((p) => p.id === "dense_ls");
+    expect(dense).toBeDefined();
+    expect(dense?.tone).toBe("bright_field");
+    expect(dense?.boundary).toBe("periodic");
+    expect(dense?.anchor_nm).toEqual([0, 0]);
+    expect(dense?.controls).toEqual([
+      { field: "pitch", default: 120, min: 60, max: 1000 },
+      { field: "cd", default: 60, min: 10, max: 800 },
+    ]);
+    expect(Object.getPrototypeOf(dense)).toBe(Object.prototype);
+    expect(dense?.fixed).toEqual({});
+  });
+});

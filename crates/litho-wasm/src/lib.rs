@@ -1,7 +1,7 @@
 //! `litho-core`를 브라우저 워커에 노출하는 wasm-bindgen 바인딩.
 
 use js_sys::{Float32Array, Object, Reflect};
-use litho_core::{Scenario, simulate};
+use litho_core::{Scenario, preset_catalog as core_catalog, simulate};
 use serde::Serialize;
 use serde_wasm_bindgen::Serializer;
 use wasm_bindgen::prelude::*;
@@ -50,4 +50,12 @@ pub fn compute(scenario: JsValue) -> Result<JsValue, JsValue> {
         }
     }
     Ok(result.into())
+}
+
+/// 프리셋 카탈로그: 프리셋마다 컨트롤 목록(`field`, `default`, `min`, `max`), 톤, 경계, 기준점.
+///
+/// UI는 슬라이더 범위와 기본값을 여기서만 읽는다(D-07). 일반 객체의 배열을 돌려준다.
+#[wasm_bindgen]
+pub fn preset_catalog() -> Result<JsValue, JsValue> {
+    Ok(core_catalog().serialize(&serializer())?)
 }

@@ -108,8 +108,8 @@ export type WorkerRequest = {
 
 // 워커 메시지 (worker -> main)
 export type WorkerResponse =
-  // catalog(PresetInfo[])는 preset_catalog가 생기는 Plan 06이 이 타입과 함께 더한다.
-  | { type: "ready"; version: string }
+  // catalog는 코어의 preset_catalog() 결과다. 슬라이더 범위와 기본값의 유일한 출처다(D-07).
+  | { type: "ready"; version: string; catalog: PresetInfo[] }
   | { type: "result"; seq: number; result: ComputeResult }
   | { type: "fatal"; seq: number; message: string }
   | { type: "init-failed"; message: string };
