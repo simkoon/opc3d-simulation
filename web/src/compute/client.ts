@@ -1,0 +1,166 @@
+import type {
+  ComputeResult,
+  Scenario,
+  WorkerRequest,
+  WorkerResponse,
+} from "./types";
+
+// 워커 한 개를 감싸는 최신 우선 클라이언트.
+// - 요청마다 증가하는 seq를 붙이고, 가장 최근 요청의 응답만 구독자에게 넘긴다(Pitfall 8).
+// - 워커가 트랩(fatal)이나 error 이벤트로 죽으면 새로 만들어 마지막 요청을 한 번만 다시 보낸다(T-01-10).
+//   두 번째 실패는 engine-crashed로 끝낸다. 성공 응답이 오면 재시도 횟수를 되돌린다.
+
+export interface WorkerLike {
+  postMessage(msg: WorkerRequest): void;
+  terminate(): void;
+  onmessage: ((e: { data: WorkerResponse }) => void) | null;
+  onerror: ((e: { message?: string }) => void) | null;
+}
+
+export type ClientEvent =
+  | { type: "ready"; version: string }
+  | { type: "result"; result: ComputeResult }
+  | { type: "engine-failed"; message: string }
+  | { type: "engine-crashed"; message: string };
+
+export type WorkerFactory = () => WorkerLike;
+
+export const defaultWorkerFactory: WorkerFactory = () =>
+  new Worker(new URL("./worker.ts", import.meta.url), {
+    type: "module",
+  }) as unknown as WorkerLike;
+
+type Phase = "running" | "failed" | "crashed";
+
+export class ComputeClient {
+  private readonly factory: WorkerFactory;
+  private readonly listeners = new Set<(e: ClientEvent) => void>();
+  private worker: WorkerLike | null = null;
+  private ready = false;
+  private phase: Phase = "running";
+  private seq = 0;
+  private last: WorkerRequest | null = null;
+  // last가 아직 응답을 받지 못했는가(워커가 죽었을 때 다시 보낼지 정한다)
+  private outstanding = false;
+  // 아직 워커에 보내지 못한 요청이 last인가
+  private pending = false;
+  private crashRetried = false;
+
+  constructor(factory: WorkerFactory = defaultWorkerFactory) {
+    this.factory = factory;
+    this.spawn();
+  }
+
+  subscribe(listener: (e: ClientEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  request(scenario: Scenario): void {
+    this.seq += 1;
+    this.last = { type: "compute", seq: this.seq, scenario };
+    this.outstanding = true;
+
+    if (this.phase === "crashed") {
+      // 값을 바꿔 보라는 안내(engine.crashed.body)대로 새 요청이면 워커를 새로 만든다.
+      this.phase = "running";
+      this.crashRetried = false;
+      this.spawn();
+    }
+    if (this.phase === "failed") {
+      // 엔진을 못 불러온 상태에서는 retry()가 올 때까지 보관만 한다.
+      this.pending = true;
+      return;
+    }
+    if (this.worker && this.ready) {
+      this.pending = false;
+      this.worker.postMessage(this.last);
+    } else {
+      this.pending = true;
+    }
+  }
+
+  /** engine-failed 상태에서 워커를 새로 만들어 엔진을 다시 불러온다. */
+  retry(): void {
+    this.disposeWorker();
+    this.phase = "running";
+    this.crashRetried = false;
+    this.pending = this.outstanding;
+    this.spawn();
+  }
+
+  dispose(): void {
+    this.disposeWorker();
+    this.listeners.clear();
+  }
+
+  private spawn(): void {
+    const w = this.factory();
+    this.worker = w;
+    this.ready = false;
+    // 종료했거나 교체된 워커의 늦은 메시지는 무시한다.
+    w.onmessage = (e) => {
+      if (this.worker === w) this.handle(e.data);
+    };
+    w.onerror = (e) => {
+      if (this.worker === w) this.crash(e.message ?? "worker error");
+    };
+  }
+
+  private disposeWorker(): void {
+    if (this.worker) {
+      this.worker.onmessage = null;
+      this.worker.onerror = null;
+      this.worker.terminate();
+    }
+    this.worker = null;
+    this.ready = false;
+  }
+
+  private handle(msg: WorkerResponse): void {
+    switch (msg.type) {
+      case "ready":
+        this.ready = true;
+        this.emit({ type: "ready", version: msg.version });
+        if (this.pending && this.last && this.worker) {
+          this.pending = false;
+          this.worker.postMessage(this.last);
+        }
+        return;
+      case "result":
+        // 워커가 살아 있다는 증거다. 이후 fatal에도 재시도를 한 번 허용한다.
+        this.crashRetried = false;
+        if (this.last && msg.seq === this.last.seq) {
+          this.outstanding = false;
+          this.emit({ type: "result", result: msg.result });
+        }
+        return;
+      case "fatal":
+        this.crash(msg.message);
+        return;
+      case "init-failed":
+        this.disposeWorker();
+        this.phase = "failed";
+        this.emit({ type: "engine-failed", message: msg.message });
+        return;
+    }
+  }
+
+  private crash(message: string): void {
+    this.disposeWorker();
+    if (this.crashRetried) {
+      this.phase = "crashed";
+      this.emit({ type: "engine-crashed", message });
+      return;
+    }
+    this.crashRetried = true;
+    this.pending = this.outstanding;
+    this.spawn();
+  }
+
+  private emit(e: ClientEvent): void {
+    for (const l of [...this.listeners]) l(e);
+  }
+}

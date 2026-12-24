@@ -6,11 +6,7 @@ import {
   stopEngine,
   useSimStore,
 } from "../store/simStore";
-import {
-  ComputeClient,
-  type ClientEvent,
-  type WorkerLike,
-} from "./client";
+import { type ClientEvent, ComputeClient, type WorkerLike } from "./client";
 import type {
   ComputeResult,
   Meta,
