@@ -7,9 +7,7 @@
 
 mod support;
 
-use litho_core::optics::{
-    SOURCE_ANGLES_ISOLATED, SOURCE_ANGLES_PERIODIC, SOURCE_RINGS_ISOLATED, SOURCE_RINGS_PERIODIC,
-};
+use litho_core::optics::{SOURCE_ANGLES_PERIODIC, SOURCE_RINGS_PERIODIC};
 use litho_core::{
     Complex64, GridSpec, Mask, OpticalConditions, Rect, SourcePoint, abbe_aerial, annular_points,
     mask_spectrum,
@@ -97,10 +95,6 @@ fn periodic_image(grid: &GridSpec, pat: &Pat) -> Vec<f32> {
     engine_image(grid, pat, SOURCE_RINGS_PERIODIC, SOURCE_ANGLES_PERIODIC)
 }
 
-fn isolated_image(grid: &GridSpec, pat: &Pat) -> Vec<f32> {
-    engine_image(grid, pat, SOURCE_RINGS_ISOLATED, SOURCE_ANGLES_ISOLATED)
-}
-
 /// Dense chrome line, bright background: line centred on the origin, full cell height.
 fn dense_ls(pitch: f64, cd: f64) -> Pat {
     Pat {
@@ -153,7 +147,8 @@ mod clear_field {
                         )
                     })
                     .collect();
-                let src = rf::annular_points_f64(O.sigma_in, O.sigma_out, O.pupil_radius(), n_r, n_phi);
+                let src =
+                    rf::annular_points_f64(O.sigma_in, O.sigma_out, O.pupil_radius(), n_r, n_phi);
                 let r = rf::aerial_at(
                     &pat.reference(cell_of(&grid)),
                     &rf::Optics::ICCAD13,
@@ -242,7 +237,10 @@ mod cutoff {
                 "O-2: image equals a0^2 = (1 - CD/P)^2 = 0.25",
             ));
             assert!(contrast <= tol::CUTOFF_CONTRAST, "P {pitch}: {contrast:e}");
-            assert!((mean - 0.25).abs() <= tol::CUTOFF_CONTRAST, "P {pitch}: {mean}");
+            assert!(
+                (mean - 0.25).abs() <= tol::CUTOFF_CONTRAST,
+                "P {pitch}: {mean}"
+            );
         }
     }
 
@@ -338,15 +336,15 @@ mod two_beam {
                 .collect();
             let pts: Vec<(f64, f64)> = xs.iter().map(|&x| (x, 0.0)).collect();
             let r = rf::aerial_at(&mask, &rf::Optics::ICCAD13, &src, &pts);
-            let worst = max_abs(
-                r.iter()
-                    .zip(&xs)
-                    .map(|(v, &x)| (v - rf::two_beam_closed_form(pitch, cd, x, &rf::Optics::ICCAD13)).abs()),
-            );
+            let worst = max_abs(r.iter().zip(&xs).map(|(v, &x)| {
+                (v - rf::two_beam_closed_form(pitch, cd, x, &rf::Optics::ICCAD13)).abs()
+            }));
             summary::record(Entry::at_most(
                 &format!("two_beam_ref_p{pitch:.0}_cd{cd:.0}"),
                 REQ,
-                &format!("max |f64 reference - closed form|, P = {pitch} nm, CD = {cd} nm, S = 8640"),
+                &format!(
+                    "max |f64 reference - closed form|, P = {pitch} nm, CD = {cd} nm, S = 8640"
+                ),
                 worst,
                 tol::TWO_BEAM_ABS,
                 "O-3; measured 1.6e-4 .. 3.8e-4 in the research prototype",
@@ -370,7 +368,12 @@ mod two_beam {
                 .iter()
                 .map(|&ix| (centre(ix, grid.lx_nm(), nx), centre(iy, grid.ly_nm(), ny)))
                 .collect();
-            let r = rf::aerial_at(&pat.reference((pitch, pitch)), &rf::Optics::ICCAD13, &src, &pts);
+            let r = rf::aerial_at(
+                &pat.reference((pitch, pitch)),
+                &rf::Optics::ICCAD13,
+                &src,
+                &pts,
+            );
             let worst = max_abs(
                 ix_list
                     .iter()
@@ -380,7 +383,9 @@ mod two_beam {
             summary::record(Entry::at_most(
                 &format!("two_beam_f32_vs_f64_p{pitch:.0}_cd{cd:.0}"),
                 REQ,
-                &format!("max |f32 engine - f64 reference|, same 768 source points, P = {pitch} nm"),
+                &format!(
+                    "max |f32 engine - f64 reference|, same 768 source points, P = {pitch} nm"
+                ),
                 worst,
                 tol::F32_VS_F64,
                 "f32 FFT and sum rounding; reference shares no code with the engine",
