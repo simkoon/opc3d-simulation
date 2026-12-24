@@ -1,6 +1,5 @@
-// WASM / Worker 계약의 TypeScript 쪽 모양. 정답은
-// .planning/phases/01-validated-imaging-skeleton/01-SKELETON.md 의 "WASM / Worker Contract" 이고,
-// Rust 쪽(crates/litho-core)이 이 모양대로 직렬화한다. 물리 상수와 검증 규칙은 여기에 두지 않는다.
+// WASM / Worker 계약의 TypeScript 쪽 모양. Rust 쪽(crates/litho-core)이 이 모양대로 직렬화한다.
+// 물리 상수와 검증 규칙은 여기에 두지 않는다.
 
 export type PresetId =
   "dense_ls" | "iso_line" | "line_end" | "contact_array" | "l_shape";
