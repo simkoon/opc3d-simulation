@@ -1,0 +1,313 @@
+//! Preset scenarios: validated inputs in, aerial image and metadata out.
+//! see docs/CONVENTIONS.md C-07, C-10
+//!
+//! `simulate` is the single entry point the WASM boundary and the native tests
+//! share. It validates first, so nothing is computed for an input the engine
+//! rejects. Phase 1 has the dense line/space preset; the other four arrive in
+//! a later plan of this phase.
+
+use crate::error::{LithoError, ParamField, Violation};
+use crate::grid::{DISPLAY_UPSAMPLE, GridSpec};
+use crate::imaging::{abbe_aerial, fourier_upsample, sample_bandlimited};
+use crate::mask::{Mask, Rect, mask_spectrum};
+use crate::optics::{
+    OpticalConditions, SOURCE_ANGLES_PERIODIC, SOURCE_RINGS_PERIODIC, annular_points,
+};
+use rustfft::num_complex::Complex64;
+use serde::{Deserialize, Serialize};
+
+/// Default pitch of the dense line/space preset in nm.
+pub const DENSE_LS_PITCH_DEFAULT_NM: f64 = 120.0;
+/// Default CD of the dense line/space preset in nm.
+pub const DENSE_LS_CD_DEFAULT_NM: f64 = 60.0;
+/// Allowed pitch interval in nm.
+pub const PITCH_RANGE_NM: (f64, f64) = (60.0, 1000.0);
+/// Allowed CD interval in nm.
+pub const CD_RANGE_NM: (f64, f64) = (10.0, 800.0);
+
+/// Which preset to simulate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum PresetId {
+    /// Dense lines and spaces (periodic, bright field).
+    DenseLs,
+}
+
+/// A preset plus optional dimensions; `None` means the preset default.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Scenario {
+    /// The preset.
+    pub preset: PresetId,
+    /// Pitch in nm.
+    #[serde(default)]
+    pub pitch_nm: Option<f64>,
+    /// Critical dimension in nm.
+    #[serde(default)]
+    pub cd_nm: Option<f64>,
+    /// Tip-to-tip gap in nm.
+    #[serde(default)]
+    pub gap_nm: Option<f64>,
+}
+
+/// Summary numbers of an aerial image.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct Stats {
+    /// Smallest value on the display grid.
+    pub min: f32,
+    /// Largest value on the display grid.
+    pub max: f32,
+    /// Band-limited value at the anchor point.
+    pub center: f32,
+}
+
+/// Tile boundary treatment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Boundary {
+    /// The tile repeats.
+    Periodic,
+    /// A finite window around an isolated feature.
+    Window,
+}
+
+/// Mask polarity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Tone {
+    /// Clear background with chrome features.
+    BrightField,
+    /// Dark background with clear holes.
+    DarkField,
+}
+
+/// Dimensions the result was computed for.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Dims {
+    /// Pitch in nm, if the preset has one.
+    pub pitch_nm: Option<f64>,
+    /// CD in nm, if the preset has one.
+    pub cd_nm: Option<f64>,
+    /// Gap in nm, if the preset has one.
+    pub gap_nm: Option<f64>,
+}
+
+/// Optical conditions echoed in the result.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct MetaOptics {
+    /// Wavelength in nm.
+    pub lambda_nm: f64,
+    /// Numerical aperture.
+    pub na: f64,
+    /// Illumination shape.
+    pub illumination: &'static str,
+    /// Inner sigma.
+    pub sigma_in: f64,
+    /// Outer sigma.
+    pub sigma_out: f64,
+    /// Defocus in nm.
+    pub defocus_nm: f64,
+    /// Relative dose.
+    pub dose: f64,
+    /// Mask reduction factor.
+    pub magnification: f64,
+}
+
+/// Everything the UI needs to label and place a result.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct Meta {
+    /// The preset.
+    pub preset: PresetId,
+    /// Dimensions used.
+    pub dims: Dims,
+    /// Tile size in nm.
+    pub tile_nm: [f64; 2],
+    /// Compute grid size.
+    pub grid: [usize; 2],
+    /// Display grid size.
+    pub display_grid: [usize; 2],
+    /// Compute pixel in nm.
+    pub pixel_nm: f64,
+    /// Display pixel in nm.
+    pub display_pixel_nm: f64,
+    /// Number of source points.
+    pub source_points: usize,
+    /// Boundary treatment.
+    pub boundary: Boundary,
+    /// Mask polarity.
+    pub tone: Tone,
+    /// Anchor point relative to the tile centre, nm.
+    pub anchor_nm: [f64; 2],
+    /// Smallest printable pitch, if meaningful for the preset.
+    pub cutoff_pitch_nm: Option<f64>,
+    /// Optical conditions.
+    pub optics: MetaOptics,
+}
+
+/// A computed aerial image on the display grid.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct SimOutput {
+    /// Row-major `[iy][ix]` intensity on the display grid, row 0 at -y (C-03).
+    pub aerial: Vec<f32>,
+    /// Summary numbers.
+    pub stats: Stats,
+    /// Labelling and placement data.
+    pub meta: Meta,
+}
+
+/// Check a scenario; every violation is returned, none are computed around.
+pub fn validate(s: &Scenario) -> Vec<Violation> {
+    todo!("{s:?}")
+}
+
+/// Compute the aerial image of a scenario, or return its violations.
+pub fn simulate(s: &Scenario) -> Result<SimOutput, Vec<Violation>> {
+    todo!("{s:?}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    fn dense(pitch: Option<f64>, cd: Option<f64>) -> Scenario {
+        Scenario {
+            preset: PresetId::DenseLs,
+            pitch_nm: pitch,
+            cd_nm: cd,
+            gap_nm: None,
+        }
+    }
+
+    #[test]
+    fn default_dense_ls_meta() {
+        let out = simulate(&dense(None, None)).unwrap();
+        let m = &out.meta;
+        assert_eq!(m.tile_nm, [1920.0, 1920.0]);
+        assert_eq!(m.grid, [54, 54]);
+        assert_eq!(m.display_grid, [216, 216]);
+        assert_eq!(m.source_points, 768);
+        assert_eq!(m.boundary, Boundary::Periodic);
+        assert_eq!(m.tone, Tone::BrightField);
+        assert_eq!(m.anchor_nm, [0.0, 0.0]);
+        assert!((m.cutoff_pitch_nm.unwrap() - 75.24).abs() < 0.01);
+        assert_eq!(m.dims.pitch_nm, Some(120.0));
+        assert_eq!(m.dims.cd_nm, Some(60.0));
+        assert_eq!(m.dims.gap_nm, None);
+        assert_eq!(out.aerial.len(), 216 * 216);
+        assert!((m.pixel_nm - 1920.0 / 54.0).abs() < 1e-12);
+        assert!((m.display_pixel_nm - 1920.0 / 216.0).abs() < 1e-12);
+        assert_eq!(m.optics.lambda_nm, 193.0);
+        assert_eq!(m.optics.illumination, "annular");
+    }
+
+    #[test]
+    fn default_dense_ls_stats_are_physical() {
+        let s = simulate(&dense(None, None)).unwrap().stats;
+        assert!(s.min >= 0.0, "min {}", s.min);
+        assert!(s.max < 1.2, "max {}", s.max);
+        // The anchor is the chrome line centre, the darkest point of a bright-field line.
+        assert!(
+            s.center <= s.min + 1e-6,
+            "center {} min {}",
+            s.center,
+            s.min
+        );
+        assert!(
+            (s.center - s.min).abs() <= 0.02,
+            "center {} min {}",
+            s.center,
+            s.min
+        );
+    }
+
+    #[test]
+    fn one_nanometre_of_cd_changes_the_center_value() {
+        let a = simulate(&dense(None, Some(60.0))).unwrap().stats.center;
+        let b = simulate(&dense(None, Some(61.0))).unwrap().stats.center;
+        assert!((a - b).abs() >= 1e-3, "{a} vs {b}");
+    }
+
+    #[test]
+    fn cd_equal_to_pitch_is_rejected_on_the_cd_field() {
+        let v = validate(&dense(Some(120.0), Some(120.0)));
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].field, Some(ParamField::Cd));
+        assert!(matches!(v[0].error, LithoError::CdNotLessThanPitch { .. }));
+    }
+
+    #[test]
+    fn pitch_below_range_reports_the_bounds() {
+        let v = validate(&dense(Some(59.0), None));
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].field, Some(ParamField::Pitch));
+        assert_eq!(
+            v[0].error,
+            LithoError::OutOfRange {
+                field: ParamField::Pitch,
+                value: 59.0,
+                min: 60.0,
+                max: 1000.0
+            }
+        );
+    }
+
+    #[test]
+    fn nan_cd_is_not_finite() {
+        let v = validate(&dense(None, Some(f64::NAN)));
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].field, Some(ParamField::Cd));
+        assert_eq!(
+            v[0].error,
+            LithoError::NotFinite {
+                field: ParamField::Cd
+            }
+        );
+    }
+
+    #[test]
+    fn two_violations_are_both_returned() {
+        let v = validate(&dense(Some(59.0), Some(f64::NAN)));
+        assert_eq!(v.len(), 2);
+        let fields: Vec<_> = v.iter().map(|x| x.field).collect();
+        assert!(fields.contains(&Some(ParamField::Pitch)));
+        assert!(fields.contains(&Some(ParamField::Cd)));
+    }
+
+    #[test]
+    fn simulate_returns_violations_without_computing() {
+        let e = simulate(&dense(Some(120.0), Some(200.0))).unwrap_err();
+        assert_eq!(e.len(), 1);
+    }
+
+    #[test]
+    fn valid_boundaries_are_accepted() {
+        assert!(validate(&dense(Some(60.0), Some(10.0))).is_empty());
+        assert!(validate(&dense(Some(1000.0), Some(800.0))).is_empty());
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(48))]
+
+        #[test]
+        fn never_panics_on_any_f64(
+            p in prop_oneof![any::<f64>(), 55.0f64..1100.0],
+            c in prop_oneof![any::<f64>(), 5.0f64..900.0],
+        ) {
+            let s = dense(Some(p), Some(c));
+            let v = validate(&s);
+            match simulate(&s) {
+                Ok(out) => {
+                    prop_assert!(v.is_empty());
+                    prop_assert!(out.aerial.iter().all(|x| x.is_finite()));
+                }
+                Err(e) => prop_assert_eq!(e.len(), v.len()),
+            }
+        }
+    }
+}
