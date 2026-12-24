@@ -4,7 +4,9 @@
 
 ## Live demo
 
-배포 뒤 주소가 여기에 들어간다.
+https://simkoon.github.io/opc3d-simulation/
+
+`main` 브랜치에 푸시되면 GitHub Actions가 검사를 모두 통과시킨 뒤 이 주소로 배포한다.
 
 ## 로컬 실행
 
