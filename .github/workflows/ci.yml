@@ -19,6 +19,10 @@ env:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    # configure-pages가 Pages 설정을 읽는다. 쓰기 권한은 deploy job에만 둔다.
+    permissions:
+      contents: read
+      pages: read
     env:
       # 프로젝트 페이지는 /<저장소이름>/ 아래에서 서비스된다. Vite base는 GITHUB_REPOSITORY에서 유도한다.
       E2E_BASE_PATH: /${{ github.event.repository.name }}/
