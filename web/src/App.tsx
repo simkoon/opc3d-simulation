@@ -8,6 +8,7 @@ import {
   useSimStore,
   useView,
 } from "./store/simStore";
+import { ConditionsPanel } from "./ui/ConditionsPanel";
 import { Controls } from "./ui/Controls";
 import { EngineError } from "./ui/EngineError";
 import { buildFieldErrors, NotComputedBadge } from "./ui/ErrorText";
@@ -92,19 +93,28 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-page text-body text-ink">
-      <header className="bg-secondary px-6 py-4">
-        <h1 data-testid="app-title" className="m-0 text-heading font-semibold">
-          {t("app.title")}
-        </h1>
-        <p className="m-0 text-body text-ink-secondary">{t("app.subtitle")}</p>
+      <header className="bg-secondary">
+        <div className="mx-auto max-w-[1440px] px-4 py-4 min-[900px]:px-6">
+          <h1
+            data-testid="app-title"
+            className="m-0 text-heading font-semibold"
+          >
+            {t("app.title")}
+          </h1>
+          <p className="m-0 text-body text-ink-secondary">
+            {t("app.subtitle")}
+          </p>
+        </div>
       </header>
 
       <p aria-live="polite" className="sr-only">
         {announcement}
       </p>
 
-      <main className="flex flex-col gap-6 px-4 py-6 min-[900px]:px-6 xl:flex-row xl:gap-8">
-        <aside className="flex w-full max-w-[480px] flex-col gap-6 xl:w-80 xl:shrink-0">
+      {/* 반응형(UI-SPEC): 1280px 이상은 사이드바 320px + 본문, 900~1279px은 사이드바가 본문 위의 가로 띠
+          (왼쪽 패턴 선택, 오른쪽 치수), 900px 미만은 한 열. 페이지는 최대 1440px에 가운데 정렬이다. */}
+      <main className="mx-auto flex max-w-[1440px] flex-col gap-6 px-4 py-6 min-[900px]:px-6 xl:flex-row xl:gap-8">
+        <aside className="grid w-full max-w-[480px] grid-cols-1 gap-6 min-[900px]:max-w-none min-[900px]:grid-cols-2 min-[900px]:items-start xl:flex xl:w-80 xl:shrink-0 xl:flex-col">
           <PresetPicker />
           <Controls fieldErrors={buildFieldErrors(violations)} />
         </aside>
@@ -202,6 +212,7 @@ export function App() {
                 }
               />
             </div>
+            <ConditionsPanel />
           </div>
         )}
       </main>

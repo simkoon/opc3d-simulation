@@ -43,3 +43,14 @@ body {
   /* 값이 바뀔 때 자릿수 폭이 흔들리지 않게 한다. */
   font-variant-numeric: tabular-nums;
 }
+
+/* 움직임 줄이기 설정에서는 전환과 회전을 끈다. 계산 중 표시는 글자만 남는다.
+   층(layer) 밖의 규칙이라 Tailwind 유틸리티보다 우선한다. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none;
+    transition: none;
+  }
+}

@@ -176,3 +176,139 @@ test("(10) 통계 타일 아래에 기준점 설명 문장이 있고 프리셋�
   await selectPreset(page, "line_end");
   await expect(anchor).toHaveText("기준점(+): 두 라인 끝 사이 간격의 중점");
 });
+
+const conditions = (page: Page) => page.getByTestId("conditions-panel");
+const computeInfo = (page: Page) => page.getByTestId("compute-info");
+
+test("(11) 조건 패널과 계산 정보에 코어가 계산한 값이 나온다 (밀집 L/S)", async ({
+  page,
+}) => {
+  for (const v of ["193", "1.35", "0.7", "0.9", "4x"]) {
+    await expect(conditions(page)).toContainText(v);
+  }
+  await expect(conditions(page)).toContainText("디포커스");
+  await expect(conditions(page)).toContainText("원점 = 타일 중심, +y = 위쪽");
+  for (const v of ["54 × 54", "1920", "768"]) {
+    await expect(computeInfo(page)).toContainText(v);
+  }
+});
+
+test("(12) 해상 한계 피치는 주기 프리셋에만 나오고 계산 정보가 프리셋을 따른다", async ({
+  page,
+}) => {
+  await expect(page.getByTestId("conditions-cutoff")).toContainText(/^75/);
+  await expect(conditions(page)).toContainText(ko["conditions.cutoff.hint"]);
+  await selectPreset(page, "iso_line");
+  await expect(page.getByTestId("conditions-cutoff")).toHaveCount(0);
+  await expect(conditions(page)).not.toContainText(
+    ko["conditions.cutoff.hint"],
+  );
+  for (const v of ["120 × 120", "4096", "144"]) {
+    await expect(computeInfo(page)).toContainText(v);
+  }
+});
+
+test("(13) 조건 패널과 계산 정보에는 입력이나 버튼이 없다", async ({
+  page,
+}) => {
+  for (const panel of [conditions(page), computeInfo(page)]) {
+    await expect(panel.locator("input, button, [role=slider]")).toHaveCount(0);
+  }
+});
+
+test("(14) 4x 축소는 조건 패널에만 나온다", async ({ page }) => {
+  const outside = await page.evaluate(() => {
+    const clone = document.body.cloneNode(true) as HTMLElement;
+    for (const el of clone.querySelectorAll("[data-testid=conditions-panel]")) {
+      el.remove();
+    }
+    return clone.textContent ?? "";
+  });
+  expect(outside).not.toContain("4x");
+  await expect(conditions(page)).toContainText("4x");
+});
+
+async function box(page: Page, testId: string) {
+  const b = await page.getByTestId(testId).boundingBox();
+  if (!b) throw new Error(`${testId}의 위치를 알 수 없다`);
+  return b;
+}
+
+test("(15) 세 구간의 배치: 1280, 1000, 800 px", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  let mask = await box(page, "plot-mask");
+  let aerial = await box(page, "plot-aerial");
+  let preset = await box(page, "preset-radio-dense_ls");
+  expect(Math.abs(mask.y - aerial.y)).toBeLessThan(1);
+  expect(preset.x + preset.width).toBeLessThanOrEqual(mask.x);
+
+  await page.setViewportSize({ width: 1000, height: 900 });
+  mask = await box(page, "plot-mask");
+  aerial = await box(page, "plot-aerial");
+  preset = await box(page, "preset-radio-dense_ls");
+  expect(Math.abs(mask.y - aerial.y)).toBeLessThan(1);
+  expect(preset.y + preset.height).toBeLessThanOrEqual(mask.y);
+  // 플롯 한 변은 300px 이상이다.
+  expect(mask.width).toBeGreaterThanOrEqual(300);
+
+  await page.setViewportSize({ width: 800, height: 900 });
+  mask = await box(page, "plot-mask");
+  aerial = await box(page, "plot-aerial");
+  expect(mask.y + mask.height).toBeLessThanOrEqual(aerial.y);
+  // 한 열로 쌓일 때 광학 조건은 두 플롯보다 아래에 있다.
+  const cond = await box(page, "conditions-panel");
+  expect(cond.y).toBeGreaterThanOrEqual(aerial.y + aerial.height);
+});
+
+test("(16) 360, 800, 1000, 1280 px 어디서도 가로 스크롤이 없다", async ({
+  page,
+}) => {
+  for (const width of [360, 800, 1000, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    const overflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    );
+    expect(overflow, `너비 ${width}px`).toBeLessThanOrEqual(0);
+  }
+});
+
+test("(17) Tab만으로 주요 컨트롤과 두 플롯에 차례로 닿는다", async ({
+  page,
+}) => {
+  await page.getByTestId("app-title").click();
+  const reached: string[] = [];
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.press("Tab");
+    const id = await page.evaluate(
+      () =>
+        document.activeElement
+          ?.closest("[data-testid]")
+          ?.getAttribute("data-testid") ?? "",
+    );
+    // 한 바퀴를 돌아 처음 요소로 돌아오면 멈춘다.
+    if (id && reached.includes(id)) break;
+    if (id) reached.push(id);
+  }
+  const order = [
+    "preset-radio-dense_ls",
+    "control-pitch-slider",
+    "control-pitch-input",
+    "control-cd-slider",
+    "control-cd-input",
+    "view-roi",
+    "plot-interact-mask",
+    "plot-interact-aerial",
+  ];
+  const positions = order.map((id) => reached.indexOf(id));
+  for (const [i, id] of order.entries()) {
+    expect(
+      positions[i],
+      `${id}에 Tab으로 닿는다: ${reached.join(" > ")}`,
+    ).toBeGreaterThanOrEqual(0);
+    // 각 요소가 한 번씩만 포커스를 받는다.
+    expect(reached.filter((r) => r === id)).toHaveLength(1);
+  }
+  expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+});

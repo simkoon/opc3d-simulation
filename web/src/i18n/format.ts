@@ -26,3 +26,6 @@ export const formatLength = (v: number): string =>
   withMinus(String(Number(v.toFixed(1))));
 /** 피치, CD, 팁 간격: 입력한 값 그대로 */
 export const formatDim = (v: number): string => withMinus(String(v));
+/** 도즈, σ 같은 무차원 배율: 값 그대로, 정수면 소수 1자리(1 -> "1.0") */
+export const formatFactor = (v: number): string =>
+  Number.isInteger(v) ? fixed(v, 1) : formatDim(v);

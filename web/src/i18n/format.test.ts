@@ -3,6 +3,7 @@ import {
   formatAxisTick,
   formatCoord,
   formatDim,
+  formatFactor,
   formatIntensity,
   formatLegendTick,
   formatLength,
@@ -22,6 +23,13 @@ describe("format", () => {
     expect(formatLength(1920)).toBe("1920");
     expect(formatLength(1920.0000000000002)).toBe("1920");
     expect(formatLength(1200.5)).toBe("1200.5");
+  });
+
+  it("무차원 배율은 값 그대로이고 정수만 소수 1자리로 쓴다", () => {
+    expect(formatFactor(1)).toBe("1.0");
+    expect(formatFactor(0)).toBe("0.0");
+    expect(formatFactor(0.95)).toBe("0.95");
+    expect(formatFactor(1.05)).toBe("1.05");
   });
 
   it("강도는 소수 4자리다", () => {
