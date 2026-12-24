@@ -42,6 +42,26 @@ export function presetDescription(id: PresetId): string {
   }
 }
 
+/** 기준점(+)이 패턴의 어느 점인지 말하는 문구 */
+export function presetAnchor(id: PresetId): string {
+  switch (id) {
+    case "dense_ls":
+      return t("preset.dense_ls.anchor");
+    case "iso_line":
+      return t("preset.iso_line.anchor");
+    case "line_end":
+      return t("preset.line_end.anchor");
+    case "contact_array":
+      return t("preset.contact_array.anchor");
+    case "l_shape":
+      return t("preset.l_shape.anchor");
+    default: {
+      const unreachable: never = id;
+      return unreachable;
+    }
+  }
+}
+
 /** 톤 문구. 톤은 프리셋마다 고정이고 코어가 정한다(D-08). */
 export function toneText(tone: Meta["tone"]): string {
   switch (tone) {

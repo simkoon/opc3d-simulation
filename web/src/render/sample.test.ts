@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   anchorCursor,
   cursorFromPointer,
+  cursorInView,
   type SampleMeta,
   sampleBilinear,
   stepCursor,
@@ -231,5 +232,19 @@ describe("cursorFromPointer", () => {
     expect(cursorFromPointer(view, 200, 100, 200.5)).toBeNull();
     expect(cursorFromPointer(view, 0, 0, 0)).toBeNull();
     expect(cursorFromPointer(view, 200, Number.NaN, 5)).toBeNull();
+  });
+});
+
+describe("cursorInView", () => {
+  const view: View = { cx: 10, cy: -20, halfWidth: 30 };
+  it("경계를 포함한 표시 영역 안이면 true다", () => {
+    expect(cursorInView({ xNm: 10, yNm: -20 }, view)).toBe(true);
+    expect(cursorInView({ xNm: 40, yNm: -50 }, view)).toBe(true);
+    expect(cursorInView({ xNm: -20, yNm: 10 }, view)).toBe(true);
+  });
+  it("영역 밖이면 false다", () => {
+    expect(cursorInView({ xNm: 40.01, yNm: -20 }, view)).toBe(false);
+    expect(cursorInView({ xNm: 10, yNm: 10.01 }, view)).toBe(false);
+    expect(cursorInView({ xNm: -20.01, yNm: -20 }, view)).toBe(false);
   });
 });

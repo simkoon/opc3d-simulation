@@ -14,6 +14,7 @@ import type {
   Stats,
   Violation,
 } from "../compute/types";
+import { type Cursor, cursorInView } from "../render/sample";
 import { computeView, type View, type ViewMode } from "../render/view";
 
 export type SimStatus =
@@ -51,6 +52,9 @@ interface SimState {
   // 표시 영역(관심 영역/전체). 프리셋과 치수가 바뀌어도 유지하고, 반폭과 중심만 새 meta로 다시 계산한다.
   viewMode: ViewMode;
   setViewMode: (mode: ViewMode) => void;
+  // 읽기 커서(웨이퍼 nm 좌표 한 점). 숫자 두 개뿐이고 배열은 들어 있지 않다. 두 패널이 같은 커서를 그린다.
+  cursor: Cursor | null;
+  setCursor: (cursor: Cursor | null) => void;
   setScenario: (scenario: Scenario) => void;
   /** 프리셋을 바꾸고 새 프리셋의 기본값으로 바로 계산한다. 치수를 이어받지 않는다(UI-SPEC). */
   setPreset: (preset: PresetId) => void;
@@ -71,6 +75,7 @@ const initialState = {
   fatalMessage: null,
   resultVersion: 0,
   viewMode: "roi" as ViewMode,
+  cursor: null as Cursor | null,
 };
 
 let computingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -114,7 +119,9 @@ export function scenarioDim(
 
 export const useSimStore = create<SimState>()((set) => ({
   ...initialState,
-  setViewMode: (viewMode) => set({ viewMode }),
+  // 표시 영역이 바뀌면 커서가 새 영역 밖에 놓일 수 있어 지운다.
+  setViewMode: (viewMode) => set({ viewMode, cursor: null }),
+  setCursor: (cursor) => set({ cursor }),
   setScenario: (scenario) => {
     set((s) => ({ scenario, status: statusAfterRequest(s.status) }));
     armComputingTimer();
@@ -122,6 +129,7 @@ export const useSimStore = create<SimState>()((set) => ({
   setPreset: (preset) => {
     set((s) => ({
       scenario: { preset },
+      cursor: null,
       status: statusAfterRequest(s.status),
     }));
     armComputingTimer();
@@ -147,6 +155,16 @@ export function selectView(
   state: Pick<SimState, "meta" | "viewMode">,
 ): View | null {
   return state.meta ? computeView(state.viewMode, state.meta) : null;
+}
+
+/**
+ * 읽기 커서. 표시 영역 밖에 놓였으면(치수를 바꿔 영역이 줄어든 경우) 없는 것으로 본다.
+ * 십자선과 읽기값이 같은 규칙을 쓴다.
+ */
+export function useReadCursor(): Cursor | null {
+  const cursor = useSimStore((s) => s.cursor);
+  const view = useView();
+  return cursor && view && cursorInView(cursor, view) ? cursor : null;
 }
 
 /** `selectView`의 React 훅. 객체를 새로 만들므로 meta와 viewMode가 바뀔 때만 다시 계산한다. */

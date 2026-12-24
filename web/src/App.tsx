@@ -12,6 +12,7 @@ import { Controls } from "./ui/Controls";
 import { EngineError } from "./ui/EngineError";
 import { buildFieldErrors, NotComputedBadge } from "./ui/ErrorText";
 import { Heatmap } from "./ui/Heatmap";
+import { PlotInteraction, PlotMarks } from "./ui/PlotInteraction";
 import { PlotPanel, TileBoundary, ToneTile } from "./ui/PlotPanel";
 import { PresetPicker } from "./ui/PresetPicker";
 import { Stats } from "./ui/Stats";
@@ -47,10 +48,15 @@ export function App() {
   const view = useView();
   const viewMode = useSimStore((s) => s.viewMode);
   // 전체 보기에서는 계산 타일 경계가 점선으로 보인다. 관심 영역에서는 캡션과 미니맵이 그 몫을 한다.
-  const boundary = (panel: "mask" | "aerial") =>
-    viewMode === "full" && view && meta ? (
-      <TileBoundary panel={panel} view={view} meta={meta} />
-    ) : null;
+  // 기준점(+)과 읽기 커서의 십자선은 두 패널에 같은 위치로 그린다.
+  const overlay = (panel: "mask" | "aerial") => (
+    <>
+      {viewMode === "full" && view && meta ? (
+        <TileBoundary panel={panel} view={view} meta={meta} />
+      ) : null}
+      <PlotMarks panel={panel} />
+    </>
+  );
 
   const failed = status === "engine-failed";
   const crashed = status === "engine-crashed";
@@ -124,7 +130,8 @@ export function App() {
                   <Heatmap
                     testId="plot-mask"
                     scalebarTestId="scalebar-mask"
-                    overlay={boundary("mask")}
+                    overlay={overlay("mask")}
+                    interaction={<PlotInteraction panel="mask" />}
                     view={view}
                     meta={meta}
                     getData={getMask}
@@ -156,7 +163,8 @@ export function App() {
                   <Heatmap
                     testId="plot-aerial"
                     scalebarTestId="scalebar-aerial"
-                    overlay={boundary("aerial")}
+                    overlay={overlay("aerial")}
+                    interaction={<PlotInteraction panel="aerial" />}
                     view={view}
                     meta={meta}
                     getData={getAerial}
@@ -185,7 +193,13 @@ export function App() {
                     }
                   />
                 }
-                below={<Stats stats={stats} stale={notComputed} />}
+                below={
+                  <Stats
+                    stats={stats}
+                    stale={notComputed}
+                    preset={meta?.preset ?? null}
+                  />
+                }
               />
             </div>
           </div>

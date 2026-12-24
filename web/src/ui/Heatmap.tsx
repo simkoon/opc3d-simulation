@@ -45,6 +45,8 @@ interface HeatmapProps {
    * (`nmToPlot(view, 100, ...)`). 포인터 이벤트를 받지 않는다.
    */
   overlay?: ReactNode;
+  /** 플롯 상자의 맨 위에 겹치는 입력 요소(포인터와 키보드로 값을 읽는다) */
+  interaction?: ReactNode;
 }
 
 // 배열을 ImageData로 옮긴다. 배열의 행 0이 아래이므로 화면 위쪽부터 거꾸로 읽는다(C-03).
@@ -93,6 +95,7 @@ export function Heatmap({
   meta,
   scalebarTestId,
   overlay,
+  interaction,
 }: HeatmapProps) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [sizePx, setSizePx] = useState(0);
@@ -217,6 +220,7 @@ export function Heatmap({
           {badge}
         </div>
       )}
+      {interaction}
     </div>
   );
 }

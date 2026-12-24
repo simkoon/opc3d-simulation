@@ -7,6 +7,7 @@ import { AERIAL_DISPLAY_MAX } from "../render/lut";
 import { tileRectInPlot, type View, type ViewMeta } from "../render/view";
 import { AxisX, AxisY, type PanelId, X_AXIS_HEIGHT_PX } from "./Axes";
 import { Legend } from "./Legend";
+import { Readout } from "./Readout";
 
 interface PlotPanelProps {
   panel: PanelId;
@@ -64,13 +65,8 @@ export function PlotPanel({
           <div />
         </div>
       </div>
-      {/* 읽기값 줄은 높이 24px로 고정한다. 값은 Plan 10에서 채운다. */}
-      <div
-        data-testid={`readout-${panel}`}
-        className="flex h-6 items-center text-label text-ink-secondary"
-      >
-        {t("readout.placeholder")}
-      </div>
+      {/* 읽기값 줄은 높이 24px로 고정한다. */}
+      <Readout panel={panel} />
       <p
         data-testid={`legend-caption-${panel}`}
         className="m-0 text-label text-ink-secondary"

@@ -99,3 +99,11 @@ export function cursorFromPointer(
   const p = plotToNm(view, sizePx, px, py);
   return { xNm: p.x, yNm: p.y };
 }
+
+/** 커서가 표시 영역(정사각형) 안에 있는가. 경계는 안쪽으로 본다. */
+export function cursorInView(cursor: Cursor, view: View): boolean {
+  return (
+    Math.abs(cursor.xNm - view.cx) <= view.halfWidth &&
+    Math.abs(cursor.yNm - view.cy) <= view.halfWidth
+  );
+}

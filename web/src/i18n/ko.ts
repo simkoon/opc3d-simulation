@@ -18,6 +18,15 @@ export const ko = {
   "legend.mask.title": "투과율",
   "legend.mask.caption": "0 = 크롬(빛 차단), 1 = 투과",
   "readout.placeholder": "그래프 위에 포인터를 올리거나 방향키로 값을 읽으세요",
+  "plot.aerial_aria": (p: { w: string; h: string }) =>
+    `Aerial image 히트맵, 가로 ${p.w} nm × 세로 ${p.h} nm. 방향키로 위치를 옮기며 값을 읽을 수 있습니다.`,
+  "plot.mask_aria": (p: { w: string; h: string }) =>
+    `마스크 패턴, 가로 ${p.w} nm × 세로 ${p.h} nm. 방향키로 위치를 옮기며 값을 읽을 수 있습니다.`,
+  "readout.aerial": (p: { x: string; y: string; i: string }) =>
+    `x ${p.x} nm · y ${p.y} nm · 강도 ${p.i}`,
+  "readout.mask": (p: { x: string; y: string; t: string }) =>
+    `x ${p.x} nm · y ${p.y} nm · 투과율 ${p.t}`,
+  "readout.stale": "계산되지 않은 상태에서는 값을 읽을 수 없습니다",
   "view.group_aria": "표시 영역",
   "view.roi": "관심 영역",
   "view.full": "계산 타일 전체",
@@ -57,6 +66,7 @@ export const ko = {
   "stats.max": "최대 강도",
   "stats.center": "패턴 중심 강도",
   "stats.scope": "계산 타일 전체 기준",
+  "stats.anchor": (p: { anchor: string }) => `기준점(+): ${p.anchor}`,
   "stats.stale": "마지막 유효 결과",
   "status.loading_engine": "계산 엔진을 불러오는 중…",
   "status.computing": "계산 중…",
