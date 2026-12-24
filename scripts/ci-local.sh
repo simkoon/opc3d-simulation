@@ -35,6 +35,9 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 step "cargo test"
 cargo test --workspace --release --locked
 
+step "README 검증 표 검사"
+node scripts/update-readme-validation.mjs --check
+
 if ! command -v wasm-pack >/dev/null 2>&1; then
   echo "wasm-pack이 없다. cargo install wasm-pack --version 0.15.2 --locked 로 설치한다." >&2
   exit 1

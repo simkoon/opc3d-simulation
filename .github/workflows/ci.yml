@@ -29,6 +29,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # README 검증 표 검사(node)가 cargo test 바로 뒤에 돌므로 Node를 먼저 맞춘다.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -45,14 +52,11 @@ jobs:
       - name: cargo test
         run: cargo test --workspace --release --locked
 
+      - name: README 검증 표 검사
+        run: node scripts/update-readme-validation.mjs --check
+
       - name: wasm-pack 설치
         run: cargo install wasm-pack --version 0.15.2 --locked
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: web/package-lock.json
 
       - name: npm ci
         working-directory: web

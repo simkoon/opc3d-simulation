@@ -29,4 +29,186 @@ https://simkoon.github.io/opc3d-simulation/
 bash scripts/ci-local.sh
 ```
 
-GitHub Actions의 `verify` job과 같은 순서(`cargo fmt`, `clippy`, `cargo test`, WASM 빌드, Biome, 타입 검사, Vitest, 웹 빌드, Playwright)로 돈다. 이미 의존성을 설치했다면 `--skip-install`을 붙인다. 테스트가 모두 통과해야만 Pages에 배포된다.
+GitHub Actions의 `verify` job과 같은 순서(`cargo fmt`, `clippy`, `cargo test`, README 검증 표 검사, WASM 빌드, Biome, 타입 검사, Vitest, 웹 빌드, Playwright)로 돈다. 이미 의존성을 설치했다면 `--skip-install`을 붙인다. 테스트가 모두 통과해야만 Pages에 배포된다. 무엇을 어떤 허용오차로 검증하는지는 아래 [Validation](#validation) 절에 있다.
+
+## Validation
+
+앱의 aerial image는 Rust 크레이트 `litho-core`가 계산한다. 앱 헤더의 "검증됨"과 "검증 근거 보기" 링크는 이 절을 가리킨다. 이 절은 검증이 무엇을 보증하고 무엇을 보증하지 않는지를 적는다. 테스트가 하나라도 실패하면 배포되지 않는다.
+
+### 무엇을 검증하는가
+
+근거는 두 가지다. 해석해는 통과 기준이고, OPC Studio 골든은 계산 경로 하나에 대해서만 통과 기준이다.
+
+1. **해석해 사다리 (통과 기준).** 닫힌 식으로 답을 아는 경우를 엔진과 독립 f64 기준 구현에 모두 시킨다.
+   - clear field는 정확히 1.0이다(`clear_field_*`).
+   - 투영 광학계의 NA/λ가 막는 피치에서는 영상이 균일하다(`cutoff_*`).
+   - 2광속 간섭: 0차와 ±1차 세 빔의 닫힌 식과 엔진의 일치(`two_beam_*`).
+   - 대칭, 이동, 방향: 거울 대칭, 격자와 무관한 이동 불변, x와 y 방향(`invariances_*`).
+   - 광원 구적의 수렴: 엔진의 광원점 수가 조밀한 기준과 얼마나 다른지(`quadrature_convergence_*`).
+   - 서브픽셀 CD: 1 nm의 CD 변화가 영상에 드러난다(`subpixel_cd_sensitivity`, `spectrum_vs_raster.*`, `preset_scan.*`).
+   - 기반: FFT 부호와 정규화, 단위와 격자, 광원 가중치, 마스크 톤, 래스터(`fft_conventions_*`, `units_and_grid_*`, `source_*`, `mask_tone_*`, `raster.*`).
+2. **OPC Studio 골든 (SOCS 커널 경로의 통과 기준).** OPC Studio가 만든 7종의 aerial image를 같은 SOCS 커널로 계산한 결과와 픽셀 단위로 맞춘다(`golden_socs.*`, `golden_bank.*`). 가드나 커널 수, 행 순서, 전치를 틀리게 한 변형은 같은 비교에서 실패해야 한다(`golden_mutation.*`).
+
+앱 화면이 쓰는 Abbe 경로와 골든의 차이는 수치로 보고만 하고 통과 기준으로 삼지 않는다(`abbe_vs_golden.*`, 아래 보고 전용 표). 서로 다른 두 모델을 한 가정 아래에서 비교한 것이라 그 차이는 Abbe 경로의 오차 막대가 아니다. Abbe 경로의 정확성은 해석해가 판단한다.
+
+값이 어긋나면 해석해, f64 기준 구현, OPC Studio 순서로 믿는다. OPC Studio와만 어긋나면 규약 차이를 먼저 의심해 [docs/CONVENTIONS.md](docs/CONVENTIONS.md)에 기록하고, 골든에 맞추려고 해석해의 허용오차를 넓히지 않는다.
+
+### 검증 범위
+
+숫자를 믿고 쓰려면 다음을 알아야 한다.
+
+- **화면의 Abbe 경로는 해석 스펙트럼을 입력으로 쓴다.** 마스크의 푸리에 계수를 면적 커버리지 래스터의 극한(픽셀 크기 0)인 닫힌 식으로 계산해 넣는다. 래스터를 거치는 경로와의 동치는 `spectrum_vs_raster.*` 항목이 보인다. "화면 경로가 곧 래스터"라고 말하지 않는다. 이 선택은 사용자 확인 전의 해석이다(가정 A8, [docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-11).
+- **골든 일치는 인덱스 공간의 규약만 검증한다.** FFT 부호, 정규화, 축과 행 순서, 래스터화, 커널 배치가 OPC Studio와 같다는 것이다. 골든 픽스처의 픽셀 nm는 이 저장소가 붙인 라벨이라 계산에 들어가지 않는다. nm 스케일(차단 피치, 간섭 주기)은 골든이 아니라 해석해 항목(`cutoff_*`, `two_beam_*`)이 검증한다([docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-09). 골든 일치는 앱 화면이 쓰는 Abbe 경로가 아니라 SOCS 커널 경로에 대한 것이다.
+- **검증한 것은 aerial image 계산이다.** 광학 조건은 ICCAD-13 한 가지이고 앱의 조건 패널에 읽기 전용으로 보인다. 레지스트, OPC, 3D 장면은 아직 없고 검증 대상도 아니다.
+- **색 범위는 고정이다.** 히트맵은 0부터 상한(`AERIAL_DISPLAY_MAX`)까지의 고정 범위이고, 다섯 프리셋의 허용 치수 범위 전체를 훑은 최대 강도가 그 상한보다 작은지 테스트가 매번 확인한다(`preset_scan.*`). 훑은 점은 컨트롤마다 로그 간격 8개 값의 조합이며, 그 사이 점을 모두 계산한 것은 아니다.
+- **아주 작은 접점은 화면에서 거의 검게 보인다.** 이 스캔에서 가장 밝은 픽셀이 색 한 칸(상한 ÷ 255)보다 어두운 점은 접점 배열의 CD 10 nm 전부와 피치 200 nm 이상의 CD 19 nm였다. 구멍이 빛을 거의 통과시키지 않는 실제 결과이고 계산 오류가 아니다. 이 점들에서는 CD를 1 nm 바꿔도 화면의 색이 달라지지 않는다. 그래서 `preset_scan.field_sensitivity_min`의 하한은 이런 점을 뺀 점들에 적용하고, 뺀 점의 수는 `preset_scan.sub_visible_points`가 보고한다.
+- **읽기값은 표시 격자의 양선형 보간이다.** 포인터나 방향키로 읽는 강도는 표시 격자의 주변 네 픽셀을 보간한 값이다. 통계 칸의 "패턴 중심 강도"는 코어가 대역 제한 보간으로 계산한 값이라, 기준점에서 두 숫자가 다섯 프리셋의 기본 조건에서 0.0017에서 0.0065까지 다르다(화면에서 소수 셋째 자리가 다르게 보일 수 있다). 어느 쪽도 계산 오류가 아니고 표본 방법이 다르다.
+- **고립 프리셋의 광원 구적 오차는 허용오차에 가깝다.** 광원점 144개를 쓰는 고립 프리셋 가운데 고립 라인은 조밀한 기준과 약 3e-3 차이가 나서 허용오차 4e-3에 가장 가깝다(`quadrature_convergence_*`, [docs/CONVENTIONS.md](docs/CONVENTIONS.md)의 "알려진 한계"). 산술 오차가 아니라 구적 자체의 오차다.
+- **허용오차는 느슨한 것이 있다.** 골든 비교의 상대 허용오차 1e-4는 실측 최대 차의 약 87배다. 이 허용오차로도 틀린 규약을 걸러내는지는 `golden_mutation.*`가 따로 보인다. x 방향 거울 뒤집기만은 이 뱅크가 x 대칭이라 골든으로 구별되지 않고, x 방향은 `invariances_direction`이 지킨다. 각 허용오차를 정한 근거는 [docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-12에 있다.
+
+### 다시 돌리기
+
+```sh
+cargo test -p litho-core --release                                                # 검증 요약 갱신
+cd web && npm run build:wasm && npx vitest run src/compute/wasm.presets.test.ts   # WASM 일치와 계산 시간
+node scripts/update-readme-validation.mjs                                         # 아래 표 다시 쓰기
+node scripts/update-readme-validation.mjs --check                                 # CI가 하는 검사
+```
+
+같은 요약 파일이 배포된 사이트의 `validation/summary.json`에도 있다(https://simkoon.github.io/opc3d-simulation/validation/summary.json). 그 파일의 `git_sha`가 배포된 빌드의 커밋 해시다. 아래 표의 실측값은 표를 마지막으로 만든 개발 기계의 값이고, 배포 빌드의 값은 그 파일에서 확인한다. 커널 데이터의 출처와 라이선스는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있다.
+
+### 항목과 실측값
+
+<!-- validation:start -->
+
+표는 `scripts/update-readme-validation.mjs`가 `target/validation/summary.json`에서 만든다. 손으로 고치지 않는다. 실측값은 유효숫자 2자리이고 기계마다 끝자리가 다를 수 있어서, CI는 항목 id와 허용오차만 요약과 비교한다.
+
+#### 통과 기준 (73개)
+
+| 항목 | 요구사항 | 측정량 | 허용오차 | 실측값 | 근거 |
+|---|---|---|---|---|---|
+| `clear_field_dark_zero` | PHYS-05 | max \|I\|, all-dark mask, engine and f64 reference | ≤ 1e-12 | 0 | O-1: nothing transmitted gives no light |
+| `clear_field_f32` | PHYS-05 | max \|I - 1\|, f32 engine, 3 tiles x 3 source sets | ≤ 1e-6 | 0 | O-1 clear field, f32 rounding |
+| `clear_field_f64` | PHYS-05 | max \|I - 1\|, f64 reference, 3 tiles x 3 source sets | ≤ 1e-12 | 0 | O-1 clear field; measured 1.4e-15 in the research prototype |
+| `cutoff_f64_reference` | PHYS-05 | max \|I - 0.25\| of the f64 reference, P = 60, 70, 75 nm | ≤ 1e-12 | 0 | O-2: contrast measured 2e-14 in the research prototype |
+| `cutoff_p60_contrast` | PHYS-05 | max - min of the engine image, P = 60 nm, CD = P/2 | ≤ 1e-6 | 0 | O-2: first order cannot enter the pupil (cutoff 75.24 nm, D-09) |
+| `cutoff_p60_mean` | PHYS-05 | \|mean - 0.25\|, P = 60 nm, CD = P/2 | ≤ 1e-6 | 0 | O-2: image equals a0^2 = (1 - CD/P)^2 = 0.25 |
+| `cutoff_p70_contrast` | PHYS-05 | max - min of the engine image, P = 70 nm, CD = P/2 | ≤ 1e-6 | 0 | O-2: first order cannot enter the pupil (cutoff 75.24 nm, D-09) |
+| `cutoff_p70_mean` | PHYS-05 | \|mean - 0.25\|, P = 70 nm, CD = P/2 | ≤ 1e-6 | 0 | O-2: image equals a0^2 = (1 - CD/P)^2 = 0.25 |
+| `cutoff_p75_contrast` | PHYS-05 | max - min of the engine image, P = 75 nm, CD = P/2 | ≤ 1e-6 | 0 | O-2: first order cannot enter the pupil (cutoff 75.24 nm, D-09) |
+| `cutoff_p75_mean` | PHYS-05 | \|mean - 0.25\|, P = 75 nm, CD = P/2 | ≤ 1e-6 | 0 | O-2: image equals a0^2 = (1 - CD/P)^2 = 0.25 |
+| `cutoff_p80_contrast` | PHYS-05 | max - min of the engine image, P = 80 nm, CD = 40 nm | ≥ 1e-2 | 0.061 | O-2: just above the cutoff the image must show contrast |
+| `fft_conventions_normalization` | PHYS-05 | max of \|DC - mean\|, \|inverse(delta) - exponential\|, \|inverse(forward(x)) - x\| | ≤ 1e-5 | 1.2e-7 | C-02: forward 1/(Nx Ny), inverse unscaled; f32 rounding |
+| `fft_conventions_peak_index` | PHYS-05 | max deviation of the forward spectrum of a single complex exponential from a unit delta | ≤ 1e-5 | 9.9e-16 | C-01 sign and C-03 [iy][ix] order; f32 rounding |
+| `golden_bank.clear_field` | PHYS-05 | \|sum scale_i \|K_i(DC)\|^2 - manifest clear field\| | ≤ 1e-6 | 3.8e-8 | SOCS 경로의 clear field는 1이 아니라 약 0.9515다. 경로는 정규화하지 않고 OPC Studio를 그대로 재현한다(C-09) |
+| `golden_mutation.l_shape_asym.column_flip_is_invisible` | PHYS-05 | max \|column-flipped - plain\| / peak | ≤ 1e-5 | 7e-7 | 이 커널 뱅크는 x 거울에 대칭이라 열 뒤집기를 구별하지 못한다. x 방향 오류는 analytic의 방향 테스트(C-03)가 지킨다 |
+| `golden_mutation.l_shape_asym.guard_128` | PHYS-05 | max \|guard 128 - OPC Studio\| / peak | ≥ 1e-2 | 0.18 | 변이 검사: 규약을 틀리게 준 결과가 골든 일치 허용오차보다 훨씬 크게 어긋난다 (골든 일치가 이 오류를 실제로 잡는다) |
+| `golden_mutation.l_shape_asym.kernels_20` | PHYS-05 | max \|20 kernels - OPC Studio\| / peak | ≥ 5e-4 | 6.5e-3 | 변이 검사: 규약을 틀리게 준 결과가 골든 일치 허용오차보다 훨씬 크게 어긋난다 (골든 일치가 이 오류를 실제로 잡는다) |
+| `golden_mutation.l_shape_asym.row_flip` | PHYS-05 | max \|row flip - OPC Studio\| / peak | ≥ 1e-2 | 0.07 | 변이 검사: 규약을 틀리게 준 결과가 골든 일치 허용오차보다 훨씬 크게 어긋난다 (골든 일치가 이 오류를 실제로 잡는다) |
+| `golden_mutation.l_shape_asym.transpose` | PHYS-05 | max \|transpose - OPC Studio\| / peak | ≥ 1e-2 | 0.042 | 변이 검사: 규약을 틀리게 준 결과가 골든 일치 허용오차보다 훨씬 크게 어긋난다 (골든 일치가 이 오류를 실제로 잡는다) |
+| `golden_mutation.line_end_offcentre.column_flip_is_invisible` | PHYS-05 | max \|column-flipped - plain\| / peak | ≤ 1e-5 | 6.5e-7 | 이 커널 뱅크는 x 거울에 대칭이라 열 뒤집기를 구별하지 못한다. x 방향 오류는 analytic의 방향 테스트(C-03)가 지킨다 |
+| `golden_mutation.line_end_offcentre.guard_128` | PHYS-05 | max \|guard 128 - OPC Studio\| / peak | ≥ 1e-2 | 0.2 | 변이 검사: 규약을 틀리게 준 결과가 골든 일치 허용오차보다 훨씬 크게 어긋난다 (골든 일치가 이 오류를 실제로 잡는다) |
+| `golden_mutation.line_end_offcentre.kernels_20` | PHYS-05 | max \|20 kernels - OPC Studio\| / peak | ≥ 5e-4 | 5.9e-3 | 변이 검사: 규약을 틀리게 준 결과가 골든 일치 허용오차보다 훨씬 크게 어긋난다 (골든 일치가 이 오류를 실제로 잡는다) |
+| `golden_mutation.line_end_offcentre.row_flip` | PHYS-05 | max \|row flip - OPC Studio\| / peak | ≥ 1e-2 | 0.068 | 변이 검사: 규약을 틀리게 준 결과가 골든 일치 허용오차보다 훨씬 크게 어긋난다 (골든 일치가 이 오류를 실제로 잡는다) |
+| `golden_mutation.line_end_offcentre.transpose` | PHYS-05 | max \|transpose - OPC Studio\| / peak | ≥ 1e-2 | 0.041 | 변이 검사: 규약을 틀리게 준 결과가 골든 일치 허용오차보다 훨씬 크게 어긋난다 (골든 일치가 이 오류를 실제로 잡는다) |
+| `golden_socs.contact_array` | PHYS-05 | max \|SOCS - OPC Studio\| / peak | ≤ 1.01e-4 | 7.6e-7 | 인덱스 공간의 규약 검증(FFT 부호, 정규화, 축, 래스터화, 커널 배치). nm 스케일은 analytic 테스트가 검증 |
+| `golden_socs.dense_ls` | PHYS-05 | max \|SOCS - OPC Studio\| / peak | ≤ 1.01e-4 | 6.9e-7 | 인덱스 공간의 규약 검증(FFT 부호, 정규화, 축, 래스터화, 커널 배치). nm 스케일은 analytic 테스트가 검증 |
+| `golden_socs.iso_line` | PHYS-05 | max \|SOCS - OPC Studio\| / peak | ≤ 1.01e-4 | 1.2e-6 | 인덱스 공간의 규약 검증(FFT 부호, 정규화, 축, 래스터화, 커널 배치). nm 스케일은 analytic 테스트가 검증 |
+| `golden_socs.l_shape` | PHYS-05 | max \|SOCS - OPC Studio\| / peak | ≤ 1.01e-4 | 7.5e-7 | 인덱스 공간의 규약 검증(FFT 부호, 정규화, 축, 래스터화, 커널 배치). nm 스케일은 analytic 테스트가 검증 |
+| `golden_socs.l_shape_asym` | PHYS-05 | max \|SOCS - OPC Studio\| / peak | ≤ 1.01e-4 | 7.6e-7 | 인덱스 공간의 규약 검증(FFT 부호, 정규화, 축, 래스터화, 커널 배치). nm 스케일은 analytic 테스트가 검증 |
+| `golden_socs.line_end` | PHYS-05 | max \|SOCS - OPC Studio\| / peak | ≤ 1.01e-4 | 9.4e-7 | 인덱스 공간의 규약 검증(FFT 부호, 정규화, 축, 래스터화, 커널 배치). nm 스케일은 analytic 테스트가 검증 |
+| `golden_socs.line_end_offcentre` | PHYS-05 | max \|SOCS - OPC Studio\| / peak | ≤ 1.01e-4 | 1.1e-6 | 인덱스 공간의 규약 검증(FFT 부호, 정규화, 축, 래스터화, 커널 배치). nm 스케일은 analytic 테스트가 검증 |
+| `invariances_direction` | PHYS-05 | max centroid error in nm of a 200 x 100 chrome rectangle centred at (+300, +150), weights max(0, 0.8 - I) | ≤ 2 | 0.85 | O-4(c): C-03 row 0 is the smallest y, column 0 the smallest x; an x mirror, y mirror or transpose moves the centroid by hundreds of nm |
+| `invariances_direction_mirror_about_centre` | PHYS-05 | max \|I(c + u, c + v) - I(c - u, c + v)\| and the y analogue, c = (300, 150) | ≤ 1e-5 | 6.6e-7 | O-4(a) about the rectangle's own centre; f32 rounding |
+| `invariances_symmetry_contact` | PHYS-05 | max asymmetry of the contact image (x flip, y flip, transpose) | ≤ 1e-6 | 7.5e-9 | O-4(a): D4-closed source and pixel-centre sampling make the image symmetric |
+| `invariances_symmetry_line` | PHYS-05 | max asymmetry of the line image (x flip, y flip) | ≤ 1e-6 | 3.6e-7 | O-4(a): D4-closed source and pixel-centre sampling make the image symmetric |
+| `invariances_translation` | PHYS-05 | max \|I_shifted(x + d) - I_base(x)\| over 32 random shifts, off-grid d in +-20 nm | ≤ 1e-5 | 7.7e-7 | O-4(b): a spectrum phase moves the image by exactly the shift |
+| `invariances_translation_control` | PHYS-05 | max \|I_shifted(x) - I_base(x)\| for a 7.3 nm shift (the image must move) | ≥ 1e-2 | 0.11 | negative control of O-4(b) |
+| `mask_tone_complement` | PHYS-05 | max \|a_bright(k) + a_dark(k)\| over five non-DC harmonics | ≤ 1e-6 | 0 | C-07: the two tones are complements, so non-DC coefficients differ by sign |
+| `mask_tone_dc` | PHYS-05 | max \|DC - area fraction\| of a bright (1 - f) and a dark (f) mask, f = 2800/14400 | ≤ 1e-6 | 2.6e-8 | C-07: bright field is background 1 with chrome 0, dark field background 0 with holes 1 |
+| `preset_scan.display_max_headroom` | IMG-03 | largest scan intensity must stay below the colour ceiling AERIAL_DISPLAY_MAX (lut.ts) | ≤ 1.2 | 1.1 | 다섯 프리셋의 허용 치수 범위 전체를 로그 간격 8값(컨트롤마다)으로 훑은 결정적 스캔점 |
+| `preset_scan.field_sensitivity_min` | PHYS-05 | over the scan points whose picture is at least one colour step bright, the smallest max \|ΔI\| on the display grid for a 1 nm CD change; least sensitive: ContactArray, pitch 120 nm, CD 19 nm | ≥ 1e-3 | 1.1e-3 | 다섯 프리셋의 허용 치수 범위 전체를 로그 간격 8값(컨트롤마다)으로 훑은 결정적 스캔점 |
+| `quadrature_convergence_contact_120_60_dark` | PHYS-05 | max \|engine (S = 768) - f64 reference (S = 8640)\| at 9 points, contact_120_60_dark | ≤ 4e-3 | 8.2e-4 | RESEARCH 'Abbe Quadrature' measurement table: <= 1.7e-3 isolated, <= 9e-4 periodic |
+| `quadrature_convergence_dense_ls_120_60` | PHYS-05 | max \|engine (S = 768) - f64 reference (S = 8640)\| at 54 points, dense_ls_120_60 | ≤ 4e-3 | 5.9e-4 | RESEARCH 'Abbe Quadrature' measurement table: <= 1.7e-3 isolated, <= 9e-4 periodic |
+| `quadrature_convergence_isolated_line_60` | PHYS-05 | max \|engine (S = 144) - f64 reference (S = 8640)\| at 64 points, isolated_line_60 | ≤ 4e-3 | 3e-3 | RESEARCH 'Abbe Quadrature' measurement table: <= 1.7e-3 isolated, <= 9e-4 periodic |
+| `quadrature_convergence_l_shape` | PHYS-05 | max \|engine (S = 144) - f64 reference (S = 8640)\| at 9 points, l_shape | ≤ 4e-3 | 1.4e-3 | RESEARCH 'Abbe Quadrature' measurement table: <= 1.7e-3 isolated, <= 9e-4 periodic |
+| `quadrature_convergence_line_end_60_gap_100` | PHYS-05 | max \|engine (S = 144) - f64 reference (S = 8640)\| at 9 points, line_end_60_gap_100 | ≤ 4e-3 | 2.2e-3 | RESEARCH 'Abbe Quadrature' measurement table: <= 1.7e-3 isolated, <= 9e-4 periodic |
+| `raster.subpixel_edge_step` | PHYS-03 | max \|change of boundary-pixel coverage - 0.25\| for a 1 nm edge move on 4 nm pixels | ≤ 1e-6 | 0 | 면적 커버리지 래스터: 4 nm 픽셀에서 에지를 1 nm 옮길 때 경계 픽셀이 정확히 0.25 바뀐다 |
+| `source_second_moment` | PHYS-05 | max \|weighted mean of sigma^2 - (sigma_in^2 + sigma_out^2)/2\| | ≤ 1e-12 | 4e-14 | C-08: equal-area ring midpoints give the annulus second moment exactly |
+| `source_weight_sum` | PHYS-05 | max \|sum of weights - 1\| over four source sets | ≤ 1e-12 | 0 | C-08: the weights of one source sum to 1 |
+| `spectrum_vs_raster.aerial_iso_line` | PHYS-03 | max \|I_raster_path - I_analytic_path\| over the compute grid, isolated line CD 61, clear field = 1 | ≤ 2e-4 | 2.3e-5 | 앱 화면의 Abbe 경로는 해석 스펙트럼을 입력으로 쓴다. 이 항목은 래스터 경로와의 동치를 잰다(가정 A8) |
+| `spectrum_vs_raster.contact_array_cd61` | PHYS-03 | max \|a_raster - a_analytic\| / \|a_0\| over the band, contact array pitch 120 CD 61, 2 nm raster | ≤ 5e-4 | 8.9e-5 | 앱 화면의 Abbe 경로는 해석 스펙트럼을 입력으로 쓴다. 이 항목은 래스터 경로와의 동치를 잰다(가정 A8) |
+| `spectrum_vs_raster.dense_ls_cd61` | PHYS-03 | max \|a_raster - a_analytic\| / \|a_0\| over the band, dense L/S pitch 120 CD 61, 2 nm raster | ≤ 5e-4 | 7.4e-5 | 앱 화면의 Abbe 경로는 해석 스펙트럼을 입력으로 쓴다. 이 항목은 래스터 경로와의 동치를 잰다(가정 A8) |
+| `spectrum_vs_raster.iso_line_cd61` | PHYS-03 | max \|a_raster - a_analytic\| / \|a_0\| over the band, isolated line CD 61, 2 nm raster | ≤ 5e-4 | 1.1e-6 | 앱 화면의 Abbe 경로는 해석 스펙트럼을 입력으로 쓴다. 이 항목은 래스터 경로와의 동치를 잰다(가정 A8) |
+| `spectrum_vs_raster.l_shape_cd61` | PHYS-03 | max \|a_raster - a_analytic\| / \|a_0\| over the band, L shape CD 61, 2 nm raster | ≤ 5e-4 | 1.1e-6 | 앱 화면의 Abbe 경로는 해석 스펙트럼을 입력으로 쓴다. 이 항목은 래스터 경로와의 동치를 잰다(가정 A8) |
+| `spectrum_vs_raster.line_end_cd61` | PHYS-03 | max \|a_raster - a_analytic\| / \|a_0\| over the band, line end CD 61 gap 101, 2 nm raster | ≤ 5e-4 | 8.3e-7 | 앱 화면의 Abbe 경로는 해석 스펙트럼을 입력으로 쓴다. 이 항목은 래스터 경로와의 동치를 잰다(가정 A8) |
+| `spectrum_vs_raster.raster_path_cd_sensitivity` | PHYS-03 | \|centre intensity change\| of a 1 nm CD change (60 to 61) through the raster path | ≥ 1e-3 | 5.4e-3 | 래스터 경로(면적 커버리지 -> 스펙트럼 -> Abbe)에서도 1 nm CD 변화가 영상에 반영된다. 앱 화면의 Abbe 경로는 해석 스펙트럼을 입력으로 쓴다(가정 A8) |
+| `subpixel_cd_sensitivity` | PHYS-05 | \|I_center(CD 61) - I_center(CD 60)\| of an isolated line | ≥ 1e-3 | 5.5e-3 | O-5: measured -5.5e-3 in the research prototype; pixel is 34 nm, so the change is sub-pixel |
+| `two_beam_f32_vs_f64_p100_cd50` | PHYS-05 | max \|f32 engine - f64 reference\|, same 768 source points, P = 100 nm | ≤ 1e-5 | 5.6e-6 | f32 FFT and sum rounding; reference shares no code with the engine |
+| `two_beam_f32_vs_f64_p120_cd60` | PHYS-05 | max \|f32 engine - f64 reference\|, same 768 source points, P = 120 nm | ≤ 1e-5 | 6.4e-6 | f32 FFT and sum rounding; reference shares no code with the engine |
+| `two_beam_f32_vs_f64_p130_cd40` | PHYS-05 | max \|f32 engine - f64 reference\|, same 768 source points, P = 130 nm | ≤ 1e-5 | 5.3e-6 | f32 FFT and sum rounding; reference shares no code with the engine |
+| `two_beam_f32_vs_f64_p140_cd70` | PHYS-05 | max \|f32 engine - f64 reference\|, same 768 source points, P = 140 nm | ≤ 1e-5 | 2e-6 | f32 FFT and sum rounding; reference shares no code with the engine |
+| `two_beam_f32_vs_f64_p90_cd45` | PHYS-05 | max \|f32 engine - f64 reference\|, same 768 source points, P = 90 nm | ≤ 1e-5 | 3.7e-6 | f32 FFT and sum rounding; reference shares no code with the engine |
+| `two_beam_p100_cd50` | PHYS-05 | max \|engine - closed form\|, P = 100 nm, CD = 50 nm, S = 768 | ≤ 3e-3 | 9e-4 | O-3 three-beam closed form; S = 768 quadrature error <= 9e-4 |
+| `two_beam_p120_cd60` | PHYS-05 | max \|engine - closed form\|, P = 120 nm, CD = 60 nm, S = 768 | ≤ 3e-3 | 6.3e-4 | O-3 three-beam closed form; S = 768 quadrature error <= 9e-4 |
+| `two_beam_p130_cd40` | PHYS-05 | max \|engine - closed form\|, P = 130 nm, CD = 40 nm, S = 768 | ≤ 3e-3 | 3.3e-4 | O-3 three-beam closed form; S = 768 quadrature error <= 9e-4 |
+| `two_beam_p140_cd70` | PHYS-05 | max \|engine - closed form\|, P = 140 nm, CD = 70 nm, S = 768 | ≤ 3e-3 | 6.7e-6 | O-3 three-beam closed form; S = 768 quadrature error <= 9e-4 |
+| `two_beam_p90_cd45` | PHYS-05 | max \|engine - closed form\|, P = 90 nm, CD = 45 nm, S = 768 | ≤ 3e-3 | 1.9e-5 | O-3 three-beam closed form; S = 768 quadrature error <= 9e-4 |
+| `two_beam_ref_p100_cd50` | PHYS-05 | max \|f64 reference - closed form\|, P = 100 nm, CD = 50 nm, S = 8640 | ≤ 3e-3 | 1.4e-5 | O-3; measured 1.6e-4 .. 3.8e-4 in the research prototype |
+| `two_beam_ref_p120_cd60` | PHYS-05 | max \|f64 reference - closed form\|, P = 120 nm, CD = 60 nm, S = 8640 | ≤ 3e-3 | 4.3e-5 | O-3; measured 1.6e-4 .. 3.8e-4 in the research prototype |
+| `two_beam_ref_p130_cd40` | PHYS-05 | max \|f64 reference - closed form\|, P = 130 nm, CD = 40 nm, S = 8640 | ≤ 3e-3 | 2.9e-5 | O-3; measured 1.6e-4 .. 3.8e-4 in the research prototype |
+| `two_beam_ref_p140_cd70` | PHYS-05 | max \|f64 reference - closed form\|, P = 140 nm, CD = 70 nm, S = 8640 | ≤ 3e-3 | 1.6e-4 | O-3; measured 1.6e-4 .. 3.8e-4 in the research prototype |
+| `two_beam_ref_p90_cd45` | PHYS-05 | max \|f64 reference - closed form\|, P = 90 nm, CD = 45 nm, S = 8640 | ≤ 3e-3 | 3.2e-4 | O-3; measured 1.6e-4 .. 3.8e-4 in the research prototype |
+| `units_and_grid_pixel_ratio` | PHYS-05 | max pixel / (lambda / (4 NA)) over eight periodic pitches | ≤ 1 | 1 | C-10: the pixel never exceeds lambda/(4 NA) = 35.74 nm |
+
+#### 보고 전용 (34개)
+
+| 항목 | 측정량 | 실측값 | 근거 |
+|---|---|---|---|
+| `abbe_vs_golden.contact_array.best_row_shift_px` | row shift of the golden image (4 nm pixels) with the smallest RMS against Abbe | 0 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.contact_array.max_abs` | max \|Abbe - golden / clear field\|, clear field = 1 | 0.11 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.contact_array.rms` | RMS(Abbe - golden / clear field), clear field = 1 | 0.017 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.contact_array.row_centroid_px` | row centroid of \|I - mean\| (Abbe minus golden), 4 nm pixels | -0.24 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.dense_ls.best_row_shift_px` | row shift of the golden image (4 nm pixels) with the smallest RMS against Abbe | 1 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.dense_ls.max_abs` | max \|Abbe - golden / clear field\|, clear field = 1 | 0.13 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.dense_ls.rms` | RMS(Abbe - golden / clear field), clear field = 1 | 0.039 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.dense_ls.row_centroid_px` | row centroid of \|I - mean\| (Abbe minus golden), 4 nm pixels | 0.73 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.iso_line.best_row_shift_px` | row shift of the golden image (4 nm pixels) with the smallest RMS against Abbe | 1 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.iso_line.max_abs` | max \|Abbe - golden / clear field\|, clear field = 1 | 0.15 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.iso_line.rms` | RMS(Abbe - golden / clear field), clear field = 1 | 0.053 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.iso_line.row_centroid_px` | row centroid of \|I - mean\| (Abbe minus golden), 4 nm pixels | 1.1 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.l_shape.best_row_shift_px` | row shift of the golden image (4 nm pixels) with the smallest RMS against Abbe | 1 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.l_shape.max_abs` | max \|Abbe - golden / clear field\|, clear field = 1 | 0.19 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.l_shape.rms` | RMS(Abbe - golden / clear field), clear field = 1 | 0.051 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.l_shape.row_centroid_px` | row centroid of \|I - mean\| (Abbe minus golden), 4 nm pixels | 1.7 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.l_shape_asym.best_row_shift_px` | row shift of the golden image (4 nm pixels) with the smallest RMS against Abbe | 1 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.l_shape_asym.max_abs` | max \|Abbe - golden / clear field\|, clear field = 1 | 0.19 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.l_shape_asym.rms` | RMS(Abbe - golden / clear field), clear field = 1 | 0.053 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.l_shape_asym.row_centroid_px` | row centroid of \|I - mean\| (Abbe minus golden), 4 nm pixels | -0.19 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.line_end.best_row_shift_px` | row shift of the golden image (4 nm pixels) with the smallest RMS against Abbe | 1 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.line_end.max_abs` | max \|Abbe - golden / clear field\|, clear field = 1 | 0.15 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.line_end.rms` | RMS(Abbe - golden / clear field), clear field = 1 | 0.051 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.line_end.row_centroid_px` | row centroid of \|I - mean\| (Abbe minus golden), 4 nm pixels | 1.3 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.line_end_offcentre.best_row_shift_px` | row shift of the golden image (4 nm pixels) with the smallest RMS against Abbe | 1 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.line_end_offcentre.max_abs` | max \|Abbe - golden / clear field\|, clear field = 1 | 0.16 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.line_end_offcentre.rms` | RMS(Abbe - golden / clear field), clear field = 1 | 0.05 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `abbe_vs_golden.line_end_offcentre.row_centroid_px` | row centroid of \|I - mean\| (Abbe minus golden), 4 nm pixels | 1 | 보고 전용(D-15): 가정한 물리 길이 1536 nm는 임의 가정이다(가정 A10). SOCS 커널이 전제하는 타일 길이는 풀리지 않았으므로 이 비교는 설명용이고 통과 기준이 아니다 |
+| `golden_shift.contact_array.column_px` | column centroid of the image minus that of the mask, px | -2.3e-3 | OPC Studio 영상은 커널 위상 때문에 행 방향(+y)으로 이동해 있다(C-09). 커널 경로는 같은 데이터를 쓰므로 그대로 재현한다. 보고 전용 |
+| `golden_shift.contact_array.row_px` | row centroid of the image minus that of the mask, px | 1.5 | OPC Studio 영상은 커널 위상 때문에 행 방향(+y)으로 이동해 있다(C-09). 커널 경로는 같은 데이터를 쓰므로 그대로 재현한다. 보고 전용 |
+| `invariances_direction_full_tile_weights` | max centroid error in nm with weights (1 - I) over the whole 4096 nm tile | 12 | report: tile-edge truncation of far ringing, not an orientation error (see mirror check) |
+| `preset_scan.max_intensity` | largest display-grid intensity over 164 scan points of five presets (clear field = 1); at ContactArray, pitch 1000 nm, CD 800 nm | 1.1 | 다섯 프리셋의 허용 치수 범위 전체를 로그 간격 8값(컨트롤마다)으로 훑은 결정적 스캔점 |
+| `preset_scan.stats_changed_fraction` | fraction of scan points where min, max or centre changed by 1e-4 or more for a 1 nm CD change | 0.97 | 다섯 프리셋의 허용 치수 범위 전체를 로그 간격 8값(컨트롤마다)으로 훑은 결정적 스캔점 |
+| `preset_scan.sub_visible_points` | scan points whose brightest pixel is below one colour step (AERIAL_DISPLAY_MAX / 255), excluded from the sensitivity floor; their weakest relative change per nm of CD is 0.18 | 13 | 다섯 프리셋의 허용 치수 범위 전체를 로그 간격 8값(컨트롤마다)으로 훑은 결정적 스캔점 |
+
+#### 프리셋별 WASM 계산 시간
+
+기본 치수에서 워밍업 1회 뒤 5회의 중앙값이다. 개발 기계에서 잰 값이고 통과 기준이 아니다(공유 러너에서 흔들린다).
+
+| 프리셋 | 광원점 수 | 중앙값(ms) |
+|---|---|---|
+| `dense_ls` | 768 | 22 |
+| `iso_line` | 144 | 21 |
+| `line_end` | 144 | 24 |
+| `contact_array` | 768 | 23 |
+| `l_shape` | 144 | 25 |
+<!-- validation:end -->
