@@ -6,28 +6,117 @@
 //! screen uses the Abbe path only (D-14); this path is the golden check of the
 //! conventions and the engine of the later OPC iterations.
 
+use super::fft2::{fft2_forward, fft2_inverse};
 use super::kernel_bank::{KernelBank, SocsError};
+use rustfft::num_complex::Complex32;
 
 /// Largest padded canvas side accepted by [`socs_aerial`] (holds the 2176 px canvas of
 /// the ICCAD-13 use in Phase 4).
 pub const MAX_SOCS_PAD_N: usize = 2304;
 
 /// Side of the padded canvas, `side + 2 * guard`, limited to [`MAX_SOCS_PAD_N`].
-fn padded_side(_side: usize, _guard: usize) -> Result<usize, SocsError> {
-    todo!("checked arithmetic")
+fn padded_side(side: usize, guard: usize) -> Result<usize, SocsError> {
+    let too_large = |n: usize| SocsError::GridTooLarge {
+        n,
+        max_n: MAX_SOCS_PAD_N,
+    };
+    let padded = guard
+        .checked_mul(2)
+        .and_then(|g| g.checked_add(side))
+        .ok_or_else(|| too_large(usize::MAX))?;
+    if padded > MAX_SOCS_PAD_N {
+        return Err(too_large(padded));
+    }
+    Ok(padded)
 }
 
-/// SOCS aerial image of `mask` (`h` rows of `w` values, row-major).
+/// SOCS aerial image of `mask` (`h` rows of `w` values, row-major, `[iy][ix]`, C-03).
+///
+/// The mask is multiplied by `dose` (before the FFT, so the intensity scales with
+/// `dose^2`), centred on a zero canvas of `(h + 2 guard) x (w + 2 guard)` and transformed
+/// with the forward FFT of C-02 (DC is the mean, at `[0][0]`). For each of the first
+/// `n_kernels` kernels the spectrum is multiplied by the kernel placed at the four
+/// low-frequency corners: kernel index `(r, c)` has the signed frequency
+/// `(r - h_k / 2, c - w_k / 2)`, which lands on spectrum index `rem_euclid(size)` of that
+/// frequency; frequencies outside the kernel are zero. After the unscaled inverse FFT the
+/// intensities `scale_i * |field|^2` are summed and the central `h x w` is returned.
+///
+/// The result is not normalized: a clear field gives the sum of `scale_i * |K_i(DC)|^2`
+/// (about 0.9515 for the ICCAD-13 focus bank), not 1.
 pub fn socs_aerial(
-    _mask: &[f32],
-    _h: usize,
-    _w: usize,
-    _bank: &KernelBank,
-    _n_kernels: usize,
-    _dose: f32,
-    _guard: usize,
+    mask: &[f32],
+    h: usize,
+    w: usize,
+    bank: &KernelBank,
+    n_kernels: usize,
+    dose: f32,
+    guard: usize,
 ) -> Result<Vec<f32>, SocsError> {
-    todo!("pad, transform, multiply at the corners, inverse transform, accumulate, crop")
+    if n_kernels > bank.n() {
+        return Err(SocsError::TooManyKernels {
+            requested: n_kernels,
+            available: bank.n(),
+        });
+    }
+    let mismatch = || SocsError::MaskSizeMismatch {
+        len: mask.len(),
+        h,
+        w,
+    };
+    if h == 0 || w == 0 || h.checked_mul(w).ok_or_else(mismatch)? != mask.len() {
+        return Err(mismatch());
+    }
+    let (ph, pw) = (padded_side(h, guard)?, padded_side(w, guard)?);
+    let (kh, kw) = (bank.h(), bank.w());
+    if ph < kh || pw < kw {
+        return Err(SocsError::PaddedGridTooSmall {
+            padded_h: ph,
+            padded_w: pw,
+            kernel_h: kh,
+            kernel_w: kw,
+        });
+    }
+
+    let mut spectrum = vec![Complex32::new(0.0, 0.0); ph * pw];
+    for iy in 0..h {
+        for ix in 0..w {
+            spectrum[(guard + iy) * pw + guard + ix] =
+                Complex32::new(dose * mask[iy * w + ix], 0.0);
+        }
+    }
+    fft2_forward(&mut spectrum, pw, ph);
+
+    // Spectrum index of every kernel row and column (the corner wrap).
+    let rows: Vec<usize> = (0..kh)
+        .map(|r| (r as i64 - (kh / 2) as i64).rem_euclid(ph as i64) as usize)
+        .collect();
+    let cols: Vec<usize> = (0..kw)
+        .map(|c| (c as i64 - (kw / 2) as i64).rem_euclid(pw as i64) as usize)
+        .collect();
+
+    let mut acc = vec![0.0f32; ph * pw];
+    let mut field = vec![Complex32::new(0.0, 0.0); ph * pw];
+    for i in 0..n_kernels {
+        field.fill(Complex32::new(0.0, 0.0));
+        let kernel = bank.kernel(i);
+        for (r, &iy) in rows.iter().enumerate() {
+            for (c, &ix) in cols.iter().enumerate() {
+                field[iy * pw + ix] = spectrum[iy * pw + ix] * kernel[r * kw + c];
+            }
+        }
+        fft2_inverse(&mut field, pw, ph);
+        let scale = bank.scales()[i];
+        for (a, f) in acc.iter_mut().zip(&field) {
+            *a += scale * f.norm_sqr();
+        }
+    }
+
+    let mut out = Vec::with_capacity(h * w);
+    for iy in 0..h {
+        let start = (guard + iy) * pw + guard;
+        out.extend_from_slice(&acc[start..start + w]);
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -138,7 +227,7 @@ mod tests {
         );
         // A 2 x 2 canvas without guard is smaller than the 3 x 3 kernel.
         assert!(matches!(
-            socs_aerial(&vec![1.0; 4], 2, 2, &b, 1, 1.0, 0),
+            socs_aerial(&[1.0; 4], 2, 2, &b, 1, 1.0, 0),
             Err(SocsError::PaddedGridTooSmall { .. })
         ));
         assert!(matches!(

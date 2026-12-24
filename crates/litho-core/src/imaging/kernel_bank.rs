@@ -100,8 +100,65 @@ pub struct KernelBank {
 
 impl KernelBank {
     /// Parse an `LKB1` byte string.
-    pub fn from_bytes(_bytes: &[u8]) -> Result<KernelBank, SocsError> {
-        todo!("parse the header, then the body")
+    ///
+    /// The header is checked (magic, ranges, exact length) before anything is allocated,
+    /// so a hostile header cannot make this function reserve memory.
+    pub fn from_bytes(bytes: &[u8]) -> Result<KernelBank, SocsError> {
+        let truncated = |expected: usize| SocsError::Truncated {
+            expected,
+            actual: bytes.len(),
+        };
+        if bytes.len() < HEADER_LEN {
+            return Err(truncated(HEADER_LEN));
+        }
+        if &bytes[..4] != MAGIC {
+            return Err(SocsError::BadMagic);
+        }
+        let word = |at: usize| {
+            u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+        };
+        let (n, h, w) = (word(4), word(8), word(12));
+        if !(1..=BANK_MAX_N).contains(&n)
+            || !(1..=BANK_MAX_DIM).contains(&h)
+            || !(1..=BANK_MAX_DIM).contains(&w)
+        {
+            return Err(SocsError::HeaderOutOfRange { n, h, w });
+        }
+        let (n, h, w) = (n as usize, h as usize, w as usize);
+        // Every factor is at most 64, so these cannot overflow; the checks keep it true
+        // if the limits are ever raised.
+        let values = n
+            .checked_mul(h)
+            .and_then(|v| v.checked_mul(w))
+            .ok_or_else(|| truncated(usize::MAX))?;
+        let expected = values
+            .checked_mul(8)
+            .and_then(|v| v.checked_add(n.checked_mul(4)?))
+            .and_then(|v| v.checked_add(HEADER_LEN))
+            .ok_or_else(|| truncated(usize::MAX))?;
+        if bytes.len() != expected {
+            return Err(truncated(expected));
+        }
+        let f32_at = |at: usize| {
+            f32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+        };
+        let scales: Vec<f32> = (0..n).map(|i| f32_at(HEADER_LEN + 4 * i)).collect();
+        let base = HEADER_LEN + 4 * n;
+        let data: Vec<Complex32> = (0..values)
+            .map(|i| Complex32::new(f32_at(base + 8 * i), f32_at(base + 8 * i + 4)))
+            .collect();
+        if !scales.iter().all(|v| v.is_finite())
+            || !data.iter().all(|c| c.re.is_finite() && c.im.is_finite())
+        {
+            return Err(SocsError::NotFinite);
+        }
+        Ok(KernelBank {
+            n,
+            h,
+            w,
+            scales,
+            data,
+        })
     }
 
     /// Number of kernels.
