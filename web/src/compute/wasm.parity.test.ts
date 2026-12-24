@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -7,6 +7,7 @@ import type { ComputeResult, Scenario } from "./types";
 
 // WASM(Node)과 네이티브 litho-core가 같은 시나리오에서 같은 aerial image를 내는지 본다.
 // 네이티브 기준 파일은 `cargo test -p litho-core --release --test native_dump`가 만든다.
+// 계산 시간은 wasm.presets.test.ts가 다섯 프리셋에서 재서 wasm_timing.json에 쓴다(쓰는 곳을 한 파일로 둔다).
 
 const here = dirname(fileURLToPath(import.meta.url));
 const webRoot = resolve(here, "../..");
@@ -121,26 +122,5 @@ describe("WASM compute 대 네이티브", () => {
     const a = mustBeOk(compute({ preset: "dense_ls", cd_nm: 60 })).stats.center;
     const b = mustBeOk(compute({ preset: "dense_ls", cd_nm: 61 })).stats.center;
     expect(Math.abs(a - b)).toBeGreaterThanOrEqual(1e-3);
-  });
-
-  it("기본 시나리오 계산 시간(중앙값)을 잰다", () => {
-    compute(dense); // 워밍업
-    const times: number[] = [];
-    for (let i = 0; i < 5; i++) {
-      const t0 = performance.now();
-      compute(dense);
-      times.push(performance.now() - t0);
-    }
-    times.sort((x, y) => x - y);
-    const median = times[2];
-    mkdirSync(validationDir, { recursive: true });
-    writeFileSync(
-      resolve(validationDir, "wasm_timing.json"),
-      `${JSON.stringify({ dense_ls_default_ms: median, samples_ms: times }, null, 2)}\n`,
-    );
-    console.log(
-      `밀집 L/S 기본 시나리오 WASM 계산 중앙값: ${median.toFixed(1)} ms`,
-    );
-    expect(median).toBeGreaterThan(0);
   });
 });

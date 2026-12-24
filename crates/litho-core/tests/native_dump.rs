@@ -47,3 +47,57 @@ fn dump_default_dense_ls() {
     assert_eq!(out.meta.grid, [54, 54]);
     assert_eq!(out.aerial.len(), 216 * 216);
 }
+
+/// Every preset at its default dimensions, in display order, with the name used in file names.
+const PRESETS: [(PresetId, &str); 5] = [
+    (PresetId::DenseLs, "dense_ls"),
+    (PresetId::IsoLine, "iso_line"),
+    (PresetId::LineEnd, "line_end"),
+    (PresetId::ContactArray, "contact_array"),
+    (PresetId::LShape, "l_shape"),
+];
+
+/// Statistics, grid, source point count and array sum of the five presets at their
+/// defaults, for `web/src/compute/wasm.presets.test.ts` to compare the WASM build
+/// against. The aerial image of each preset is written too (`native_<id>.f32`), so
+/// the test can report the largest pixel difference.
+#[test]
+fn dump_default_presets() {
+    let dir = validation_dir();
+    fs::create_dir_all(&dir).unwrap();
+
+    let mut doc = serde_json::Map::new();
+    for (preset, name) in PRESETS {
+        let scenario = Scenario {
+            preset,
+            pitch_nm: None,
+            cd_nm: None,
+            gap_nm: None,
+        };
+        let out = simulate(&scenario).expect("a default preset is valid");
+        let sum: f64 = out.aerial.iter().map(|&v| f64::from(v)).sum();
+
+        let mut bytes = Vec::with_capacity(out.aerial.len() * 4);
+        for v in &out.aerial {
+            bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        fs::write(dir.join(format!("native_{name}.f32")), bytes).unwrap();
+
+        doc.insert(
+            name.to_string(),
+            serde_json::json!({
+                "stats": out.stats,
+                "grid": out.meta.grid,
+                "display_grid": out.meta.display_grid,
+                "source_points": out.meta.source_points,
+                "aerial_len": out.aerial.len(),
+                "aerial_sum": sum,
+            }),
+        );
+    }
+    fs::write(
+        dir.join("native_presets.json"),
+        serde_json::to_string_pretty(&serde_json::Value::Object(doc)).unwrap(),
+    )
+    .unwrap();
+}
