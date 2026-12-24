@@ -1,0 +1,337 @@
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  getAerial,
+  resetSimStore,
+  startEngine,
+  stopEngine,
+  useSimStore,
+} from "../store/simStore";
+import {
+  ComputeClient,
+  type ClientEvent,
+  type WorkerLike,
+} from "./client";
+import type {
+  ComputeResult,
+  Meta,
+  Violation,
+  WorkerRequest,
+  WorkerResponse,
+} from "./types";
+
+// 가짜 워커: 보낸 요청을 기록하고, 테스트가 원하는 순서로 응답을 흘려 넣는다.
+class FakeWorker implements WorkerLike {
+  posted: WorkerRequest[] = [];
+  terminated = false;
+  onmessage: ((e: { data: WorkerResponse }) => void) | null = null;
+  onerror: ((e: { message?: string }) => void) | null = null;
+
+  postMessage(msg: WorkerRequest): void {
+    this.posted.push(msg);
+  }
+  terminate(): void {
+    this.terminated = true;
+  }
+  emit(data: WorkerResponse): void {
+    this.onmessage?.({ data });
+  }
+  emitError(message = "boom"): void {
+    this.onerror?.({ message });
+  }
+}
+
+function makeFactory() {
+  const workers: FakeWorker[] = [];
+  const factory = (): WorkerLike => {
+    const w = new FakeWorker();
+    workers.push(w);
+    return w;
+  };
+  return { workers, factory };
+}
+
+const meta = { preset: "dense_ls" } as unknown as Meta;
+
+function okResult(center: number, aerial = new Float32Array([center])) {
+  return {
+    ok: true,
+    aerial,
+    stats: { min: 0, max: center, center },
+    meta,
+  } satisfies ComputeResult;
+}
+
+const violation: Violation = {
+  field: "cd",
+  error: {
+    code: "cd_not_less_than_pitch",
+    params: { cd_nm: 200, pitch_nm: 120 },
+  },
+};
+
+afterEach(() => {
+  stopEngine();
+  resetSimStore();
+});
+
+describe("ComputeClient: 최신 우선", () => {
+  it("seq 1, 2를 보낸 뒤 응답이 2, 1 순서로 오면 구독자는 seq 2의 결과만 받는다", () => {
+    const { workers, factory } = makeFactory();
+    const client = new ComputeClient(factory);
+    const events: ClientEvent[] = [];
+    client.subscribe((e) => events.push(e));
+    const w = workers[0];
+    w.emit({ type: "ready", version: "t" });
+
+    client.request({ preset: "dense_ls" });
+    client.request({ preset: "dense_ls", pitch_nm: 130 });
+    expect(w.posted.map((m) => m.seq)).toEqual([1, 2]);
+
+    w.emit({ type: "result", seq: 2, result: okResult(0.2) });
+    w.emit({ type: "result", seq: 1, result: okResult(0.1) });
+
+    const results = events.filter((e) => e.type === "result");
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({
+      type: "result",
+      result: { stats: { center: 0.2 } },
+    });
+  });
+
+  it("오래된 seq의 응답이 먼저 와도 채택하지 않는다", () => {
+    const { workers, factory } = makeFactory();
+    const client = new ComputeClient(factory);
+    const events: ClientEvent[] = [];
+    client.subscribe((e) => events.push(e));
+    const w = workers[0];
+    w.emit({ type: "ready", version: "t" });
+    client.request({ preset: "dense_ls" });
+    client.request({ preset: "dense_ls", pitch_nm: 130 });
+
+    w.emit({ type: "result", seq: 1, result: okResult(0.1) });
+    expect(events.filter((e) => e.type === "result")).toHaveLength(0);
+    w.emit({ type: "result", seq: 2, result: okResult(0.2) });
+    expect(events.filter((e) => e.type === "result")).toHaveLength(1);
+  });
+});
+
+describe("ComputeClient: ready 전 요청", () => {
+  it("ready 전에 온 요청은 ready 뒤에 가장 최근 것 하나만 보낸다", () => {
+    const { workers, factory } = makeFactory();
+    const client = new ComputeClient(factory);
+    const w = workers[0];
+
+    client.request({ preset: "dense_ls" });
+    client.request({ preset: "dense_ls", pitch_nm: 130 });
+    client.request({ preset: "dense_ls", pitch_nm: 140 });
+    expect(w.posted).toHaveLength(0);
+
+    w.emit({ type: "ready", version: "t" });
+    expect(w.posted).toHaveLength(1);
+    expect(w.posted[0]).toMatchObject({
+      seq: 3,
+      scenario: { pitch_nm: 140 },
+    });
+  });
+});
+
+describe("ComputeClient: 워커 재생성", () => {
+  it("fatal이면 워커를 종료하고 새로 만들어 마지막 요청을 한 번 다시 보낸다", () => {
+    const { workers, factory } = makeFactory();
+    const client = new ComputeClient(factory);
+    const events: ClientEvent[] = [];
+    client.subscribe((e) => events.push(e));
+    workers[0].emit({ type: "ready", version: "t" });
+    client.request({ preset: "dense_ls" });
+
+    workers[0].emit({ type: "fatal", seq: 1, message: "unreachable" });
+    expect(workers[0].terminated).toBe(true);
+    expect(workers).toHaveLength(2);
+    expect(events.some((e) => e.type === "engine-crashed")).toBe(false);
+
+    workers[1].emit({ type: "ready", version: "t" });
+    expect(workers[1].posted).toHaveLength(1);
+    expect(workers[1].posted[0].scenario).toEqual({ preset: "dense_ls" });
+
+    // 다시 fatal이면 더 시도하지 않고 engine-crashed로 끝낸다.
+    workers[1].emit({ type: "fatal", seq: 1, message: "unreachable again" });
+    expect(workers[1].terminated).toBe(true);
+    expect(workers).toHaveLength(2);
+    expect(events.at(-1)).toEqual({
+      type: "engine-crashed",
+      message: "unreachable again",
+    });
+  });
+
+  it("워커의 error 이벤트도 같은 방식으로 처리한다", () => {
+    const { workers, factory } = makeFactory();
+    const client = new ComputeClient(factory);
+    const events: ClientEvent[] = [];
+    client.subscribe((e) => events.push(e));
+    workers[0].emit({ type: "ready", version: "t" });
+    client.request({ preset: "dense_ls" });
+
+    workers[0].emitError("script error");
+    expect(workers).toHaveLength(2);
+    workers[1].emit({ type: "ready", version: "t" });
+    workers[1].emitError("script error 2");
+    expect(events.at(-1)).toMatchObject({ type: "engine-crashed" });
+  });
+
+  it("성공 응답이 오면 재시도 횟수를 되돌려 다음 fatal에도 한 번 재시도한다", () => {
+    const { workers, factory } = makeFactory();
+    const client = new ComputeClient(factory);
+    const events: ClientEvent[] = [];
+    client.subscribe((e) => events.push(e));
+    workers[0].emit({ type: "ready", version: "t" });
+    client.request({ preset: "dense_ls" });
+    workers[0].emit({ type: "fatal", seq: 1, message: "x" });
+    workers[1].emit({ type: "ready", version: "t" });
+    workers[1].emit({ type: "result", seq: 1, result: okResult(0.2) });
+
+    client.request({ preset: "dense_ls", pitch_nm: 130 });
+    workers[1].emit({ type: "fatal", seq: 2, message: "y" });
+    expect(workers).toHaveLength(3);
+    expect(events.some((e) => e.type === "engine-crashed")).toBe(false);
+  });
+
+  it("종료된 워커가 보내는 늦은 메시지는 무시한다", () => {
+    const { workers, factory } = makeFactory();
+    const client = new ComputeClient(factory);
+    const events: ClientEvent[] = [];
+    client.subscribe((e) => events.push(e));
+    workers[0].emit({ type: "ready", version: "t" });
+    client.request({ preset: "dense_ls" });
+    workers[0].emit({ type: "fatal", seq: 1, message: "x" });
+    workers[0].emit({ type: "result", seq: 1, result: okResult(0.9) });
+    expect(events.filter((e) => e.type === "result")).toHaveLength(0);
+  });
+
+  it("engine-crashed 뒤 새 요청이 오면 워커를 새로 만들어 다시 시도한다", () => {
+    const { workers, factory } = makeFactory();
+    const client = new ComputeClient(factory);
+    workers[0].emit({ type: "ready", version: "t" });
+    client.request({ preset: "dense_ls" });
+    workers[0].emit({ type: "fatal", seq: 1, message: "x" });
+    workers[1].emit({ type: "ready", version: "t" });
+    workers[1].emit({ type: "fatal", seq: 1, message: "y" });
+    expect(workers).toHaveLength(2);
+
+    client.request({ preset: "dense_ls", pitch_nm: 130 });
+    expect(workers).toHaveLength(3);
+    workers[2].emit({ type: "ready", version: "t" });
+    expect(workers[2].posted).toHaveLength(1);
+  });
+});
+
+describe("ComputeClient: init-failed", () => {
+  it("init-failed를 받으면 engine-failed 이벤트와 메시지를 낸다", () => {
+    const { workers, factory } = makeFactory();
+    const client = new ComputeClient(factory);
+    const events: ClientEvent[] = [];
+    client.subscribe((e) => events.push(e));
+    client.request({ preset: "dense_ls" });
+    workers[0].emit({ type: "init-failed", message: "wasm 404" });
+    expect(events.at(-1)).toEqual({
+      type: "engine-failed",
+      message: "wasm 404",
+    });
+  });
+
+  it("retry()는 워커를 새로 만들고 마지막 요청을 ready 뒤에 보낸다", () => {
+    const { workers, factory } = makeFactory();
+    const client = new ComputeClient(factory);
+    client.request({ preset: "dense_ls" });
+    workers[0].emit({ type: "init-failed", message: "wasm 404" });
+
+    client.retry();
+    expect(workers[0].terminated).toBe(true);
+    expect(workers).toHaveLength(2);
+    workers[1].emit({ type: "ready", version: "t" });
+    expect(workers[1].posted).toHaveLength(1);
+  });
+});
+
+describe("simStore", () => {
+  it("ready와 첫 결과로 loading -> computing-first -> ready로 간다", () => {
+    const { workers, factory } = makeFactory();
+    startEngine(factory);
+    expect(useSimStore.getState().status).toBe("engine-loading");
+
+    workers[0].emit({ type: "ready", version: "t" });
+    expect(useSimStore.getState().status).toBe("computing-first");
+
+    const aerial = new Float32Array([0.1, 0.2]);
+    workers[0].emit({ type: "result", seq: 1, result: okResult(0.2, aerial) });
+    const s = useSimStore.getState();
+    expect(s.status).toBe("ready");
+    expect(s.stats?.center).toBe(0.2);
+    expect(s.resultVersion).toBe(1);
+    expect(getAerial()).toBe(aerial);
+  });
+
+  it("zustand 상태에 Float32Array가 들어 있지 않다", () => {
+    const { workers, factory } = makeFactory();
+    startEngine(factory);
+    workers[0].emit({ type: "ready", version: "t" });
+    workers[0].emit({ type: "result", seq: 1, result: okResult(0.2) });
+    const holdsTyped = Object.values(useSimStore.getState()).some(
+      (v) => v instanceof Float32Array,
+    );
+    expect(holdsTyped).toBe(false);
+  });
+
+  it("시나리오가 바뀌면 다시 요청하고 recomputing이 된다", () => {
+    const { workers, factory } = makeFactory();
+    startEngine(factory);
+    workers[0].emit({ type: "ready", version: "t" });
+    workers[0].emit({ type: "result", seq: 1, result: okResult(0.2) });
+
+    useSimStore.getState().setScenario({ preset: "dense_ls", pitch_nm: 130 });
+    expect(useSimStore.getState().status).toBe("recomputing");
+    expect(workers[0].posted.at(-1)?.seq).toBe(2);
+  });
+
+  it("ok가 false인 결과는 not-computed가 되고 직전의 배열과 stats를 지우지 않는다", () => {
+    const { workers, factory } = makeFactory();
+    startEngine(factory);
+    workers[0].emit({ type: "ready", version: "t" });
+    const aerial = new Float32Array([0.1, 0.2]);
+    workers[0].emit({ type: "result", seq: 1, result: okResult(0.2, aerial) });
+
+    useSimStore.getState().setScenario({ preset: "dense_ls", cd_nm: 200 });
+    workers[0].emit({
+      type: "result",
+      seq: 2,
+      result: { ok: false, violations: [violation] },
+    });
+
+    const s = useSimStore.getState();
+    expect(s.status).toBe("not-computed");
+    expect(s.violations).toEqual([violation]);
+    expect(s.stats?.center).toBe(0.2);
+    expect(getAerial()).toBe(aerial);
+    expect(s.resultVersion).toBe(1);
+  });
+
+  it("init-failed는 engine-failed와 메시지를 보관한다", () => {
+    const { workers, factory } = makeFactory();
+    startEngine(factory);
+    workers[0].emit({ type: "init-failed", message: "wasm 404" });
+    const s = useSimStore.getState();
+    expect(s.status).toBe("engine-failed");
+    expect(s.fatalMessage).toBe("wasm 404");
+  });
+
+  it("두 번 연속 fatal이면 engine-crashed가 된다", () => {
+    const { workers, factory } = makeFactory();
+    startEngine(factory);
+    workers[0].emit({ type: "ready", version: "t" });
+    workers[0].emit({ type: "fatal", seq: 1, message: "a" });
+    workers[1].emit({ type: "ready", version: "t" });
+    workers[1].emit({ type: "fatal", seq: 1, message: "b" });
+    const s = useSimStore.getState();
+    expect(s.status).toBe("engine-crashed");
+    expect(s.fatalMessage).toBe("b");
+  });
+});
