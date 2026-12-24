@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 
 interface HeatmapProps {
   testId: string;
@@ -13,6 +13,12 @@ interface HeatmapProps {
   toIndex: (v: number) => number;
   /** 새 유효 결과가 올 때마다 오르는 번호. 0이면 아직 그릴 것이 없다. */
   version: number;
+  /** true이면 마지막 유효 결과를 opacity 0.4로 남긴다(계산되지 않음). */
+  dimmed?: boolean;
+  /** 플롯 위 가운데에 올리는 요소(계산되지 않음 배지) */
+  badge?: ReactNode;
+  /** 유효 결과가 한 번도 없을 때 플롯 안에 그리는 내용 */
+  empty?: ReactNode;
 }
 
 // 배열을 ImageData로 옮긴다. 배열의 행 0이 아래이므로 화면 위쪽부터 거꾸로 읽는다(C-03).
@@ -54,6 +60,9 @@ export function Heatmap({
   lut,
   toIndex,
   version,
+  dimmed = false,
+  badge,
+  empty,
 }: HeatmapProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sourceRef = useRef<HTMLCanvasElement | null>(null);
@@ -104,8 +113,22 @@ export function Heatmap({
       {hasData && (
         <canvas
           ref={canvasRef}
-          className="absolute inset-0 block h-full w-full"
+          style={{ opacity: dimmed ? 0.4 : 1 }}
+          className="absolute inset-0 block h-full w-full transition-opacity duration-100 motion-reduce:transition-none"
         />
+      )}
+      {!hasData && empty && (
+        <div
+          data-testid="empty-state"
+          className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center text-body text-ink-secondary"
+        >
+          {empty}
+        </div>
+      )}
+      {badge && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          {badge}
+        </div>
       )}
     </div>
   );

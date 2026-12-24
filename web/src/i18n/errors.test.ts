@@ -1,0 +1,129 @@
+import { describe, expect, it } from "vitest";
+import type { LithoError, Violation } from "../compute/types";
+import { errorKey, violationMessage } from "./errors";
+import { ko } from "./ko";
+
+// 코어의 코드 유니온이 늘면 이 객체가 컴파일 오류를 낸다(소진 검사).
+const allCodes: Record<LithoError["code"], true> = {
+  cd_not_less_than_pitch: true,
+  out_of_range: true,
+  not_finite: true,
+  pixel_too_coarse: true,
+  isolated_tile_too_small: true,
+  grid_too_large: true,
+  overlapping_features: true,
+};
+
+const samples: Violation[] = [
+  {
+    field: "cd",
+    error: {
+      code: "cd_not_less_than_pitch",
+      params: { cd_nm: 120, pitch_nm: 120 },
+    },
+  },
+  {
+    field: "cd",
+    error: {
+      code: "out_of_range",
+      params: { field: "cd", value: 5, min: 10, max: 800 },
+    },
+  },
+  { field: "pitch", error: { code: "not_finite", params: { field: "pitch" } } },
+  {
+    field: null,
+    error: {
+      code: "pixel_too_coarse",
+      params: {
+        axis: "x",
+        pixel_nm: 40.96,
+        max_pixel_nm: 35.7407,
+        na: 1.35,
+        lambda_nm: 193,
+      },
+    },
+  },
+  {
+    field: null,
+    error: {
+      code: "isolated_tile_too_small",
+      params: { tile_nm: 2048, min_tile_nm: 4000 },
+    },
+  },
+  {
+    field: null,
+    error: { code: "grid_too_large", params: { n: 600, max_n: 512 } },
+  },
+  {
+    field: null,
+    error: { code: "overlapping_features", params: { a: 0, b: 1 } },
+  },
+];
+
+describe("errorKey", () => {
+  it("코어의 7개 오류 코드 각각이 사전에 있는 키로 간다", () => {
+    const codes = Object.keys(allCodes) as LithoError["code"][];
+    expect(codes).toHaveLength(7);
+    for (const code of codes) {
+      expect(errorKey(code)).toBe(`error.${code}`);
+      expect(errorKey(code) in ko, code).toBe(true);
+    }
+  });
+
+  it("알 수 없는 코드는 error.unknown으로 간다", () => {
+    expect(errorKey("something_new" as LithoError["code"])).toBe(
+      "error.unknown",
+    );
+  });
+});
+
+describe("violationMessage", () => {
+  it("모든 코드가 비어 있지 않은 문장이 되고 params의 숫자가 들어간다", () => {
+    for (const v of samples) {
+      const text = violationMessage(v);
+      expect(text.length, v.error.code).toBeGreaterThan(10);
+      expect(text).not.toMatch(/undefined|NaN|\[object/);
+    }
+  });
+
+  it("cd_not_less_than_pitch 문장은 두 값과 고치는 방법을 담는다", () => {
+    expect(violationMessage(samples[0])).toBe(
+      "CD 120 nm, 피치 120 nm: CD는 피치보다 작아야 합니다. CD를 줄이거나 피치를 늘리세요.",
+    );
+  });
+
+  it("out_of_range 문장에 params의 min과 max가 들어가고 다른 숫자는 만들어 내지 않는다", () => {
+    const text = violationMessage(samples[1]);
+    expect(text).toBe(
+      "CD 5 nm: 허용 범위(10~800 nm) 밖입니다. 범위 안의 값으로 바꾸세요.",
+    );
+    // params를 바꾸면 문장의 범위도 따라 바뀐다(범위 상수가 TypeScript에 없다는 증거).
+    const other = violationMessage({
+      field: "pitch",
+      error: {
+        code: "out_of_range",
+        params: { field: "pitch", value: 59, min: 61, max: 999 },
+      },
+    });
+    expect(other).toContain("61~999");
+    expect(other).toContain("피치 59 nm");
+  });
+
+  it("not_finite 문장은 숫자를 입력하라고 안내한다", () => {
+    expect(violationMessage(samples[2])).toBe("피치: 숫자를 입력해 주세요.");
+  });
+
+  it("픽셀 크기는 소수 2자리까지만 보인다", () => {
+    expect(violationMessage(samples[3])).toContain("계산 픽셀 40.96 nm");
+    expect(violationMessage(samples[3])).toContain("35.74 nm");
+  });
+
+  it("알 수 없는 코드는 코드 이름이 든 error.unknown 문장이 된다", () => {
+    const text = violationMessage({
+      field: null,
+      error: { code: "something_new", params: {} },
+    } as unknown as Violation);
+    expect(text).toContain("알 수 없는 오류");
+    expect(text).toContain("(코드: something_new)");
+  });
+});
