@@ -3,28 +3,45 @@
 //!
 //! `simulate` is the single entry point the WASM boundary and the native tests
 //! share. It validates first, so nothing is computed for an input the engine
-//! rejects. Phase 1 has the dense line/space preset; the other four arrive in
-//! a later plan of this phase.
+//! rejects. Five presets exist: dense lines/spaces and the contact array are
+//! periodic and have a pitch and a CD; the isolated line, the line end and the
+//! L shape sit alone on a 4096 nm tile and have no pitch (D-20). The tone of a
+//! preset is fixed (D-08); the scenario has no tone field.
 
 use crate::error::{LithoError, ParamField, Violation};
 use crate::grid::{DISPLAY_UPSAMPLE, GridSpec};
 use crate::imaging::{abbe_aerial, fourier_upsample, sample_bandlimited};
 use crate::mask::{Mask, Rect, mask_spectrum};
 use crate::optics::{
-    OpticalConditions, SOURCE_ANGLES_PERIODIC, SOURCE_RINGS_PERIODIC, annular_points,
+    OpticalConditions, SOURCE_ANGLES_ISOLATED, SOURCE_ANGLES_PERIODIC, SOURCE_RINGS_ISOLATED,
+    SOURCE_RINGS_PERIODIC, SourcePoint, annular_points,
 };
 use rustfft::num_complex::Complex64;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Default pitch of the dense line/space preset in nm.
-pub const DENSE_LS_PITCH_DEFAULT_NM: f64 = 120.0;
-/// Default CD of the dense line/space preset in nm.
-pub const DENSE_LS_CD_DEFAULT_NM: f64 = 60.0;
-/// Allowed pitch interval in nm.
+/// Default pitch of the periodic presets in nm.
+pub const PITCH_DEFAULT_NM: f64 = 120.0;
+/// Default CD of every preset in nm.
+pub const CD_DEFAULT_NM: f64 = 60.0;
+/// Default tip-to-tip gap of the line end in nm.
+pub const GAP_DEFAULT_NM: f64 = 100.0;
+/// Allowed pitch interval in nm (periodic presets).
 pub const PITCH_RANGE_NM: (f64, f64) = (60.0, 1000.0);
-/// Allowed CD interval in nm.
+/// Allowed CD interval in nm (dense L/S, isolated line, contact array).
 pub const CD_RANGE_NM: (f64, f64) = (10.0, 800.0);
+/// Allowed CD interval of the line end in nm.
+pub const LINE_END_CD_RANGE_NM: (f64, f64) = (10.0, 400.0);
+/// Allowed tip-to-tip gap interval of the line end in nm.
+pub const GAP_RANGE_NM: (f64, f64) = (40.0, 400.0);
+/// Allowed CD interval of the L shape in nm.
+pub const L_SHAPE_CD_RANGE_NM: (f64, f64) = (10.0, 200.0);
+/// Length of each line of the line end, measured from its tip, in nm.
+pub const LINE_END_LENGTH_NM: f64 = 1500.0;
+/// Length of the vertical arm of the L shape in nm.
+pub const L_ARM_VERTICAL_NM: f64 = 500.0;
+/// Length of the horizontal arm of the L shape, measured from the inner corner, in nm.
+pub const L_ARM_HORIZONTAL_NM: f64 = 250.0;
 
 /// Which preset to simulate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,6 +50,14 @@ pub const CD_RANGE_NM: (f64, f64) = (10.0, 800.0);
 pub enum PresetId {
     /// Dense lines and spaces (periodic, bright field).
     DenseLs,
+    /// One isolated line (bright field).
+    IsoLine,
+    /// Two collinear lines with a tip-to-tip gap (bright field).
+    LineEnd,
+    /// Square holes on a grid (periodic, dark field).
+    ContactArray,
+    /// An L made of two non-overlapping arms (bright field).
+    LShape,
 }
 
 /// A preset plus optional dimensions; `None` means the preset default.
@@ -195,54 +220,148 @@ pub struct PresetInfo {
     pub fixed: BTreeMap<&'static str, f64>,
 }
 
-/// Every preset the engine can simulate, with its controls.
-pub fn preset_catalog() -> Vec<PresetInfo> {
-    vec![PresetInfo {
-        id: PresetId::DenseLs,
-        tone: Tone::BrightField,
-        boundary: Boundary::Periodic,
-        anchor_nm: [0.0, 0.0],
-        controls: vec![
-            ControlSpec {
-                field: ParamField::Pitch,
-                default: DENSE_LS_PITCH_DEFAULT_NM,
-                min: PITCH_RANGE_NM.0,
-                max: PITCH_RANGE_NM.1,
-            },
-            ControlSpec {
-                field: ParamField::Cd,
-                default: DENSE_LS_CD_DEFAULT_NM,
-                min: CD_RANGE_NM.0,
-                max: CD_RANGE_NM.1,
-            },
-        ],
-        fixed: BTreeMap::new(),
-    }]
-}
+/// Every preset in display order.
+const PRESET_ORDER: [PresetId; 5] = [
+    PresetId::DenseLs,
+    PresetId::IsoLine,
+    PresetId::LineEnd,
+    PresetId::ContactArray,
+    PresetId::LShape,
+];
 
-/// Check a scenario; every violation is returned, none are computed around.
-pub fn validate(s: &Scenario) -> Vec<Violation> {
-    match s.preset {
-        PresetId::DenseLs => validate_dense_ls(s),
+const PITCH_CONTROL: ControlSpec = ControlSpec {
+    field: ParamField::Pitch,
+    default: PITCH_DEFAULT_NM,
+    min: PITCH_RANGE_NM.0,
+    max: PITCH_RANGE_NM.1,
+};
+
+const fn cd_control(range: (f64, f64)) -> ControlSpec {
+    ControlSpec {
+        field: ParamField::Cd,
+        default: CD_DEFAULT_NM,
+        min: range.0,
+        max: range.1,
     }
 }
 
-fn validate_dense_ls(s: &Scenario) -> Vec<Violation> {
-    let pitch = s.pitch_nm.unwrap_or(DENSE_LS_PITCH_DEFAULT_NM);
-    let cd = s.cd_nm.unwrap_or(DENSE_LS_CD_DEFAULT_NM);
+const GAP_CONTROL: ControlSpec = ControlSpec {
+    field: ParamField::Gap,
+    default: GAP_DEFAULT_NM,
+    min: GAP_RANGE_NM.0,
+    max: GAP_RANGE_NM.1,
+};
+
+/// The adjustable dimensions of a preset, in display order (D-20).
+///
+/// This list is the single source of the ranges: the catalog hands it to the UI and
+/// `validate` reads it, so the two cannot disagree.
+fn controls_of(id: PresetId) -> Vec<ControlSpec> {
+    match id {
+        PresetId::DenseLs | PresetId::ContactArray => {
+            vec![PITCH_CONTROL, cd_control(CD_RANGE_NM)]
+        }
+        PresetId::IsoLine => vec![cd_control(CD_RANGE_NM)],
+        PresetId::LineEnd => vec![cd_control(LINE_END_CD_RANGE_NM), GAP_CONTROL],
+        PresetId::LShape => vec![cd_control(L_SHAPE_CD_RANGE_NM)],
+    }
+}
+
+/// Whether the preset repeats a unit cell (and so has a pitch).
+fn is_periodic(id: PresetId) -> bool {
+    matches!(id, PresetId::DenseLs | PresetId::ContactArray)
+}
+
+fn tone_of(id: PresetId) -> Tone {
+    match id {
+        PresetId::ContactArray => Tone::DarkField,
+        _ => Tone::BrightField,
+    }
+}
+
+fn boundary_of(id: PresetId) -> Boundary {
+    if is_periodic(id) {
+        Boundary::Periodic
+    } else {
+        Boundary::Window
+    }
+}
+
+/// Read-only dimensions of a pattern, by name.
+fn fixed_of(id: PresetId) -> BTreeMap<&'static str, f64> {
+    let mut fixed = BTreeMap::new();
+    match id {
+        PresetId::LineEnd => {
+            fixed.insert("line_length_nm", LINE_END_LENGTH_NM);
+        }
+        PresetId::LShape => {
+            fixed.insert("arm_vertical_nm", L_ARM_VERTICAL_NM);
+            fixed.insert("arm_horizontal_nm", L_ARM_HORIZONTAL_NM);
+        }
+        _ => {}
+    }
+    fixed
+}
+
+/// Every preset the engine can simulate, with its controls.
+pub fn preset_catalog() -> Vec<PresetInfo> {
+    PRESET_ORDER
+        .iter()
+        .map(|&id| PresetInfo {
+            id,
+            tone: tone_of(id),
+            boundary: boundary_of(id),
+            anchor_nm: [0.0, 0.0],
+            controls: controls_of(id),
+            fixed: fixed_of(id),
+        })
+        .collect()
+}
+
+/// The value of one control in a scenario; the preset default if the scenario has none.
+fn value_of(s: &Scenario, spec: &ControlSpec) -> f64 {
+    let given = match spec.field {
+        ParamField::Pitch => s.pitch_nm,
+        ParamField::Cd => s.cd_nm,
+        ParamField::Gap => s.gap_nm,
+    };
+    given.unwrap_or(spec.default)
+}
+
+/// Check a scenario; every violation is returned, none are computed around.
+///
+/// Only the controls of the scenario's preset are read. A value for a dimension the
+/// preset does not have (a pitch on an isolated line) is ignored, whatever it is.
+pub fn validate(s: &Scenario) -> Vec<Violation> {
+    let controls = controls_of(s.preset);
     let mut out = Vec::new();
-    check_range(ParamField::Pitch, pitch, PITCH_RANGE_NM, &mut out);
-    check_range(ParamField::Cd, cd, CD_RANGE_NM, &mut out);
-    // The relation is checked whenever both numbers are real, even if one is out of range.
-    let both_finite = pitch.is_finite() && cd.is_finite();
-    if both_finite && cd >= pitch {
-        out.push(Violation {
-            field: Some(ParamField::Cd),
-            error: LithoError::CdNotLessThanPitch {
-                cd_nm: cd,
-                pitch_nm: pitch,
-            },
-        });
+    for spec in &controls {
+        check_range(
+            spec.field,
+            value_of(s, spec),
+            (spec.min, spec.max),
+            &mut out,
+        );
+    }
+    if is_periodic(s.preset) {
+        let find = |f: ParamField| {
+            controls
+                .iter()
+                .find(|c| c.field == f)
+                .map(|c| value_of(s, c))
+        };
+        if let (Some(pitch), Some(cd)) = (find(ParamField::Pitch), find(ParamField::Cd)) {
+            // The relation is checked whenever both numbers are real, even if one is out of range.
+            if pitch.is_finite() && cd.is_finite() && cd >= pitch {
+                out.push(Violation {
+                    field: Some(ParamField::Cd),
+                    error: LithoError::CdNotLessThanPitch {
+                        cd_nm: cd,
+                        pitch_nm: pitch,
+                    },
+                });
+            }
+        }
     }
     out
 }
@@ -267,45 +386,135 @@ fn check_range(field: ParamField, value: f64, range: (f64, f64), out: &mut Vec<V
     });
 }
 
+/// Errors from the grid or the mask constructor belong to no single control.
+fn unowned(error: LithoError) -> Vec<Violation> {
+    vec![Violation { field: None, error }]
+}
+
+/// Transmission of the clear part of a mask.
+const CLEAR: Complex64 = Complex64::new(1.0, 0.0);
+/// Transmission of chrome.
+const CHROME: Complex64 = Complex64::new(0.0, 0.0);
+
+/// Everything `simulate` needs about a validated scenario.
+struct Layout {
+    grid: GridSpec,
+    mask: Mask,
+    sources: Vec<SourcePoint>,
+    dims: Dims,
+    cutoff_pitch_nm: Option<f64>,
+}
+
+/// Build the grid, mask and source of a validated scenario.
+fn layout(s: &Scenario, optics: &OpticalConditions) -> Result<Layout, Vec<Violation>> {
+    let control = |f: ParamField| {
+        controls_of(s.preset)
+            .iter()
+            .find(|c| c.field == f)
+            .map(|c| value_of(s, c))
+    };
+    let cd = control(ParamField::Cd).unwrap_or(CD_DEFAULT_NM);
+    let (grid, mask, dims) = match s.preset {
+        PresetId::DenseLs | PresetId::ContactArray => {
+            let pitch = control(ParamField::Pitch).unwrap_or(PITCH_DEFAULT_NM);
+            let grid = GridSpec::periodic(pitch, optics).map_err(unowned)?;
+            let mask = if s.preset == PresetId::DenseLs {
+                // One chrome line, full cell height, centred in a pitch x pitch cell.
+                let line = Rect::new(-cd / 2.0, -pitch / 2.0, cd / 2.0, pitch / 2.0, CHROME);
+                Mask::new(CLEAR, vec![line], (pitch, pitch))
+            } else {
+                // One square hole in a dark cell, centred.
+                let hole = Rect::new(-cd / 2.0, -cd / 2.0, cd / 2.0, cd / 2.0, CLEAR);
+                Mask::new(CHROME, vec![hole], (pitch, pitch))
+            }
+            .map_err(unowned)?;
+            let dims = Dims {
+                pitch_nm: Some(pitch),
+                cd_nm: Some(cd),
+                gap_nm: None,
+            };
+            (grid, mask, dims)
+        }
+        PresetId::IsoLine | PresetId::LineEnd | PresetId::LShape => {
+            let grid = GridSpec::isolated(optics).map_err(unowned)?;
+            let tile = grid.lx_nm();
+            let half = tile / 2.0;
+            let mut gap_dim = None;
+            let rects = match s.preset {
+                PresetId::IsoLine => vec![Rect::new(-cd / 2.0, -half, cd / 2.0, half, CHROME)],
+                PresetId::LineEnd => {
+                    let gap = control(ParamField::Gap).unwrap_or(GAP_DEFAULT_NM);
+                    gap_dim = Some(gap);
+                    let near = gap / 2.0;
+                    let far = near + LINE_END_LENGTH_NM;
+                    vec![
+                        Rect::new(-cd / 2.0, near, cd / 2.0, far, CHROME),
+                        Rect::new(-cd / 2.0, -far, cd / 2.0, -near, CHROME),
+                    ]
+                }
+                // The arms must not overlap (the analytic spectrum would count the
+                // overlap twice), so the horizontal arm sits below the vertical one.
+                _ => vec![
+                    Rect::new(-cd, 0.0, 0.0, L_ARM_VERTICAL_NM, CHROME),
+                    Rect::new(-cd, -cd, L_ARM_HORIZONTAL_NM, 0.0, CHROME),
+                ],
+            };
+            let mask = Mask::new(CLEAR, rects, (tile, tile)).map_err(unowned)?;
+            let dims = Dims {
+                pitch_nm: None,
+                cd_nm: Some(cd),
+                gap_nm: gap_dim,
+            };
+            (grid, mask, dims)
+        }
+    };
+    let (rings, angles) = if is_periodic(s.preset) {
+        (SOURCE_RINGS_PERIODIC, SOURCE_ANGLES_PERIODIC)
+    } else {
+        (SOURCE_RINGS_ISOLATED, SOURCE_ANGLES_ISOLATED)
+    };
+    let sources = annular_points(
+        optics.sigma_in,
+        optics.sigma_out,
+        rings,
+        angles,
+        optics.pupil_radius(),
+    );
+    Ok(Layout {
+        grid,
+        mask,
+        sources,
+        dims,
+        cutoff_pitch_nm: is_periodic(s.preset).then(|| optics.cutoff_pitch_nm()),
+    })
+}
+
+/// The mask of a scenario (cell size, background and rectangles), or its violations.
+///
+/// This is the mask `simulate` images; tests use it to check the drawn geometry.
+pub fn mask_of(s: &Scenario) -> Result<Mask, Vec<Violation>> {
+    let violations = validate(s);
+    if !violations.is_empty() {
+        return Err(violations);
+    }
+    layout(s, &OpticalConditions::ICCAD13).map(|l| l.mask)
+}
+
 /// Compute the aerial image of a scenario, or return its violations.
 pub fn simulate(s: &Scenario) -> Result<SimOutput, Vec<Violation>> {
     let violations = validate(s);
     if !violations.is_empty() {
         return Err(violations);
     }
-    match s.preset {
-        PresetId::DenseLs => simulate_dense_ls(
-            s.pitch_nm.unwrap_or(DENSE_LS_PITCH_DEFAULT_NM),
-            s.cd_nm.unwrap_or(DENSE_LS_CD_DEFAULT_NM),
-        ),
-    }
-}
-
-/// Errors from the grid or the mask constructor belong to no single control.
-fn unowned(error: LithoError) -> Vec<Violation> {
-    vec![Violation { field: None, error }]
-}
-
-fn simulate_dense_ls(pitch: f64, cd: f64) -> Result<SimOutput, Vec<Violation>> {
     let optics = OpticalConditions::ICCAD13;
-    let grid = GridSpec::periodic(pitch, &optics).map_err(unowned)?;
-    // One chrome line, full cell height, centred in a pitch x pitch cell.
-    let line = Rect::new(
-        -cd / 2.0,
-        -pitch / 2.0,
-        cd / 2.0,
-        pitch / 2.0,
-        Complex64::new(0.0, 0.0),
-    );
-    let mask = Mask::new(Complex64::new(1.0, 0.0), vec![line], (pitch, pitch)).map_err(unowned)?;
+    let Layout {
+        grid,
+        mask,
+        sources,
+        dims,
+        cutoff_pitch_nm,
+    } = layout(s, &optics)?;
     let spectrum = mask_spectrum(&mask, &grid, &optics);
-    let sources = annular_points(
-        optics.sigma_in,
-        optics.sigma_out,
-        SOURCE_RINGS_PERIODIC,
-        SOURCE_ANGLES_PERIODIC,
-        optics.pupil_radius(),
-    );
     let aerial = abbe_aerial(&spectrum, &grid, &sources, &optics);
     let (nx, ny) = (grid.nx(), grid.ny());
     let display = fourier_upsample(&aerial, nx, ny, DISPLAY_UPSAMPLE);
@@ -322,22 +531,18 @@ fn simulate_dense_ls(pitch: f64, cd: f64) -> Result<SimOutput, Vec<Violation>> {
         aerial: display,
         stats: Stats { min, max, center },
         meta: Meta {
-            preset: PresetId::DenseLs,
-            dims: Dims {
-                pitch_nm: Some(pitch),
-                cd_nm: Some(cd),
-                gap_nm: None,
-            },
+            preset: s.preset,
+            dims,
             tile_nm: [grid.lx_nm(), grid.ly_nm()],
             grid: [nx, ny],
             display_grid: [nx * DISPLAY_UPSAMPLE, ny * DISPLAY_UPSAMPLE],
             pixel_nm: px,
             display_pixel_nm: px / DISPLAY_UPSAMPLE as f64,
             source_points: sources.len(),
-            boundary: Boundary::Periodic,
-            tone: Tone::BrightField,
+            boundary: boundary_of(s.preset),
+            tone: tone_of(s.preset),
             anchor_nm: [0.0, 0.0],
-            cutoff_pitch_nm: Some(optics.cutoff_pitch_nm()),
+            cutoff_pitch_nm,
             optics: MetaOptics {
                 lambda_nm: optics.lambda_nm,
                 na: optics.na,
@@ -369,7 +574,7 @@ mod tests {
     #[test]
     fn catalog_dense_ls_matches_the_validated_ranges() {
         let c = preset_catalog();
-        assert_eq!(c.len(), 1);
+        assert_eq!(c.len(), 5);
         let d = &c[0];
         assert_eq!(d.id, PresetId::DenseLs);
         assert_eq!(d.tone, Tone::BrightField);

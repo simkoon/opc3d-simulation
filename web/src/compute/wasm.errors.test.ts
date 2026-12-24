@@ -84,4 +84,44 @@ describe("WASM preset_catalog", () => {
     expect(Object.getPrototypeOf(dense)).toBe(Object.prototype);
     expect(dense?.fixed).toEqual({});
   });
+
+  it("프리셋 5개가 정해진 순서로 오고 컨트롤 구성이 D-20과 같다", () => {
+    const catalog = preset_catalog() as PresetInfo[];
+    expect(catalog.map((p) => p.id)).toEqual([
+      "dense_ls",
+      "iso_line",
+      "line_end",
+      "contact_array",
+      "l_shape",
+    ]);
+    const fieldsOf = (id: string) =>
+      catalog.find((p) => p.id === id)?.controls.map((c) => c.field);
+    expect(fieldsOf("dense_ls")).toEqual(["pitch", "cd"]);
+    expect(fieldsOf("contact_array")).toEqual(["pitch", "cd"]);
+    expect(fieldsOf("iso_line")).toEqual(["cd"]);
+    expect(fieldsOf("line_end")).toEqual(["cd", "gap"]);
+    expect(fieldsOf("l_shape")).toEqual(["cd"]);
+  });
+
+  it("고정 치수와 톤이 카탈로그에 실려 온다", () => {
+    const catalog = preset_catalog() as PresetInfo[];
+    const byId = (id: string) => catalog.find((p) => p.id === id);
+    expect(byId("line_end")?.fixed).toEqual({ line_length_nm: 1500 });
+    expect(byId("l_shape")?.fixed).toEqual({
+      arm_vertical_nm: 500,
+      arm_horizontal_nm: 250,
+    });
+    expect(byId("contact_array")?.tone).toBe("dark_field");
+    expect(byId("iso_line")?.boundary).toBe("window");
+  });
+
+  it("l_shape을 기본값으로 계산하면 ok이고 비주기 meta가 온다", () => {
+    const r = compute({ preset: "l_shape" }) as ComputeResult;
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.meta.preset).toBe("l_shape");
+    expect(r.meta.tile_nm).toEqual([4096, 4096]);
+    expect(r.meta.dims.pitch_nm).toBeNull();
+    expect(r.meta.cutoff_pitch_nm).toBeNull();
+  });
 });

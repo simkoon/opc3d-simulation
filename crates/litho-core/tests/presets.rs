@@ -1,0 +1,524 @@
+//! The five presets: geometry, ranges, catalog and defaults (PHYS-02, PHYS-04).
+//!
+//! The control lists follow decision D-20: only the periodic presets (dense L/S and
+//! the contact array) have a pitch; the isolated line and the L shape have only a
+//! CD; the line end has a CD and a tip gap. Tone is fixed per preset (D-08), so the
+//! scenario carries no tone field. see docs/CONVENTIONS.md C-07, C-10
+
+use litho_core::{
+    Boundary, ControlSpec, GridSpec, LithoError, OpticalConditions, ParamField, PresetId,
+    PresetInfo, Scenario, TileKind, Tone, mask_of, preset_catalog, simulate, validate,
+};
+use proptest::prelude::*;
+
+fn scenario(preset: PresetId, pitch: Option<f64>, cd: Option<f64>, gap: Option<f64>) -> Scenario {
+    Scenario {
+        preset,
+        pitch_nm: pitch,
+        cd_nm: cd,
+        gap_nm: gap,
+    }
+}
+
+fn default_of(preset: PresetId) -> Scenario {
+    scenario(preset, None, None, None)
+}
+
+fn info(preset: PresetId) -> PresetInfo {
+    preset_catalog()
+        .into_iter()
+        .find(|p| p.id == preset)
+        .expect("preset is in the catalog")
+}
+
+fn fields(preset: PresetId) -> Vec<ParamField> {
+    info(preset).controls.iter().map(|c| c.field).collect()
+}
+
+fn control(preset: PresetId, field: ParamField) -> ControlSpec {
+    *info(preset)
+        .controls
+        .iter()
+        .find(|c| c.field == field)
+        .expect("control exists")
+}
+
+const ALL: [PresetId; 5] = [
+    PresetId::DenseLs,
+    PresetId::IsoLine,
+    PresetId::LineEnd,
+    PresetId::ContactArray,
+    PresetId::LShape,
+];
+
+mod catalog {
+    use super::*;
+
+    #[test]
+    fn the_catalog_lists_five_presets_in_display_order() {
+        let ids: Vec<_> = preset_catalog().iter().map(|p| p.id).collect();
+        assert_eq!(ids, ALL);
+    }
+
+    #[test]
+    fn the_control_lists_follow_decision_d20() {
+        use ParamField::{Cd, Gap, Pitch};
+        assert_eq!(fields(PresetId::DenseLs), [Pitch, Cd]);
+        assert_eq!(fields(PresetId::ContactArray), [Pitch, Cd]);
+        assert_eq!(fields(PresetId::IsoLine), [Cd]);
+        assert_eq!(fields(PresetId::LineEnd), [Cd, Gap]);
+        assert_eq!(fields(PresetId::LShape), [Cd]);
+        // Non-periodic presets never offer a pitch.
+        for p in [PresetId::IsoLine, PresetId::LineEnd, PresetId::LShape] {
+            assert!(!fields(p).contains(&Pitch), "{p:?} must not have a pitch");
+        }
+    }
+
+    #[test]
+    fn tone_and_boundary_are_fixed_per_preset() {
+        for p in ALL {
+            let i = info(p);
+            let (tone, boundary) = match p {
+                PresetId::ContactArray => (Tone::DarkField, Boundary::Periodic),
+                PresetId::DenseLs => (Tone::BrightField, Boundary::Periodic),
+                _ => (Tone::BrightField, Boundary::Window),
+            };
+            assert_eq!(i.tone, tone, "{p:?}");
+            assert_eq!(i.boundary, boundary, "{p:?}");
+            assert_eq!(i.anchor_nm, [0.0, 0.0], "{p:?}");
+        }
+    }
+
+    #[test]
+    fn fixed_dimensions_come_from_the_catalog() {
+        assert!(info(PresetId::DenseLs).fixed.is_empty());
+        assert!(info(PresetId::IsoLine).fixed.is_empty());
+        assert!(info(PresetId::ContactArray).fixed.is_empty());
+        let le = info(PresetId::LineEnd).fixed;
+        assert_eq!(le.len(), 1);
+        assert_eq!(le["line_length_nm"], 1500.0);
+        let l = info(PresetId::LShape).fixed;
+        assert_eq!(l.len(), 2);
+        assert_eq!(l["arm_vertical_nm"], 500.0);
+        assert_eq!(l["arm_horizontal_nm"], 250.0);
+    }
+
+    #[test]
+    fn catalog_ranges_are_the_validated_ranges() {
+        // Every default is valid, the bounds are valid, and one step outside is rejected
+        // with the very numbers the catalog states.
+        for p in ALL {
+            assert!(validate(&default_of(p)).is_empty(), "{p:?} default");
+            let periodic = fields(p).contains(&ParamField::Pitch);
+            for c in info(p).controls {
+                // CD < pitch couples the two controls of a periodic preset: test the CD
+                // at the largest pitch and the pitch at the smallest CD.
+                let at = |v: f64| -> Scenario {
+                    let mut s = default_of(p);
+                    match c.field {
+                        ParamField::Pitch => {
+                            s.pitch_nm = Some(v);
+                            s.cd_nm = Some(control(p, ParamField::Cd).min);
+                        }
+                        ParamField::Cd => {
+                            s.cd_nm = Some(v);
+                            if periodic {
+                                s.pitch_nm = Some(control(p, ParamField::Pitch).max);
+                            }
+                        }
+                        ParamField::Gap => s.gap_nm = Some(v),
+                        _ => unreachable!("unknown control"),
+                    }
+                    s
+                };
+                assert!(validate(&at(c.min)).is_empty(), "{p:?} {:?} min", c.field);
+                assert!(validate(&at(c.max)).is_empty(), "{p:?} {:?} max", c.field);
+                for (name, v) in [("below", c.min - 1.0), ("above", c.max + 1.0)] {
+                    let found = validate(&at(v)).iter().any(|x| {
+                        matches!(
+                            x.error,
+                            LithoError::OutOfRange { field, min, max, .. }
+                                if field == c.field && min == c.min && max == c.max
+                        )
+                    });
+                    assert!(found, "{p:?} {:?} {name}", c.field);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_stated_ranges_and_defaults() {
+        use ParamField::{Cd, Gap, Pitch};
+        let spec = |p, f| {
+            let c = control(p, f);
+            (c.default, c.min, c.max)
+        };
+        assert_eq!(spec(PresetId::DenseLs, Pitch), (120.0, 60.0, 1000.0));
+        assert_eq!(spec(PresetId::DenseLs, Cd), (60.0, 10.0, 800.0));
+        assert_eq!(spec(PresetId::IsoLine, Cd), (60.0, 10.0, 800.0));
+        assert_eq!(spec(PresetId::LineEnd, Cd), (60.0, 10.0, 400.0));
+        assert_eq!(spec(PresetId::LineEnd, Gap), (100.0, 40.0, 400.0));
+        assert_eq!(spec(PresetId::ContactArray, Pitch), (120.0, 60.0, 1000.0));
+        assert_eq!(spec(PresetId::ContactArray, Cd), (60.0, 10.0, 800.0));
+        assert_eq!(spec(PresetId::LShape, Cd), (60.0, 10.0, 200.0));
+    }
+}
+
+mod defaults {
+    use super::*;
+
+    #[test]
+    fn iso_line_default() {
+        let out = simulate(&default_of(PresetId::IsoLine)).unwrap();
+        let m = &out.meta;
+        assert_eq!(m.tile_nm, [4096.0, 4096.0]);
+        assert_eq!(m.grid, [120, 120]);
+        assert_eq!(m.display_grid, [480, 480]);
+        assert_eq!(m.source_points, 144);
+        assert_eq!(m.boundary, Boundary::Window);
+        assert_eq!(m.tone, Tone::BrightField);
+        assert_eq!(m.cutoff_pitch_nm, None);
+        assert_eq!(m.dims.pitch_nm, None);
+        assert_eq!(m.dims.cd_nm, Some(60.0));
+        assert_eq!(out.aerial.len(), 480 * 480);
+    }
+
+    #[test]
+    fn contact_array_default() {
+        let out = simulate(&default_of(PresetId::ContactArray)).unwrap();
+        let m = &out.meta;
+        assert_eq!(m.tone, Tone::DarkField);
+        assert_eq!(m.boundary, Boundary::Periodic);
+        assert_eq!(m.source_points, 768);
+        assert_eq!(m.dims.pitch_nm, Some(120.0));
+        assert_eq!(m.dims.cd_nm, Some(60.0));
+        assert!(m.cutoff_pitch_nm.is_some());
+        // The anchor is the hole centre: the brightest point of the tile.
+        assert!(
+            (out.stats.center - out.stats.max).abs() <= 1e-3,
+            "centre {} max {}",
+            out.stats.center,
+            out.stats.max
+        );
+    }
+
+    #[test]
+    fn non_periodic_presets_have_the_isolated_tile() {
+        for p in [PresetId::IsoLine, PresetId::LineEnd, PresetId::LShape] {
+            let m = simulate(&default_of(p)).unwrap().meta;
+            assert_eq!(m.tile_nm, [4096.0, 4096.0], "{p:?}");
+            assert_eq!(m.source_points, 144, "{p:?}");
+            assert_eq!(m.boundary, Boundary::Window, "{p:?}");
+            assert_eq!(m.cutoff_pitch_nm, None, "{p:?}");
+            assert_eq!(m.dims.pitch_nm, None, "{p:?}");
+            assert_eq!(m.anchor_nm, [0.0, 0.0], "{p:?}");
+        }
+    }
+
+    #[test]
+    fn an_isolated_tile_below_4000_nm_cannot_be_built() {
+        // PHYS-04: the grid constructor, not the UI, enforces the minimum.
+        let o = OpticalConditions::ICCAD13;
+        let e = GridSpec::new(3999.0, 3999.0, 120, 120, TileKind::Isolated, &o).unwrap_err();
+        assert!(
+            matches!(e, LithoError::IsolatedTileTooSmall { .. }),
+            "{e:?}"
+        );
+        assert!(GridSpec::new(4000.0, 4000.0, 120, 120, TileKind::Isolated, &o).is_ok());
+        assert_eq!(GridSpec::isolated(&o).unwrap().lx_nm(), 4096.0);
+    }
+
+    fn stats_at(p: PresetId, cd: f64) -> litho_core::Stats {
+        simulate(&scenario(p, None, Some(cd), None)).unwrap().stats
+    }
+
+    #[test]
+    fn one_nanometre_of_cd_changes_a_shown_number_for_every_preset() {
+        // Success criterion 2: one of min, max, centre changes by at least 1e-3.
+        for p in ALL {
+            let (a, b) = (stats_at(p, 60.0), stats_at(p, 61.0));
+            let change = (a.min - b.min)
+                .abs()
+                .max((a.max - b.max).abs())
+                .max((a.center - b.center).abs());
+            assert!(change >= 1e-3, "{p:?}: {a:?} vs {b:?}");
+        }
+    }
+
+    #[test]
+    fn one_nanometre_of_cd_changes_the_centre_value() {
+        // The anchor of the L shape is the inner (concave) corner. Growing the CD moves
+        // only the outer edges of the arms, so the centre value there moves by 2.6e-4
+        // (measured, 0.23069 to 0.23095) while the minimum moves by 3.4e-3. The L shape
+        // is therefore checked through the any-of-three test above, not through its centre.
+        for p in ALL {
+            if p == PresetId::LShape {
+                continue;
+            }
+            let (a, b) = (stats_at(p, 60.0).center, stats_at(p, 61.0).center);
+            assert!((a - b).abs() >= 1e-3, "{p:?}: {a} vs {b}");
+        }
+    }
+}
+
+mod geometry {
+    use super::*;
+
+    #[test]
+    fn line_end_rects_are_the_two_mirrored_tips() {
+        let m = mask_of(&scenario(PresetId::LineEnd, None, None, Some(100.0))).unwrap();
+        let r = m.rects();
+        assert_eq!(r.len(), 2);
+        let mut y: Vec<(f64, f64)> = r.iter().map(|r| (r.y0, r.y1)).collect();
+        y.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(y, [(-1550.0, -50.0), (50.0, 1550.0)]);
+        for rect in r {
+            assert_eq!((rect.x0, rect.x1), (-30.0, 30.0));
+            assert_eq!(rect.value.re, 0.0);
+            assert_eq!(rect.value.im, 0.0);
+        }
+        assert_eq!(m.background().re, 1.0);
+    }
+
+    #[test]
+    fn line_end_tips_follow_the_gap() {
+        let m = mask_of(&scenario(PresetId::LineEnd, None, Some(40.0), Some(101.0))).unwrap();
+        let mut y: Vec<(f64, f64)> = m.rects().iter().map(|r| (r.y0, r.y1)).collect();
+        y.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(y, [(-1550.5, -50.5), (50.5, 1550.5)]);
+    }
+
+    #[test]
+    fn l_shape_is_two_non_overlapping_arms() {
+        // Mask::new rejects overlapping rectangles, so building it at all is the check.
+        let m = mask_of(&default_of(PresetId::LShape)).unwrap();
+        let r = m.rects();
+        assert_eq!(r.len(), 2);
+        let vertical = r.iter().find(|r| r.height() > r.width()).unwrap();
+        let horizontal = r.iter().find(|r| r.width() > r.height()).unwrap();
+        // Vertical arm: x -CD..0, y 0..500. Horizontal arm: x -CD..250, y -CD..0.
+        assert_eq!(
+            (vertical.x0, vertical.x1, vertical.y0, vertical.y1),
+            (-60.0, 0.0, 0.0, 500.0)
+        );
+        assert_eq!(
+            (horizontal.x0, horizontal.x1, horizontal.y0, horizontal.y1),
+            (-60.0, 250.0, -60.0, 0.0)
+        );
+        assert_eq!(vertical.height(), 500.0);
+        assert_eq!(horizontal.x1, 250.0);
+        assert!(!vertical.overlaps(horizontal));
+    }
+
+    #[test]
+    fn contact_array_is_one_square_hole_in_a_dark_cell() {
+        let m = mask_of(&default_of(PresetId::ContactArray)).unwrap();
+        assert_eq!(m.background().re, 0.0);
+        assert_eq!(m.cell_nm(), (120.0, 120.0));
+        let r = m.rects();
+        assert_eq!(r.len(), 1);
+        assert_eq!(
+            (r[0].x0, r[0].y0, r[0].x1, r[0].y1),
+            (-30.0, -30.0, 30.0, 30.0)
+        );
+        assert_eq!(r[0].value.re, 1.0);
+    }
+
+    #[test]
+    fn iso_line_spans_the_whole_tile_height() {
+        let m = mask_of(&default_of(PresetId::IsoLine)).unwrap();
+        assert_eq!(m.cell_nm(), (4096.0, 4096.0));
+        let r = m.rects();
+        assert_eq!(r.len(), 1);
+        assert_eq!(
+            (r[0].x0, r[0].y0, r[0].x1, r[0].y1),
+            (-30.0, -2048.0, 30.0, 2048.0)
+        );
+    }
+
+    #[test]
+    fn mask_values_are_zero_and_one_only() {
+        // D-13: the presets draw binary masks.
+        for p in ALL {
+            let m = mask_of(&default_of(p)).unwrap();
+            for v in std::iter::once(m.background()).chain(m.rects().iter().map(|r| r.value)) {
+                assert!(v.im == 0.0 && (v.re == 0.0 || v.re == 1.0), "{p:?}: {v}");
+            }
+        }
+    }
+}
+
+mod rejection {
+    use super::*;
+
+    #[test]
+    fn out_of_range_values_report_the_preset_range() {
+        let v = validate(&scenario(PresetId::LShape, None, Some(201.0), None));
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].field, Some(ParamField::Cd));
+        assert_eq!(
+            v[0].error,
+            LithoError::OutOfRange {
+                field: ParamField::Cd,
+                value: 201.0,
+                min: 10.0,
+                max: 200.0
+            }
+        );
+        let v = validate(&scenario(PresetId::LineEnd, None, None, Some(39.0)));
+        assert_eq!(
+            v[0].error,
+            LithoError::OutOfRange {
+                field: ParamField::Gap,
+                value: 39.0,
+                min: 40.0,
+                max: 400.0
+            }
+        );
+        let v = validate(&scenario(PresetId::LineEnd, None, Some(401.0), None));
+        assert_eq!(
+            v[0].error,
+            LithoError::OutOfRange {
+                field: ParamField::Cd,
+                value: 401.0,
+                min: 10.0,
+                max: 400.0
+            }
+        );
+    }
+
+    #[test]
+    fn periodic_presets_reject_a_cd_that_reaches_the_pitch() {
+        for p in [PresetId::DenseLs, PresetId::ContactArray] {
+            let v = validate(&scenario(p, Some(120.0), Some(120.0), None));
+            assert_eq!(v.len(), 1, "{p:?}");
+            assert_eq!(v[0].field, Some(ParamField::Cd));
+            assert!(
+                matches!(v[0].error, LithoError::CdNotLessThanPitch { .. }),
+                "{p:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn fields_a_preset_does_not_use_are_ignored() {
+        // The relation CD < pitch belongs to the periodic presets only; a stray pitch,
+        // gap or NaN on a preset that has no such control changes nothing.
+        for p in [PresetId::IsoLine, PresetId::LShape] {
+            let s = scenario(p, Some(f64::NAN), None, Some(f64::NAN));
+            assert!(validate(&s).is_empty(), "{p:?}");
+            let plain = simulate(&default_of(p)).unwrap();
+            assert_eq!(simulate(&s).unwrap().aerial, plain.aerial, "{p:?}");
+        }
+        let s = scenario(PresetId::LineEnd, Some(10.0), None, None);
+        assert!(validate(&s).is_empty());
+        let s = scenario(PresetId::DenseLs, None, None, Some(f64::NAN));
+        assert!(validate(&s).is_empty());
+        let s = scenario(PresetId::ContactArray, None, None, Some(1e9));
+        assert!(validate(&s).is_empty());
+    }
+
+    #[test]
+    fn a_cd_larger_than_the_pitch_is_fine_where_there_is_no_pitch() {
+        // CD 150 on an isolated line is unrelated to any pitch value.
+        let s = scenario(PresetId::IsoLine, Some(100.0), Some(150.0), None);
+        assert!(validate(&s).is_empty());
+    }
+
+    #[test]
+    fn nan_on_a_used_field_is_not_finite() {
+        let v = validate(&scenario(PresetId::LineEnd, None, None, Some(f64::NAN)));
+        assert_eq!(v.len(), 1);
+        assert_eq!(
+            v[0].error,
+            LithoError::NotFinite {
+                field: ParamField::Gap
+            }
+        );
+    }
+}
+
+fn in_range_scenario(preset: PresetId, a: f64, b: f64) -> Scenario {
+    // a and b in [0, 1] pick a point of each control's interval.
+    let at = |f: ParamField, t: f64| {
+        let spec = control(preset, f);
+        (spec.min + t * (spec.max - spec.min)).round()
+    };
+    let mut s = default_of(preset);
+    match preset {
+        PresetId::DenseLs | PresetId::ContactArray => {
+            let pitch = at(ParamField::Pitch, a);
+            let cd_spec = control(preset, ParamField::Cd);
+            // CD stays strictly below the pitch.
+            let cd_max = cd_spec.max.min(pitch - 1.0);
+            s.pitch_nm = Some(pitch);
+            s.cd_nm = Some((cd_spec.min + b * (cd_max - cd_spec.min)).round());
+        }
+        PresetId::IsoLine | PresetId::LShape => s.cd_nm = Some(at(ParamField::Cd, a)),
+        PresetId::LineEnd => {
+            s.cd_nm = Some(at(ParamField::Cd, a));
+            s.gap_nm = Some(at(ParamField::Gap, b));
+        }
+        _ => unreachable!("unknown preset"),
+    }
+    s
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(16))]
+
+    #[test]
+    fn dense_ls_in_range_dimensions_simulate(a in 0.0f64..=1.0, b in 0.0f64..=1.0) {
+        let s = in_range_scenario(PresetId::DenseLs, a, b);
+        prop_assert!(validate(&s).is_empty());
+        let out = simulate(&s);
+        prop_assert!(out.is_ok());
+        prop_assert!(out.unwrap().aerial.iter().all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn iso_line_in_range_dimensions_simulate(a in 0.0f64..=1.0) {
+        let s = in_range_scenario(PresetId::IsoLine, a, 0.0);
+        prop_assert!(validate(&s).is_empty());
+        prop_assert!(simulate(&s).is_ok());
+    }
+
+    #[test]
+    fn line_end_in_range_dimensions_simulate(a in 0.0f64..=1.0, b in 0.0f64..=1.0) {
+        let s = in_range_scenario(PresetId::LineEnd, a, b);
+        prop_assert!(validate(&s).is_empty());
+        prop_assert!(simulate(&s).is_ok());
+    }
+
+    #[test]
+    fn contact_array_in_range_dimensions_simulate(a in 0.0f64..=1.0, b in 0.0f64..=1.0) {
+        let s = in_range_scenario(PresetId::ContactArray, a, b);
+        prop_assert!(validate(&s).is_empty());
+        let out = simulate(&s);
+        prop_assert!(out.is_ok());
+        prop_assert!(out.unwrap().aerial.iter().all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn l_shape_in_range_dimensions_simulate(a in 0.0f64..=1.0) {
+        let s = in_range_scenario(PresetId::LShape, a, 0.0);
+        prop_assert!(validate(&s).is_empty());
+        prop_assert!(simulate(&s).is_ok());
+    }
+
+    #[test]
+    fn no_preset_panics_on_arbitrary_numbers(
+        which in 0usize..5,
+        p in prop_oneof![any::<f64>(), 0.0f64..1100.0],
+        c in prop_oneof![any::<f64>(), 0.0f64..900.0],
+        g in prop_oneof![any::<f64>(), 0.0f64..500.0],
+    ) {
+        let s = scenario(ALL[which], Some(p), Some(c), Some(g));
+        let v = validate(&s);
+        match simulate(&s) {
+            Ok(_) => prop_assert!(v.is_empty()),
+            Err(e) => prop_assert_eq!(e.len(), v.len()),
+        }
+    }
+}
