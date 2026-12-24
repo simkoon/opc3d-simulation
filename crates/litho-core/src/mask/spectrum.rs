@@ -11,7 +11,7 @@
 use super::Mask;
 use crate::grid::GridSpec;
 use crate::optics::OpticalConditions;
-use rustfft::num_complex::Complex32;
+use rustfft::num_complex::{Complex32, Complex64};
 
 /// Mask coefficients on the tile's frequency grid, in FFT order, `[iy][ix]` (C-03, C-05).
 ///
@@ -60,6 +60,24 @@ impl Spectrum {
     }
 }
 
+/// One-dimensional rectangle factor `(w/C) sinc(k w/C) exp(-2 pi i k c/C)`, in f64.
+///
+/// The phase turn count `k c / C` is reduced to `[0, 1)` before use (A7).
+fn rect_factor(k: i64, centre: f64, width: f64, cell: f64) -> Complex64 {
+    let z = k as f64 * width / cell;
+    let sinc = if z == 0.0 {
+        1.0
+    } else if z.fract() == 0.0 {
+        // sin(pi n) is exactly zero for integer n; avoid the 1e-16 residue.
+        0.0
+    } else {
+        (std::f64::consts::PI * z).sin() / (std::f64::consts::PI * z)
+    };
+    let t = k as f64 * centre / cell;
+    let turns = t - t.floor();
+    Complex64::from_polar(width / cell * sinc, -std::f64::consts::TAU * turns)
+}
+
 /// Fourier coefficients of the periodic extension of `mask` on `grid`'s tile.
 ///
 /// The tile is `grid.repeats()` copies of the mask cell, so cell harmonic `k`
@@ -69,14 +87,55 @@ impl Spectrum {
 ///
 /// Panics if the mask cell does not match the tile divided by the repeats.
 pub fn mask_spectrum(mask: &Mask, grid: &GridSpec, optics: &OpticalConditions) -> Spectrum {
-    todo!("{mask:?} {grid:?} {optics:?}")
+    let (nx, ny) = (grid.nx(), grid.ny());
+    let (rx, ry) = grid.repeats();
+    let (cx, cy) = mask.cell_nm();
+    assert!(
+        (cx * rx as f64 - grid.lx_nm()).abs() <= 1e-6 * grid.lx_nm()
+            && (cy * ry as f64 - grid.ly_nm()).abs() <= 1e-6 * grid.ly_nm(),
+        "mask cell does not match the grid tile"
+    );
+    let mut coeffs = vec![Complex32::new(0.0, 0.0); nx * ny];
+
+    // Band: frequencies the pupil can ever see, plus one index of margin, but
+    // never the Nyquist index (the largest signed index is (N - 1) / 2).
+    let fmax = optics.pupil_radius() * (1.0 + optics.sigma_out);
+    let band =
+        |l: f64, n: usize| -> i64 { ((fmax * l).ceil() as i64 + 1).min(((n - 1) / 2) as i64) };
+    let (bx, by) = (band(grid.lx_nm(), nx), band(grid.ly_nm(), ny));
+
+    let bg = mask.background();
+    for my in -by..=by {
+        if my % ry as i64 != 0 {
+            continue;
+        }
+        let ky = my / ry as i64;
+        for mx in -bx..=bx {
+            if mx % rx as i64 != 0 {
+                continue;
+            }
+            let kx = mx / rx as i64;
+            let mut a = Complex64::new(0.0, 0.0);
+            if kx == 0 && ky == 0 {
+                a += bg;
+            }
+            for r in mask.rects() {
+                let x = rect_factor(kx, (r.x0 + r.x1) / 2.0, r.x1 - r.x0, cx);
+                let y = rect_factor(ky, (r.y0 + r.y1) / 2.0, r.y1 - r.y0, cy);
+                a += (r.value - bg) * x * y;
+            }
+            let ix = mx.rem_euclid(nx as i64) as usize;
+            let iy = my.rem_euclid(ny as i64) as usize;
+            coeffs[iy * nx + ix] = Complex32::new(a.re as f32, a.im as f32);
+        }
+    }
+    Spectrum { nx, ny, coeffs }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::mask::Rect;
-    use rustfft::num_complex::Complex64;
 
     fn dense(pitch: f64, cd: f64) -> (Mask, GridSpec) {
         let o = OpticalConditions::ICCAD13;

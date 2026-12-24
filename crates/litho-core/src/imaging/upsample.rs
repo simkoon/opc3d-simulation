@@ -7,6 +7,16 @@
 //! ringing, which interpolation cannot do. The Nyquist index of an even-sized
 //! grid is dropped (it carries no band-limited content here).
 
+use super::fft2::Fft2;
+use rustfft::num_complex::Complex32;
+
+/// Forward transform of a real image into the coefficient spectrum (C-02).
+fn to_spectrum(i: &[f32], nx: usize, ny: usize) -> Vec<Complex32> {
+    let mut c: Vec<Complex32> = i.iter().map(|&v| Complex32::new(v, 0.0)).collect();
+    Fft2::new(nx, ny).forward(&mut c);
+    c
+}
+
 /// Up-sample a real `nx` x `ny` image by an integer `factor` along each axis.
 ///
 /// Output pixel `j` is centred at `-L/2 + (j + 1/2) * px / factor` (C-04), so
@@ -16,7 +26,26 @@
 ///
 /// Panics if `i.len() != nx * ny` or `factor == 0`.
 pub fn fourier_upsample(i: &[f32], nx: usize, ny: usize, factor: usize) -> Vec<f32> {
-    todo!("{} {nx} {ny} {factor}", i.len())
+    assert_eq!(i.len(), nx * ny, "image size mismatch");
+    assert!(factor > 0, "factor must be positive");
+    let c = to_spectrum(i, nx, ny);
+    let (mx, my) = (nx * factor, ny * factor);
+    let mut d = vec![Complex32::new(0.0, 0.0); mx * my];
+    let (hx, hy) = (((nx - 1) / 2) as i64, ((ny - 1) / 2) as i64);
+    for ky in -hy..=hy {
+        for kx in -hx..=hx {
+            let src = c[ky.rem_euclid(ny as i64) as usize * nx + kx.rem_euclid(nx as i64) as usize];
+            // Moves the sample origin from the input pixel centres to the output pixel centres.
+            let ang = std::f64::consts::PI
+                * (kx as f64 * (1.0 / mx as f64 - 1.0 / nx as f64)
+                    + ky as f64 * (1.0 / my as f64 - 1.0 / ny as f64));
+            let ph = Complex32::new(ang.cos() as f32, ang.sin() as f32);
+            d[ky.rem_euclid(my as i64) as usize * mx + kx.rem_euclid(mx as i64) as usize] =
+                src * ph;
+        }
+    }
+    Fft2::new(mx, my).inverse(&mut d);
+    d.iter().map(|z| z.re).collect()
 }
 
 /// Evaluate the band-limited interpolant of `i` at `(x_nm, y_nm)`, measured
@@ -34,7 +63,21 @@ pub fn sample_bandlimited(
     x_nm: f64,
     y_nm: f64,
 ) -> f32 {
-    todo!("{} {nx} {ny} {lx_nm} {ly_nm} {x_nm} {y_nm}", i.len())
+    assert_eq!(i.len(), nx * ny, "image size mismatch");
+    let c = to_spectrum(i, nx, ny);
+    let (hx, hy) = (((nx - 1) / 2) as i64, ((ny - 1) / 2) as i64);
+    let mut sum = 0.0f64;
+    for ky in -hy..=hy {
+        for kx in -hx..=hx {
+            let v = c[ky.rem_euclid(ny as i64) as usize * nx + kx.rem_euclid(nx as i64) as usize];
+            // Undo the pixel-centre phase (C-04), then synthesize at (x, y).
+            let ang = std::f64::consts::TAU * (kx as f64 * x_nm / lx_nm + ky as f64 * y_nm / ly_nm)
+                - std::f64::consts::PI
+                    * (kx as f64 * (1.0 / nx as f64 - 1.0) + ky as f64 * (1.0 / ny as f64 - 1.0));
+            sum += v.re as f64 * ang.cos() - v.im as f64 * ang.sin();
+        }
+    }
+    sum as f32
 }
 
 #[cfg(test)]

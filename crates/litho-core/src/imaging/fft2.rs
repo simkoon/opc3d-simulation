@@ -27,17 +27,65 @@ pub struct Fft2 {
 impl Fft2 {
     /// Plan transforms for an `nx` x `ny` grid.
     pub fn new(nx: usize, ny: usize) -> Self {
-        todo!("{nx} {ny}")
+        assert!(nx > 0 && ny > 0, "fft grid must be non-empty");
+        let mut planner = FftPlanner::<f32>::new();
+        let row = planner.plan_fft_forward(nx);
+        let col = planner.plan_fft_forward(ny);
+        let inverse_row = planner.plan_fft_inverse(nx);
+        let inverse_col = planner.plan_fft_inverse(ny);
+        let scratch_len = [&row, &col, &inverse_row, &inverse_col]
+            .iter()
+            .map(|f| f.get_inplace_scratch_len())
+            .max()
+            .unwrap_or(0);
+        Self {
+            nx,
+            ny,
+            row,
+            col,
+            inverse_row,
+            inverse_col,
+            scratch: vec![Complex32::new(0.0, 0.0); scratch_len],
+            transposed: vec![Complex32::new(0.0, 0.0); nx * ny],
+        }
+    }
+
+    fn transform(&mut self, buf: &mut [Complex32], inverse: bool) {
+        let (nx, ny) = (self.nx, self.ny);
+        assert_eq!(buf.len(), nx * ny, "fft buffer size mismatch");
+        let (row, col) = if inverse {
+            (&self.inverse_row, &self.inverse_col)
+        } else {
+            (&self.row, &self.col)
+        };
+        // Rows (along x): contiguous chunks of length nx.
+        row.process_with_scratch(buf, &mut self.scratch);
+        // Columns (along y): transpose, transform rows of length ny, transpose back.
+        for iy in 0..ny {
+            for ix in 0..nx {
+                self.transposed[ix * ny + iy] = buf[iy * nx + ix];
+            }
+        }
+        col.process_with_scratch(&mut self.transposed, &mut self.scratch);
+        for iy in 0..ny {
+            for ix in 0..nx {
+                buf[iy * nx + ix] = self.transposed[ix * ny + iy];
+            }
+        }
     }
 
     /// In-place forward transform with `1/(nx*ny)` scaling (DC = mean).
     pub fn forward(&mut self, buf: &mut [Complex32]) {
-        todo!("{}", buf.len())
+        self.transform(buf, false);
+        let s = 1.0 / (self.nx * self.ny) as f32;
+        for v in buf.iter_mut() {
+            *v *= s;
+        }
     }
 
     /// In-place inverse transform, unscaled.
     pub fn inverse(&mut self, buf: &mut [Complex32]) {
-        todo!("{}", buf.len())
+        self.transform(buf, true);
     }
 }
 
@@ -49,11 +97,6 @@ pub fn fft2_forward(buf: &mut [Complex32], nx: usize, ny: usize) {
 /// One-shot inverse transform; see [`Fft2::inverse`].
 pub fn fft2_inverse(buf: &mut [Complex32], nx: usize, ny: usize) {
     Fft2::new(nx, ny).inverse(buf);
-}
-
-#[allow(dead_code)]
-fn _plan_marker() -> FftPlanner<f32> {
-    FftPlanner::new()
 }
 
 #[cfg(test)]

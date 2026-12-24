@@ -42,7 +42,40 @@ impl Mask {
         rects: Vec<Rect>,
         cell_nm: (f64, f64),
     ) -> Result<Mask, LithoError> {
-        todo!("{background:?} {rects:?} {cell_nm:?}")
+        let (cx, cy) = cell_nm;
+        assert!(
+            cx.is_finite() && cy.is_finite() && cx > 0.0 && cy > 0.0,
+            "mask cell must be positive and finite"
+        );
+        assert!(rects.len() <= MAX_RECTS, "too many mask rectangles");
+        // Slack for edges that sit exactly on the cell boundary after rounding.
+        let (hx, hy) = (cx / 2.0 * (1.0 + 1e-9), cy / 2.0 * (1.0 + 1e-9));
+        for r in &rects {
+            assert!(
+                r.x0.is_finite() && r.y0.is_finite() && r.x1.is_finite() && r.y1.is_finite(),
+                "rectangle edges must be finite"
+            );
+            assert!(
+                r.x0 < r.x1 && r.y0 < r.y1,
+                "rectangle must have positive area"
+            );
+            assert!(
+                r.x0 >= -hx && r.x1 <= hx && r.y0 >= -hy && r.y1 <= hy,
+                "rectangle leaves the cell"
+            );
+        }
+        for (a, ra) in rects.iter().enumerate() {
+            for (b, rb) in rects.iter().enumerate().skip(a + 1) {
+                if ra.overlaps(rb) {
+                    return Err(LithoError::OverlappingFeatures { a, b });
+                }
+            }
+        }
+        Ok(Mask {
+            background,
+            rects,
+            cell_nm,
+        })
     }
 
     /// Complex transmission outside every rectangle.

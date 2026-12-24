@@ -21,7 +21,9 @@ use rustfft::num_complex::Complex32;
 /// unnormalized inverse FFT over `a_m * exp(i pi m (1/N - 1))`. The indices
 /// are the signed frequency indices, not the wrapped FFT-order ones.
 pub fn sample_phase(mx: i64, my: i64, nx: usize, ny: usize) -> Complex32 {
-    todo!("{mx} {my} {nx} {ny}")
+    let ang = std::f64::consts::PI
+        * (mx as f64 * (1.0 / nx as f64 - 1.0) + my as f64 * (1.0 / ny as f64 - 1.0));
+    Complex32::new(ang.cos() as f32, ang.sin() as f32)
 }
 
 #[cfg(test)]

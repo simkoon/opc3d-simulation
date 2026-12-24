@@ -10,9 +10,12 @@
 //! same f32 order as the image, so a clear field is exactly 1.0 even if some
 //! source points fall outside the pupil.
 
+use super::fft2::Fft2;
+use super::sample_phase;
 use crate::grid::GridSpec;
 use crate::mask::Spectrum;
-use crate::optics::{OpticalConditions, SourcePoint};
+use crate::optics::{OpticalConditions, SourcePoint, pupil_contains};
+use rustfft::num_complex::Complex32;
 
 /// Aerial intensity on the grid, `[iy][ix]` row-major, clear field = 1.0.
 ///
@@ -27,7 +30,65 @@ pub fn abbe_aerial(
     sources: &[SourcePoint],
     optics: &OpticalConditions,
 ) -> Vec<f32> {
-    todo!("{spectrum:?} {grid:?} {} {optics:?}", sources.len())
+    let (nx, ny) = (grid.nx(), grid.ny());
+    assert!(
+        spectrum.nx() == nx && spectrum.ny() == ny,
+        "spectrum size does not match the grid"
+    );
+    let rp = optics.pupil_radius();
+    let (lx, ly) = (grid.lx_nm(), grid.ly_nm());
+
+    // Non-zero coefficients with the pixel-centre phase (C-04) folded in. They do not
+    // depend on the source point, so only the pupil test runs inside the source loop.
+    let mut entries: Vec<(usize, f64, f64, Complex32)> = Vec::new();
+    let (hx, hy) = (((nx - 1) / 2) as i64, ((ny - 1) / 2) as i64);
+    for my in -hy..=hy {
+        for mx in -hx..=hx {
+            let a = spectrum.at(mx, my);
+            if a.re == 0.0 && a.im == 0.0 {
+                continue;
+            }
+            let idx = my.rem_euclid(ny as i64) as usize * nx + mx.rem_euclid(nx as i64) as usize;
+            entries.push((
+                idx,
+                mx as f64 / lx,
+                my as f64 / ly,
+                a * sample_phase(mx, my, nx, ny),
+            ));
+        }
+    }
+
+    let mut fft = Fft2::new(nx, ny);
+    let mut buf = vec![Complex32::new(0.0, 0.0); nx * ny];
+    let mut acc = vec![0.0f32; nx * ny];
+    let mut clear = 0.0f32;
+    for s in sources {
+        let w = s.w as f32;
+        if pupil_contains(s.fx, s.fy, rp) {
+            clear += w;
+        }
+        buf.fill(Complex32::new(0.0, 0.0));
+        let mut any = false;
+        for &(idx, fx, fy, a) in &entries {
+            if pupil_contains(fx + s.fx, fy + s.fy, rp) {
+                buf[idx] = a;
+                any = true;
+            }
+        }
+        if !any {
+            continue;
+        }
+        fft.inverse(&mut buf);
+        for (o, e) in acc.iter_mut().zip(&buf) {
+            *o += w * e.norm_sqr();
+        }
+    }
+    if clear > 0.0 {
+        for v in &mut acc {
+            *v /= clear;
+        }
+    }
+    acc
 }
 
 #[cfg(test)]
