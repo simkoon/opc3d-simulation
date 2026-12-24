@@ -1,14 +1,18 @@
 //! Imaging: Abbe aerial image, FFT entry point, Fourier up-sampling.
 //!
 //! see docs/CONVENTIONS.md C-01 .. C-05 for sign, normalization, axis order,
-//! sample position and frequency conventions.
+//! sample position and frequency conventions, and C-09 for the SOCS kernel path.
 
 pub mod abbe;
 pub mod fft2;
+pub mod kernel_bank;
+pub mod socs;
 pub mod upsample;
 
 pub use abbe::abbe_aerial;
 pub use fft2::{Fft2, fft2_forward, fft2_inverse};
+pub use kernel_bank::{KernelBank, SocsError};
+pub use socs::{MAX_SOCS_PAD_N, socs_aerial};
 pub use upsample::{fourier_upsample, sample_bandlimited};
 
 use rustfft::num_complex::Complex32;
