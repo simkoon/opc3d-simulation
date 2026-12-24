@@ -1,0 +1,402 @@
+{
+  "schema_version": 1,
+  "verification_scope": "These fixtures verify the conventions of the index space (FFT sign, normalization, axis and row order, rasterization, kernel placement); the nm scale (f = m/L, cutoff pitch, interference period) is not verified by them and belongs to the analytic tests.",
+  "synthetic": "hand-drawn binary masks, not ICCAD-13 layouts",
+  "rect_convention": "half-open pixel ranges [x0, x1) x [y0, y1); arrays are [row = y][col = x]",
+  "grid": {
+    "mask_h": 256,
+    "mask_w": 256,
+    "guard": 64,
+    "padded": 384,
+    "px_nm": 4,
+    "px_nm_note": "px_nm is only a label of this repository and is not used by the computation; the OPC Studio metadata calls a pixel 1 nm, and neither value enters the kernel path."
+  },
+  "kernel": {
+    "bank": "kernels/focus_n24.bin",
+    "n_kernels": 24,
+    "sha256": "28c6e05876cc3071f68dd9c0a0f9446d08400e761c1b5122dc4eaf7172c6d731"
+  },
+  "dose": 1.0,
+  "clear_field_reference": 0.9515371524838473,
+  "generator": {
+    "script": "tools/golden/make_fixtures.py",
+    "opc_studio_commit": "1674c32e1479fd7e788d24c2194d64f2014df94b",
+    "opc_studio_tracked_files_clean": true,
+    "torch": "2.12.0",
+    "numpy": "2.4.4",
+    "python": "3.14.3"
+  },
+  "fixtures": [
+    {
+      "name": "dense_ls",
+      "background": 1,
+      "rects": [
+        {
+          "x0": 1,
+          "y0": 0,
+          "x1": 16,
+          "y1": 256,
+          "value": 0
+        },
+        {
+          "x0": 31,
+          "y0": 0,
+          "x1": 46,
+          "y1": 256,
+          "value": 0
+        },
+        {
+          "x0": 61,
+          "y0": 0,
+          "x1": 76,
+          "y1": 256,
+          "value": 0
+        },
+        {
+          "x0": 91,
+          "y0": 0,
+          "x1": 106,
+          "y1": 256,
+          "value": 0
+        },
+        {
+          "x0": 121,
+          "y0": 0,
+          "x1": 136,
+          "y1": 256,
+          "value": 0
+        },
+        {
+          "x0": 151,
+          "y0": 0,
+          "x1": 166,
+          "y1": 256,
+          "value": 0
+        },
+        {
+          "x0": 181,
+          "y0": 0,
+          "x1": 196,
+          "y1": 256,
+          "value": 0
+        },
+        {
+          "x0": 211,
+          "y0": 0,
+          "x1": 226,
+          "y1": 256,
+          "value": 0
+        },
+        {
+          "x0": 241,
+          "y0": 0,
+          "x1": 256,
+          "y1": 256,
+          "value": 0
+        }
+      ],
+      "dims_nm": "9 vertical chrome lines, CD 60 nm (15 px), pitch 120 nm (30 px), full height",
+      "note": "bright field, dense lines and spaces",
+      "output": {
+        "file": "dense_ls.f32",
+        "shape": [
+          256,
+          256
+        ],
+        "dtype": "float32",
+        "endian": "little",
+        "sha256": "7fbb987a991aa1d9fee074869b9c92e1daec0550c0f7e37e900a4537aa05b017",
+        "peak": 0.4723532795906067,
+        "min": 0.006234460510313511
+      }
+    },
+    {
+      "name": "iso_line",
+      "background": 1,
+      "rects": [
+        {
+          "x0": 121,
+          "y0": 0,
+          "x1": 136,
+          "y1": 256,
+          "value": 0
+        }
+      ],
+      "dims_nm": "one vertical chrome line, CD 60 nm (15 px), full height",
+      "note": "bright field, isolated line",
+      "output": {
+        "file": "iso_line.f32",
+        "shape": [
+          256,
+          256
+        ],
+        "dtype": "float32",
+        "endian": "little",
+        "sha256": "12bd603f06c4e5197e02bac02abadce304dea9602185b18c3609256e35b5a3e6",
+        "peak": 1.0238205194473267,
+        "min": 0.07022073119878769
+      }
+    },
+    {
+      "name": "line_end",
+      "background": 1,
+      "rects": [
+        {
+          "x0": 121,
+          "y0": 0,
+          "x1": 136,
+          "y1": 115,
+          "value": 0
+        },
+        {
+          "x0": 121,
+          "y0": 140,
+          "x1": 136,
+          "y1": 256,
+          "value": 0
+        }
+      ],
+      "dims_nm": "two collinear chrome lines, CD 60 nm (15 px), tip-to-tip gap 100 nm (25 px)",
+      "note": "bright field, tip-to-tip",
+      "output": {
+        "file": "line_end.f32",
+        "shape": [
+          256,
+          256
+        ],
+        "dtype": "float32",
+        "endian": "little",
+        "sha256": "6b9a858b4529fb9837a89008d95fe10fba62e5c491552cc3a46866c5333947dc",
+        "peak": 1.0174171924591064,
+        "min": 0.06977894902229309
+      }
+    },
+    {
+      "name": "contact_array",
+      "background": 0,
+      "rects": [
+        {
+          "x0": 76,
+          "y0": 76,
+          "x1": 91,
+          "y1": 91,
+          "value": 1
+        },
+        {
+          "x0": 106,
+          "y0": 76,
+          "x1": 121,
+          "y1": 91,
+          "value": 1
+        },
+        {
+          "x0": 136,
+          "y0": 76,
+          "x1": 151,
+          "y1": 91,
+          "value": 1
+        },
+        {
+          "x0": 166,
+          "y0": 76,
+          "x1": 181,
+          "y1": 91,
+          "value": 1
+        },
+        {
+          "x0": 76,
+          "y0": 106,
+          "x1": 91,
+          "y1": 121,
+          "value": 1
+        },
+        {
+          "x0": 106,
+          "y0": 106,
+          "x1": 121,
+          "y1": 121,
+          "value": 1
+        },
+        {
+          "x0": 136,
+          "y0": 106,
+          "x1": 151,
+          "y1": 121,
+          "value": 1
+        },
+        {
+          "x0": 166,
+          "y0": 106,
+          "x1": 181,
+          "y1": 121,
+          "value": 1
+        },
+        {
+          "x0": 76,
+          "y0": 136,
+          "x1": 91,
+          "y1": 151,
+          "value": 1
+        },
+        {
+          "x0": 106,
+          "y0": 136,
+          "x1": 121,
+          "y1": 151,
+          "value": 1
+        },
+        {
+          "x0": 136,
+          "y0": 136,
+          "x1": 151,
+          "y1": 151,
+          "value": 1
+        },
+        {
+          "x0": 166,
+          "y0": 136,
+          "x1": 181,
+          "y1": 151,
+          "value": 1
+        },
+        {
+          "x0": 76,
+          "y0": 166,
+          "x1": 91,
+          "y1": 181,
+          "value": 1
+        },
+        {
+          "x0": 106,
+          "y0": 166,
+          "x1": 121,
+          "y1": 181,
+          "value": 1
+        },
+        {
+          "x0": 136,
+          "y0": 166,
+          "x1": 151,
+          "y1": 181,
+          "value": 1
+        },
+        {
+          "x0": 166,
+          "y0": 166,
+          "x1": 181,
+          "y1": 181,
+          "value": 1
+        }
+      ],
+      "dims_nm": "4 x 4 clear holes, 60 nm (15 px) square, pitch 120 nm (30 px)",
+      "note": "dark field, contact array",
+      "output": {
+        "file": "contact_array.f32",
+        "shape": [
+          256,
+          256
+        ],
+        "dtype": "float32",
+        "endian": "little",
+        "sha256": "d491aea3eb93192cfc6ed8a3bb1a893148e9066be8b92361dce8b5f99d2e37b1",
+        "peak": 0.15735846757888794,
+        "min": 3.4522108762757853e-06
+      }
+    },
+    {
+      "name": "l_shape",
+      "background": 1,
+      "rects": [
+        {
+          "x0": 113,
+          "y0": 128,
+          "x1": 128,
+          "y1": 253,
+          "value": 0
+        },
+        {
+          "x0": 113,
+          "y0": 113,
+          "x1": 190,
+          "y1": 128,
+          "value": 0
+        }
+      ],
+      "dims_nm": "L of two chrome rectangles: vertical arm 60 x 500 nm (15 x 125 px), horizontal arm 308 x 60 nm (77 x 15 px)",
+      "note": "bright field. The app default for the horizontal arm is 250 nm, which is not a whole multiple of the 4 nm pixel, so the horizontal arm extends 248 nm (62 px) beyond the vertical arm; a golden fixture must be a binary mask with integer pixel edges, and the kernel path only checks conventions, so the difference does not change the meaning",
+      "output": {
+        "file": "l_shape.f32",
+        "shape": [
+          256,
+          256
+        ],
+        "dtype": "float32",
+        "endian": "little",
+        "sha256": "df9c0ebf710ceb16f2bcbb75bd542d9970eab6f50b2d890fe33f375e43ef6875",
+        "peak": 1.029184103012085,
+        "min": 0.09771772474050522
+      }
+    },
+    {
+      "name": "l_shape_asym",
+      "background": 1,
+      "rects": [
+        {
+          "x0": 85,
+          "y0": 60,
+          "x1": 100,
+          "y1": 210,
+          "value": 0
+        },
+        {
+          "x0": 85,
+          "y0": 45,
+          "x1": 175,
+          "y1": 60,
+          "value": 0
+        }
+      ],
+      "dims_nm": "off-centre L: vertical arm 60 x 600 nm (15 x 150 px), horizontal arm 360 x 60 nm (90 x 15 px)",
+      "note": "bright field, asymmetric about both axes so that row flip and transpose are detectable",
+      "output": {
+        "file": "l_shape_asym.f32",
+        "shape": [
+          256,
+          256
+        ],
+        "dtype": "float32",
+        "endian": "little",
+        "sha256": "734d2b893eb829f144bfe0064bd78a9e667e64477e5eec38b628641251a8b225",
+        "peak": 1.0262457132339478,
+        "min": 0.09777087718248367
+      }
+    },
+    {
+      "name": "line_end_offcentre",
+      "background": 1,
+      "rects": [
+        {
+          "x0": 61,
+          "y0": 0,
+          "x1": 76,
+          "y1": 150,
+          "value": 0
+        }
+      ],
+      "dims_nm": "one chrome line, CD 60 nm (15 px), rows 0 to 150 (600 nm from the -y tile edge, then a tip), left of centre",
+      "note": "bright field, single line end, off-centre in x and y",
+      "output": {
+        "file": "line_end_offcentre.f32",
+        "shape": [
+          256,
+          256
+        ],
+        "dtype": "float32",
+        "endian": "little",
+        "sha256": "56fb0302f31b96b5cdac420328cf5c242d9d1da3a37a10eca4248130e91f5b62",
+        "peak": 1.0155291557312012,
+        "min": 0.07040110230445862
+      }
+    }
+  ]
+}

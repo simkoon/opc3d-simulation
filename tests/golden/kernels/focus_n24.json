@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "format": "LKB1",
+  "format_note": "little-endian: magic 'LKB1', u32 n, h, w, f32 scales[n], f32 (re, im) data[n][h][w] row-major, DC at (h // 2, w // 2)",
+  "source": {
+    "repository": "https://github.com/OpenOPC/OpenILT",
+    "commit": "dabb97c6ca3dfd159362e48273c436444c77353b",
+    "license": "MIT",
+    "copyright": "Copyright (c) 2023 Stanley Zheng",
+    "derived_from": [
+      "focus.pt",
+      "scales_focus.pt"
+    ],
+    "conversion": "first 24 kernels of the focus bank, re-serialized from torch complex64 [N,35,35] and float32 [N] tensors to the LKB1 byte layout; values are copied unchanged"
+  },
+  "source_sha256": {
+    "shipped_kernels": "7d69dab93e6117a0a2197bcfd19e83e8c1696bd87a601b920c85768c3aed4c9e",
+    "shipped_scales": "e13082eac9a74e133ca069f31f6e83deb99f2eca1f4ff8a98afe0eae64724629",
+    "shipped_note": "recomputed by this script and equal to the values in PROVENANCE.md",
+    "upstream_kernels": "204bee39d8225c6d3cda52ea2d13b7c6f6cf4e4244de2ce960576d1bc741438f",
+    "upstream_scales": "4e6f6136d419bdf0b56e9b461471c72d97ab3ba582fa19fe65ffaf25d188dab6",
+    "upstream_note": "copied from PROVENANCE.md; the upstream raw files are not available here and were not recomputed"
+  },
+  "output": {
+    "file": "focus_n24.bin",
+    "sha256": "28c6e05876cc3071f68dd9c0a0f9446d08400e761c1b5122dc4eaf7172c6d731",
+    "size_bytes": 235312,
+    "shape": [
+      24,
+      35,
+      35
+    ],
+    "dtype": "complex64 kernels, float32 scales",
+    "endian": "little"
+  },
+  "clear_field_reference": 0.9515371524838473,
+  "clear_field_formula": "sum_i scale_i * |K_i(DC)|^2 with DC at (17, 17)",
+  "generator": {
+    "script": "tools/golden/export_kernels.py",
+    "torch": "2.12.0",
+    "numpy": "2.4.4"
+  }
+}
