@@ -1,1 +1,43 @@
 @import "tailwindcss";
+
+/* UI-SPEC 색 토큰. 밝은 테마 하나만 둔다. 외부 글꼴은 내려받지 않는다. */
+@theme {
+  --color-page: #ffffff;
+  --color-secondary: #f1f4f8;
+  --color-accent: #1d4ed8;
+  --color-error: #b42318;
+  --color-ink: #0f172a;
+  --color-ink-secondary: #475569;
+  --color-line: #cbd5e1;
+  --color-line-control: #64748b;
+
+  --font-sans:
+    system-ui, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR",
+    "Malgun Gothic", sans-serif;
+
+  /* 글자 크기는 4개: Body 14, Label 12, Heading 18, Display 24 */
+  --text-body: 14px;
+  --text-body--line-height: 1.5;
+  --text-label: 12px;
+  --text-label--line-height: 1.5;
+  --text-heading: 18px;
+  --text-heading--line-height: 1.2;
+  --text-display: 24px;
+  --text-display--line-height: 1.2;
+}
+
+html {
+  color-scheme: light;
+}
+
+body {
+  margin: 0;
+  background: var(--color-page);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: 1.5;
+  font-weight: 400;
+  /* 값이 바뀔 때 자릿수 폭이 흔들리지 않게 한다. */
+  font-variant-numeric: tabular-nums;
+}

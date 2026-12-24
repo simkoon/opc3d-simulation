@@ -1,10 +1,14 @@
 import { createRoot } from "react-dom/client";
+import { App } from "./App";
+import { t } from "./i18n/t";
 import "./index.css";
+import { startEngine } from "./store/simStore";
 
 const container = document.getElementById("root");
 if (!container) {
   throw new Error("#root element not found");
 }
 
-// 화면 문자열 없음(D-19). 앱 본체는 이후 plan이 채운다.
-createRoot(container).render(null);
+document.title = t("app.title");
+createRoot(container).render(<App />);
+startEngine();
