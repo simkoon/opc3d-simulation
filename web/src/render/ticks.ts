@@ -23,10 +23,15 @@ function stepValues(kMin: number, kMax: number): number[] {
 }
 
 function ticksFor(min: number, max: number, step: number): number[] {
-  const first = Math.ceil(min / step - 1e-9);
-  const last = Math.floor(max / step + 1e-9);
+  // 나눗셈의 반올림 오차로 경계가 한 칸 어긋날 수 있어 양쪽에 한 칸씩 여유를 두고 거른다.
+  // 거르는 비교는 정확하므로 눈금은 항상 [min, max] 안에 있다.
+  const first = Math.ceil(min / step) - 1;
+  const last = Math.floor(max / step) + 1;
   const ticks: number[] = [];
-  for (let i = first; i <= last; i++) ticks.push(clean(i * step));
+  for (let i = first; i <= last; i++) {
+    const v = clean(i * step);
+    if (v >= min && v <= max) ticks.push(v);
+  }
   return ticks;
 }
 

@@ -67,8 +67,18 @@ describe("niceTicks", () => {
         for (let k = -2; k <= 5; k++) {
           for (const m of [1, 2, 5]) {
             const step = m * 10 ** k;
-            const n =
-              Math.floor(max / step + 1e-9) - Math.ceil(min / step - 1e-9) + 1;
+            // 4~6개가 될 수 없는 간격(폭/간격이 3 미만이거나 8 초과)은 세지 않는다.
+            const ratio = (max - min) / step;
+            if (ratio < 3 || ratio > 8) continue;
+            let n = 0;
+            for (
+              let i = Math.ceil(min / step) - 1;
+              i <= Math.floor(max / step) + 1;
+              i++
+            ) {
+              const v = Number((i * step).toPrecision(12));
+              if (v >= min && v <= max) n++;
+            }
             if (n >= 4 && n <= 6) canMakeFourToSix = true;
           }
         }
