@@ -13,11 +13,13 @@ const itemClass = `min-h-11 min-w-11 border border-line-control px-4 text-body f
 /**
  * 본문 맨 위의 한 줄. 두 패널이 공유하는 표시 영역을 바꾼다(관심 영역 또는 계산 타일 전체).
  * 타일 크기와 표시 크기는 결과 메타와 표시 영역에서만 온다. 휠, 드래그, 핀치 확대는 없다(D-03).
+ * 계산되지 않음 상태에서 캡션의 크기는 마지막 유효 결과의 것이라고 글자로 덧붙인다.
  */
 export function ViewToolbar() {
   const viewMode = useSimStore((s) => s.viewMode);
   const setViewMode = useSimStore((s) => s.setViewMode);
   const meta = useSimStore((s) => s.meta);
+  const stale = useSimStore((s) => s.violations.length > 0);
   const view = useView();
 
   const tx = meta ? formatLength(meta.tile_nm[0]) : "";
@@ -74,6 +76,9 @@ export function ViewToolbar() {
       <div className="flex min-w-0 flex-wrap gap-x-3 text-label text-ink-secondary">
         <span data-testid="tile-caption">{caption}</span>
         <span data-testid="boundary-caption">{boundary}</span>
+        {stale && meta && (
+          <span data-testid="tile-caption-stale">{t("stats.stale")}</span>
+        )}
       </div>
     </div>
   );

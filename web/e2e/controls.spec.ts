@@ -151,3 +151,33 @@ test("(8) 값을 바꾸고 거부당하고 되돌리는 동안 콘솔에 error�
   await expect(page.getByTestId("badge-not-computed")).toHaveCount(0);
   // afterEach가 콘솔 error 목록이 비어 있음을 확인한다.
 });
+
+test("(9) 계산되지 않음 상태에서는 계산 정보와 타일 캡션에 마지막 유효 결과가 붙는다", async ({
+  page,
+}) => {
+  const infoStale = page.getByTestId("compute-info-stale");
+  const captionStale = page.getByTestId("tile-caption-stale");
+  await expect(infoStale).toHaveCount(0);
+  await expect(captionStale).toHaveCount(0);
+
+  await commit(page, "cd", "120");
+  await expect(page.getByTestId("badge-not-computed")).toBeVisible();
+  const statsStale = (await page.getByTestId("stats-stale").innerText()).trim();
+  await expect(infoStale).toBeVisible();
+  await expect(infoStale).toHaveText(statsStale);
+  await expect(captionStale).toBeVisible();
+  await expect(captionStale).toHaveText(statsStale);
+
+  await commit(page, "cd", "60");
+  await expect(page.getByTestId("badge-not-computed")).toHaveCount(0);
+  await expect(infoStale).toHaveCount(0);
+  await expect(captionStale).toHaveCount(0);
+});
+
+test("(10) 피치 59.996은 오류 문장에 그대로 보인다", async ({ page }) => {
+  await commit(page, "pitch", "59.996");
+  const error = page.getByTestId("control-pitch-error");
+  await expect(error).toContainText("59.996");
+  await expect(error).not.toContainText("피치 60 nm");
+  await expect(page.getByTestId("badge-not-computed")).toBeVisible();
+});

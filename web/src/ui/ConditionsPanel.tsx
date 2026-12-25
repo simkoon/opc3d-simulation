@@ -9,16 +9,22 @@ import { useSimStore } from "../store/simStore";
 function Row({
   label,
   testId,
+  stale = false,
   children,
 }: {
   label: string;
   testId?: string;
+  /** 직전 유효 결과의 값이면 흐린 글자색으로 보인다. */
+  stale?: boolean;
   children: ReactNode;
 }) {
   return (
     <div className="flex flex-col gap-px sm:flex-row sm:gap-4">
       <dt className="shrink-0 text-ink-secondary sm:w-32">{label}</dt>
-      <dd data-testid={testId} className="m-0 min-w-0 text-ink">
+      <dd
+        data-testid={testId}
+        className={`m-0 min-w-0 ${stale ? "text-ink-secondary" : "text-ink"}`}
+      >
         {children}
       </dd>
     </div>
@@ -84,19 +90,38 @@ function OpticalConditions({ meta }: { meta: Meta | null }) {
   );
 }
 
-function ComputeInfo({ meta }: { meta: Meta | null }) {
+function ComputeInfo({
+  meta,
+  stale,
+}: {
+  meta: Meta | null;
+  /** 계산되지 않음 상태: 통계 타일과 같이 마지막 유효 값을 흐리게 남기고 캡션을 붙인다. */
+  stale: boolean;
+}) {
   const none = t("compute.none");
+  // 보일 값이 없으면 "마지막 유효 결과"라고 말할 것도 없다.
+  const old = stale && meta !== null;
   return (
     <section
       data-testid="compute-info"
       aria-labelledby="compute-title"
       className="flex flex-col gap-2 bg-secondary px-4 py-4"
     >
-      <h2 id="compute-title" className="m-0 text-body font-semibold">
-        {t("compute.title")}
-      </h2>
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 id="compute-title" className="m-0 text-body font-semibold">
+          {t("compute.title")}
+        </h2>
+        {old && (
+          <span
+            data-testid="compute-info-stale"
+            className="text-label text-ink-secondary"
+          >
+            {t("stats.stale")}
+          </span>
+        )}
+      </div>
       <dl className="m-0 flex flex-col gap-1 text-body">
-        <Row label={t("compute.pixel")}>
+        <Row label={t("compute.pixel")} stale={old}>
           {meta
             ? t("compute.pixel.value", {
                 p: formatLength(meta.pixel_nm),
@@ -104,7 +129,7 @@ function ComputeInfo({ meta }: { meta: Meta | null }) {
               })
             : none}
         </Row>
-        <Row label={t("compute.grid")}>
+        <Row label={t("compute.grid")} stale={old}>
           {meta
             ? t("compute.grid.value", {
                 nx: formatDim(meta.grid[0]),
@@ -112,7 +137,7 @@ function ComputeInfo({ meta }: { meta: Meta | null }) {
               })
             : none}
         </Row>
-        <Row label={t("compute.tile")}>
+        <Row label={t("compute.tile")} stale={old}>
           {meta
             ? t("compute.tile.value", {
                 tx: formatLength(meta.tile_nm[0]),
@@ -120,7 +145,7 @@ function ComputeInfo({ meta }: { meta: Meta | null }) {
               })
             : none}
         </Row>
-        <Row label={t("compute.sources")}>
+        <Row label={t("compute.sources")} stale={old}>
           {meta
             ? t("compute.sources.value", { n: formatDim(meta.source_points) })
             : none}
@@ -130,13 +155,17 @@ function ComputeInfo({ meta }: { meta: Meta | null }) {
   );
 }
 
-/** 본문 맨 아래의 광학 조건과 계산 정보. 마지막 유효 결과의 meta를 보인다. */
+/**
+ * 본문 맨 아래의 광학 조건과 계산 정보. 마지막 유효 결과의 meta를 보인다.
+ * 광학 조건은 시나리오에 따라 달라지지 않으므로 계산되지 않음 표시는 계산 정보에만 붙인다.
+ */
 export function ConditionsPanel() {
   const meta = useSimStore((s) => s.meta);
+  const stale = useSimStore((s) => s.violations.length > 0);
   return (
     <div className="grid w-full min-w-0 grid-cols-1 gap-6 min-[900px]:grid-cols-2">
       <OpticalConditions meta={meta} />
-      <ComputeInfo meta={meta} />
+      <ComputeInfo meta={meta} stale={stale} />
     </div>
   );
 }

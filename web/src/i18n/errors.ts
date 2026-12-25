@@ -34,8 +34,9 @@ export function errorKey(code: Code): Key {
   }
 }
 
-// 계산 픽셀 같은 실수는 소수 2자리까지만 보인다. 부호 규약은 formatDim이 맡는다.
-const nm = (v: number): string => formatDim(Number(v.toFixed(2)));
+// 계산으로 나온 길이(계산 픽셀, 타일)만 소수 2자리까지 보인다. 사용자가 넣은 값과 그 범위는
+// 반올림하지 않고 formatDim에 그대로 넘긴다. 반올림하면 범위 안의 숫자를 보이며 범위 밖이라고 말한다.
+const computedNm = (v: number): string => formatDim(Number(v.toFixed(2)));
 
 /** 위반 하나를 문장으로 옮긴다. */
 export function violationMessage(v: Violation): string {
@@ -43,27 +44,27 @@ export function violationMessage(v: Violation): string {
   switch (e.code) {
     case "cd_not_less_than_pitch":
       return t("error.cd_not_less_than_pitch", {
-        cd_nm: nm(e.params.cd_nm),
-        pitch_nm: nm(e.params.pitch_nm),
+        cd_nm: formatDim(e.params.cd_nm),
+        pitch_nm: formatDim(e.params.pitch_nm),
       });
     case "out_of_range":
       return t("error.out_of_range", {
         field: t(fieldKey(e.params.field)),
-        value: nm(e.params.value),
-        min: nm(e.params.min),
-        max: nm(e.params.max),
+        value: formatDim(e.params.value),
+        min: formatDim(e.params.min),
+        max: formatDim(e.params.max),
       });
     case "not_finite":
       return t("error.not_finite", { field: t(fieldKey(e.params.field)) });
     case "pixel_too_coarse":
       return t("error.pixel_too_coarse", {
-        pixel_nm: nm(e.params.pixel_nm),
-        max_pixel_nm: nm(e.params.max_pixel_nm),
+        pixel_nm: computedNm(e.params.pixel_nm),
+        max_pixel_nm: computedNm(e.params.max_pixel_nm),
       });
     case "isolated_tile_too_small":
       return t("error.isolated_tile_too_small", {
-        tile_nm: nm(e.params.tile_nm),
-        min_tile_nm: nm(e.params.min_tile_nm),
+        tile_nm: computedNm(e.params.tile_nm),
+        min_tile_nm: computedNm(e.params.min_tile_nm),
       });
     case "grid_too_large":
       return t("error.grid_too_large", {

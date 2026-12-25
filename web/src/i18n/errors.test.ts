@@ -118,6 +118,34 @@ describe("violationMessage", () => {
     expect(violationMessage(samples[3])).toContain("35.74 nm");
   });
 
+  it("out_of_range의 입력값은 반올림하지 않고 그대로 보인다", () => {
+    const outOfRange = (value: number): string =>
+      violationMessage({
+        field: "pitch",
+        error: {
+          code: "out_of_range",
+          params: { field: "pitch", value, min: 60, max: 1000 },
+        },
+      });
+    const below = outOfRange(59.996);
+    expect(below).toContain("피치 59.996 nm");
+    expect(below).not.toContain("피치 60 nm");
+    const above = outOfRange(1000.004);
+    expect(above).toContain("피치 1000.004 nm");
+    expect(above).not.toContain("피치 1000 nm");
+  });
+
+  it("cd_not_less_than_pitch의 두 입력값은 다르게 보인다", () => {
+    const text = violationMessage({
+      field: "cd",
+      error: {
+        code: "cd_not_less_than_pitch",
+        params: { cd_nm: 120.004, pitch_nm: 120 },
+      },
+    });
+    expect(text).toContain("CD 120.004 nm, 피치 120 nm");
+  });
+
   it("알 수 없는 코드는 코드 이름이 든 error.unknown 문장이 된다", () => {
     const text = violationMessage({
       field: null,
