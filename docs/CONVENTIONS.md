@@ -103,7 +103,7 @@
 | `RASTER_PATH_AERIAL_ABS` | 2e-4 | 2.3e-5(고립 라인 CD 61) | 같은 격자와 같은 광원 144점에서 래스터 경로 aerial 대 해석 경로 aerial, clear field = 1. 출발값 1e-3은 실측의 44배라서 8.7배인 2e-4로 조였다(C-11) |
 | `GOLDEN_RTOL` | 1e-4 | 7종의 최대 `\|차\|/peak` 1.16e-6(iso_line), 가장 작은 값 6.9e-7(dense_ls) | SOCS 커널 경로 대 OPC Studio 골든의 픽셀별 상대 허용오차(통과 기준, C-09). 출발값 1e-4는 최대 차의 약 87배라서 "실측의 10배" 규칙보다 느슨하다. 이 plan은 `tolerances.rs`를 바꾸지 않았다. 변이 검사(가드, 커널 수, 행 뒤집기, 전치)는 최소 5.9e-3·peak로 어긋나 이 값으로도 구별된다 |
 | `GOLDEN_ATOL_REL_PEAK` | 1e-6 | 같은 측정(최대 `\|차\|/peak` 1.16e-6) | 골든 영상 최대값 대비 절대 바닥. 상대 항 `GOLDEN_RTOL·\|골든\|`이 큰 값에서 따로 허용하므로 최대 차 1.16e-6이 바닥 1e-6을 넘어도 통과한다. 출발값 |
-| `STATS_EXTREMA_ABS` | 1e-5 | 최대 2.55e-6(접점 배열 피치 160, CD 90, `stats_extrema.oracle_error_max`) | 보고한 `stats.min`/`stats.max` 대 조밀 재표본 오라클의 절대 차, clear field = 1, 오라클 시나리오 11개(C-13). 화면에 보이는 소수 넷째 자리 단위 1e-4의 10분의 1이고 f32 대 f64 상한 1e-5와 같다 |
+| `STATS_EXTREMA_ABS` | 1e-5 | 오라클 대비 최대 2.55e-6(접점 배열 피치 160, CD 90, `stats_extrema.oracle_error_max`), 전수 다듬기 대비 최대 4.71e-6(밀집 L/S 피치 200, CD 35, `preset_scan.pruned_vs_exhaustive_max`) | 보고한 `stats.min`/`stats.max` 대 조밀 재표본 오라클의 절대 차, clear field = 1, 오라클 시나리오 11개(C-13). 같은 값이 거친 스캔점에서 운영 경로 대 전수 다듬기 비교의 허용이기도 하다. 화면에 보이는 소수 넷째 자리 단위 1e-4의 10분의 1이고 f32 대 f64 상한 1e-5와 같다. 두 실측 가운데 큰 쪽의 10배를 넘지 않는다 |
 
 ### C-13 요약 통계
 
@@ -115,9 +115,12 @@
 - **테스트로 확인하는 것:** (다) 정확도. 오라클 시나리오 11개에서 보고값과 조밀 재표본 오라클의 차가 `STATS_EXTREMA_ABS` 이하임을 `stats_extrema` 테스트가 매번 확인하고, 가장 나쁜 값이 요약의 `stats_extrema.oracle_error_max`에 남는다. 구성상의 보장이 아니고 그 밖의 치수에서는 재지 않았다.
 - **방법 요약:** 후보는 표시 격자의 이산 국소 극값 전부다(전역 표본 극값 하나만이 아니다). 한 축을 따라 영상이 불변이면 그 축은 가운데 지수 하나만 본다. 후보를 2차 맞춤 추정으로 줄 세우고, 그 추정으로 만든 낙관적 한계가 지금까지의 최선에 못 미치는 후보만 건너뛰며, 나머지는 전체 삼각합에서 해석적 기울기와 헤시안으로 다듬는다. 건너뛰기에 쓰는 한계는 증명된 한계가 아니라 추정이다. 그래서 정확도를 (다)로 확인한다. 2차원 주기 패턴에서는 계수로 주기를 확인한 뒤 가운데 한 주기 근처만 후보 영역으로 쓴다. f32 영상의 단위 셀들은 서로 정확히 같지 않으므로 이 축소도 근사다. 마지막 끼움이 (가)와 (나)를 보장한다.
 - **화면과의 관계:** 통계 칸은 소수 4자리로 보인다. 허용오차 1e-5는 마지막 자리 단위(1e-4)의 10분의 1이다.
-- **한계:** 극값 하나에 다듬는 후보 수에 상한이 있다. 상한에 닿았는지는 진단값(`Extrema.truncated`)으로 드러난다.
+- **한계:** 극값 하나에 다듬는 후보 수에 상한이 있다. 상한에 닿았는지는 진단값(`Extrema.truncated`)으로 드러난다. 확인한 것은 둘이고 확인하지 않은 것은 하나다.
+  1. 상한: 오라클 시나리오 11개와 `preset_scan` 테스트가 계산하는 모든 점에서 상한에 닿은 일이 없음을 테스트가 매번 단언한다. 오라클 시나리오에서 다듬은 후보 수의 최댓값은 요약의 `stats_extrema.polished_max`에 있다.
+  2. 건너뛰기와 주기 축소: `preset_scan` 테스트의 거친 스캔점 전부에서 운영 경로의 극값을 전수 다듬기(타일 전체의 모든 후보를 다듬고 건너뛰기, 주기 축소, 상한을 쓰지 않는다. 축 불변 축소는 쓴다)와 비교해 차가 `STATS_EXTREMA_ABS` 이하임을 테스트가 매번 단언하고, 가장 큰 차가 요약의 `preset_scan.pruned_vs_exhaustive_max`에 있다.
+  3. 확인하지 않은 것: 스캔점 사이의 치수. 거기서는 건너뛰기와 주기 축소의 영향을 재지 않았고, 상한은 위 1의 점 밖에서 확인하지 않았다.
 - 코드 위치: `imaging/bandlimited.rs`(`BandLimited::extrema`), `presets.rs`(`simulate`).
-- 테스트: `stats_extrema::summary_statistics_match_the_dense_oracle`, `stats_extrema::summary_statistics_are_ordered_and_bound_the_display_grid`, `stats_extrema::clamp_only_statistics_miss_the_true_extrema`(음성 대조: 표시 표본 극값에 기준점만 끼우는 구현은 정확도를 통과하지 못한다), `preset_scan::the_scan_covers_every_preset_and_the_display_ceiling_has_headroom`(전 스캔점의 순서).
+- 테스트: `stats_extrema::summary_statistics_match_the_dense_oracle`, `stats_extrema::summary_statistics_are_ordered_and_bound_the_display_grid`, `stats_extrema::clamp_only_statistics_miss_the_true_extrema`(음성 대조: 표시 표본 극값에 기준점만 끼우는 구현은 정확도를 통과하지 못한다), `preset_scan::the_scan_covers_every_preset_and_the_display_ceiling_has_headroom`(거친 스캔점의 순서, 계산하는 모든 점의 상한), `preset_scan::the_operating_path_matches_the_exhaustive_refinement_on_every_coarse_scan_point`(운영 경로 대 전수 다듬기), `stats_extrema::the_refinement_never_hits_its_polish_cap`(상한과 영역 축소).
 
 ## 불일치 처리 순서
 
