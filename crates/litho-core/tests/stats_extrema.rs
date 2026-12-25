@@ -195,8 +195,8 @@ fn dense_extremum(
     let mut largest_gain = 0.0f64;
     // 1차원 절단은 v 방향 이웃도 확대도 없다.
     let v_reach: &[usize] = if mv == 1 { &[0] } else { &[mv - 1, 0, 1] };
-    for i in 0..mv {
-        for j in 0..mu {
+    for (i, &v0) in vs.iter().enumerate() {
+        for (j, &u0) in us.iter().enumerate() {
             let value = at(i, j);
             if value > lowest + WINDOW {
                 continue;
@@ -209,7 +209,7 @@ fn dense_extremum(
             if !local {
                 continue;
             }
-            let (mut u, mut v, mut found) = (us[j], vs[i], value);
+            let (mut u, mut v, mut found) = (u0, v0, value);
             let mut step_u = 1.0 / mu as f64;
             let mut step_v = if mv == 1 { 0.0 } else { 1.0 / mv as f64 };
             for _ in 0..ZOOMS {
