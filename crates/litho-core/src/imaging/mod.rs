@@ -4,12 +4,14 @@
 //! sample position and frequency conventions, and C-09 for the SOCS kernel path.
 
 pub mod abbe;
+pub mod bandlimited;
 pub mod fft2;
 pub mod kernel_bank;
 pub mod socs;
 pub mod upsample;
 
 pub use abbe::abbe_aerial;
+pub use bandlimited::BandLimited;
 pub use fft2::{Fft2, fft2_forward, fft2_inverse};
 pub use kernel_bank::{KernelBank, SocsError};
 pub use socs::{MAX_SOCS_PAD_N, socs_aerial};

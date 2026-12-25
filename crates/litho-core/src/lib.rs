@@ -18,7 +18,7 @@ pub use grid::{
     PERIODIC_TILE_TARGET_NM, TileKind, smooth_ceil,
 };
 pub use imaging::{
-    KernelBank, MAX_SOCS_PAD_N, SocsError, abbe_aerial, fft2_forward, fft2_inverse,
+    BandLimited, KernelBank, MAX_SOCS_PAD_N, SocsError, abbe_aerial, fft2_forward, fft2_inverse,
     fourier_upsample, sample_bandlimited, sample_phase, socs_aerial,
 };
 pub use mask::{MAX_RECTS, Mask, Rect, Spectrum, mask_spectrum, rasterize, spectrum_from_raster};
