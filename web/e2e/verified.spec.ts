@@ -59,3 +59,23 @@ test("(6) 콘솔에 error가 없다", async ({ page }) => {
   await expect(page.getByTestId("plot-aerial").locator("canvas")).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("(7) 범례의 상한이 함께 배포되는 검증 요약의 스캔 최댓값보다 크다", async ({
+  page,
+}) => {
+  await page.goto("./");
+  // 앱과 같은 기준 주소 아래의 요약 파일. README의 표가 가리키는 값과 같은 파일이다.
+  const response = await page.request.get("./validation/summary.json");
+  expect(response.status()).toBe(200);
+  const summary = (await response.json()) as {
+    tests: { id: string; value: number; status: string }[];
+  };
+  const entry = (id: string) => summary.tests.find((t) => t.id === id);
+  const label = page.getByTestId("legend-max-label");
+  await expect(label).toBeVisible();
+  const ceiling = Number(await label.innerText());
+  const scan = entry("preset_scan.max_intensity");
+  expect(scan, "요약에 preset_scan.max_intensity가 없다").toBeDefined();
+  expect(scan?.value).toBeLessThan(ceiling);
+  expect(entry("preset_scan.display_max_headroom")?.status).toBe("pass");
+});
