@@ -103,7 +103,7 @@
 | `RASTER_PATH_AERIAL_ABS` | 2e-4 | 2.3e-5(고립 라인 CD 61) | 같은 격자와 같은 광원 144점에서 래스터 경로 aerial 대 해석 경로 aerial, clear field = 1. 출발값 1e-3은 실측의 44배라서 8.7배인 2e-4로 조였다(C-11) |
 | `GOLDEN_RTOL` | 1e-4 | 7종의 최대 `\|차\|/peak` 1.16e-6(iso_line), 가장 작은 값 6.9e-7(dense_ls) | SOCS 커널 경로 대 OPC Studio 골든의 픽셀별 상대 허용오차(통과 기준, C-09). 출발값 1e-4는 최대 차의 약 87배라서 "실측의 10배" 규칙보다 느슨하다. 이 plan은 `tolerances.rs`를 바꾸지 않았다. 변이 검사(가드, 커널 수, 행 뒤집기, 전치)는 최소 5.9e-3·peak로 어긋나 이 값으로도 구별된다 |
 | `GOLDEN_ATOL_REL_PEAK` | 1e-6 | 같은 측정(최대 `\|차\|/peak` 1.16e-6) | 골든 영상 최대값 대비 절대 바닥. 상대 항 `GOLDEN_RTOL·\|골든\|`이 큰 값에서 따로 허용하므로 최대 차 1.16e-6이 바닥 1e-6을 넘어도 통과한다. 출발값 |
-| `STATS_EXTREMA_ABS` | 1e-5 | 아직 없음(고친 엔진에서 `stats_extrema.oracle_error_max`로 채운다) | 보고한 `stats.min`/`stats.max` 대 조밀 재표본 오라클의 절대 차, clear field = 1, 오라클 시나리오 11개(C-13). 화면에 보이는 소수 넷째 자리 단위 1e-4의 10분의 1이고 f32 대 f64 상한 1e-5와 같다 |
+| `STATS_EXTREMA_ABS` | 1e-5 | 최대 2.55e-6(접점 배열 피치 160, CD 90, `stats_extrema.oracle_error_max`) | 보고한 `stats.min`/`stats.max` 대 조밀 재표본 오라클의 절대 차, clear field = 1, 오라클 시나리오 11개(C-13). 화면에 보이는 소수 넷째 자리 단위 1e-4의 10분의 1이고 f32 대 f64 상한 1e-5와 같다 |
 
 ### C-13 요약 통계
 

@@ -1,5 +1,5 @@
 //! Preset scenarios: validated inputs in, aerial image and metadata out.
-//! see docs/CONVENTIONS.md C-07, C-10, C-11
+//! see docs/CONVENTIONS.md C-07, C-10, C-11, C-13
 //!
 //! `simulate` is the single entry point the WASM boundary and the native tests
 //! share. It validates first, so nothing is computed for an input the engine
@@ -10,7 +10,7 @@
 
 use crate::error::{LithoError, ParamField, Violation};
 use crate::grid::{DISPLAY_UPSAMPLE, GridSpec};
-use crate::imaging::{abbe_aerial, fourier_upsample, sample_bandlimited};
+use crate::imaging::{BandLimited, Extrema, abbe_aerial};
 use crate::mask::{Mask, Rect, mask_spectrum, rasterize};
 use crate::optics::{
     OpticalConditions, SOURCE_ANGLES_ISOLATED, SOURCE_ANGLES_PERIODIC, SOURCE_RINGS_ISOLATED,
@@ -76,15 +76,19 @@ pub struct Scenario {
     pub gap_nm: Option<f64>,
 }
 
-/// Summary numbers of an aerial image.
+/// 화면의 요약 수치 세 개. 정의는 docs/CONVENTIONS.md C-13에 있다.
+///
+/// 셋 다 같은 대역 제한 영상의 값이고 `min <= center <= max`다. 표시 격자의 모든
+/// 표본은 `min`과 `max` 사이에 있다. `min`, `max`의 정확도와 그것을 잰 범위는
+/// C-13을 가리킨다.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[non_exhaustive]
 pub struct Stats {
-    /// Smallest value on the display grid.
+    /// 대역 제한 영상의 계산 타일 전체 최솟값을 구한 값.
     pub min: f32,
-    /// Largest value on the display grid.
+    /// 대역 제한 영상의 계산 타일 전체 최댓값을 구한 값.
     pub max: f32,
-    /// Band-limited value at the anchor point.
+    /// 같은 영상의 기준점 (타일 중심 (0, 0)) 값.
     pub center: f32,
 }
 
@@ -505,6 +509,37 @@ pub fn mask_of(s: &Scenario) -> Result<Mask, Vec<Violation>> {
 
 /// Compute the aerial image of a scenario, or return its violations.
 pub fn simulate(s: &Scenario) -> Result<SimOutput, Vec<Violation>> {
+    simulate_with_extrema(s).map(|(out, _)| out)
+}
+
+/// [`simulate`]의 결과와 극값을 구한 과정의 진단(C-13). 테스트가 진단을 읽는다.
+pub fn simulate_with_extrema(s: &Scenario) -> Result<(SimOutput, Extrema), Vec<Violation>> {
+    compute(s).map(|c| (c.out, c.extrema))
+}
+
+/// 검사용이다. 운영 경로와 전수 다듬기를 같은 영상에서 비교한다.
+///
+/// 앞의 둘은 [`simulate_with_extrema`]의 결과와 비트까지 같고, 셋째는 같은
+/// [`BandLimited`]와 같은 표시 격자에서 `extrema_exhaustive`가 낸 값이다.
+/// [`simulate`]와 WASM 경계는 이 함수를 부르지 않는다. 전수 다듬기는 후보 수에
+/// 상한이 없어 계산이 느리다.
+pub fn simulate_with_extrema_audit(
+    s: &Scenario,
+) -> Result<(SimOutput, Extrema, Extrema), Vec<Violation>> {
+    let c = compute(s)?;
+    let exhaustive = c.band.extrema_exhaustive(&c.out.aerial, DISPLAY_UPSAMPLE);
+    Ok((c.out, c.extrema, exhaustive))
+}
+
+/// 한 시나리오의 계산 결과와, 그 영상을 다시 읽는 데 필요한 것.
+struct Computed {
+    out: SimOutput,
+    extrema: Extrema,
+    band: BandLimited,
+}
+
+/// 세 `simulate` 함수가 함께 쓰는 계산.
+fn compute(s: &Scenario) -> Result<Computed, Vec<Violation>> {
     let violations = validate(s);
     if !violations.is_empty() {
         return Err(violations);
@@ -520,19 +555,20 @@ pub fn simulate(s: &Scenario) -> Result<SimOutput, Vec<Violation>> {
     let spectrum = mask_spectrum(&mask, &grid, &optics);
     let aerial = abbe_aerial(&spectrum, &grid, &sources, &optics);
     let (nx, ny) = (grid.nx(), grid.ny());
-    let display = fourier_upsample(&aerial, nx, ny, DISPLAY_UPSAMPLE);
-    let (mut min, mut max) = (f32::INFINITY, f32::NEG_INFINITY);
-    for &v in &display {
-        min = min.min(v);
-        max = max.max(v);
-    }
+    // 표시 격자, 기준점 값, 극값은 모두 이 객체 하나에서 나온다(C-13).
+    let band = BandLimited::new(&aerial, nx, ny);
+    let display = band.upsample(DISPLAY_UPSAMPLE);
     // The anchor is evaluated on the band-limited interpolant, not on the display grid:
     // bilinear lookup on a 8.9 nm grid would lose about 3% of the modulation.
-    let center = sample_bandlimited(&aerial, nx, ny, grid.lx_nm(), grid.ly_nm(), 0.0, 0.0);
+    let center = band.sample(grid.lx_nm(), grid.ly_nm(), 0.0, 0.0);
+    let extrema = band.extrema(&display, DISPLAY_UPSAMPLE, grid.repeats());
+    // 기준점 값을 끼워 `min <= center <= max`를 지킨다. 표시 표본 극값은 `extrema`가
+    // 이미 끼웠다. 끼움은 다듬기를 대신하지 않는다(C-13).
+    let (min, max) = (extrema.min.min(center), extrema.max.max(center));
     let (px, _) = grid.pixel_nm();
     let (dnx, dny) = (nx * DISPLAY_UPSAMPLE, ny * DISPLAY_UPSAMPLE);
     let mask_raster = rasterize(&mask, grid.lx_nm(), grid.ly_nm(), dnx, dny);
-    Ok(SimOutput {
+    let out = SimOutput {
         aerial: display,
         mask: mask_raster,
         stats: Stats { min, max, center },
@@ -560,7 +596,8 @@ pub fn simulate(s: &Scenario) -> Result<SimOutput, Vec<Violation>> {
                 magnification: optics.magnification,
             },
         },
-    })
+    };
+    Ok(Computed { out, extrema, band })
 }
 
 #[cfg(test)]
@@ -632,19 +669,103 @@ mod tests {
         let s = simulate(&dense(None, None)).unwrap().stats;
         assert!(s.min >= 0.0, "min {}", s.min);
         assert!(s.max < 1.2, "max {}", s.max);
-        // The anchor is the chrome line centre, the darkest point of a bright-field line.
+        // 기준점은 크롬 선의 가운데, 곧 밝은 바탕에서 가장 어두운 점이다. 최소는 같은
+        // 영상의 타일 전체 극값이라 중심 값과 같아야 한다(C-13). 전에는 최소가 표시
+        // 표본의 값이라 중심과의 차를 0.02까지 허용했다. 1e-5는 화면에 보이는 넷째 자리
+        // 단위의 10분의 1이고, 조여질 수 있는 `STATS_EXTREMA_ABS`에 묶지 않는다.
+        println!(
+            "dense L/S default: min {:.9}, center {:.9}, center - min {:e}",
+            s.min,
+            s.center,
+            s.center - s.min
+        );
         assert!(
-            s.center <= s.min + 1e-6,
+            s.min <= s.center + 1e-6,
             "center {} min {}",
             s.center,
             s.min
         );
         assert!(
-            (s.center - s.min).abs() <= 0.02,
+            s.center - s.min <= 1e-5,
             "center {} min {}",
             s.center,
             s.min
         );
+    }
+
+    /// 다듬기의 상한에 닿지 않고, 주기 축소와 불변 축이 의도한 대로 적용된다(C-13).
+    #[test]
+    fn the_preset_defaults_are_searched_without_truncation() {
+        for info in preset_catalog() {
+            let s = Scenario {
+                preset: info.id,
+                pitch_nm: None,
+                cd_nm: None,
+                gap_nm: None,
+            };
+            let (out, extrema) = simulate_with_extrema(&s).unwrap();
+            println!("{:?}: {extrema:?}", info.id);
+            assert!(!extrema.truncated, "{:?}: {extrema:?}", info.id);
+            let [dnx, dny] = out.meta.display_grid;
+            match info.id {
+                PresetId::ContactArray => assert!(
+                    extrema.domain[0] < dnx && extrema.domain[1] < dny,
+                    "the period is not used: {extrema:?}"
+                ),
+                PresetId::DenseLs | PresetId::IsoLine => {
+                    assert_eq!(extrema.domain, [dnx, 1], "{:?}", info.id);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// 다듬기가 어려웠던 네 점에서 운영 경로가 전수 다듬기와 맞는다(C-13).
+    #[test]
+    fn hard_points_agree_with_the_exhaustive_search() {
+        use PresetId::{ContactArray, DenseLs};
+        let points = [
+            (ContactArray, 1000.0, 10.0),
+            (ContactArray, 669.0, 35.0),
+            (DenseLs, 200.0, 35.0),
+            (ContactArray, 299.0, 229.0),
+        ];
+        for (preset, pitch, cd) in points {
+            let s = Scenario {
+                preset,
+                pitch_nm: Some(pitch),
+                cd_nm: Some(cd),
+                gap_nm: None,
+            };
+            let (_, got, all) = simulate_with_extrema_audit(&s).unwrap();
+            let (low, high) = ((got.min - all.min).abs(), (got.max - all.max).abs());
+            println!(
+                "{preset:?} {pitch}/{cd}: diff min {low:e} max {high:e}, polished {:?} of {:?} \
+                 (exhaustive {:?}), truncated {}, domain {:?}",
+                got.polished, got.candidates, all.polished, got.truncated, got.domain
+            );
+            assert!(!got.truncated, "{preset:?} {pitch}/{cd}: {got:?}");
+            assert!(
+                low <= 1e-5 && high <= 1e-5,
+                "{preset:?} {pitch}/{cd}: {got:?} vs exhaustive {all:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_audit_returns_the_bits_of_the_operating_path() {
+        let s = dense(None, None);
+        let (out, extrema) = simulate_with_extrema(&s).unwrap();
+        let (audited, same, _) = simulate_with_extrema_audit(&s).unwrap();
+        assert_eq!(out, audited);
+        assert_eq!(out, simulate(&s).unwrap());
+        assert_eq!(extrema.min.to_bits(), same.min.to_bits());
+        assert_eq!(extrema.max.to_bits(), same.max.to_bits());
+        assert_eq!(extrema.candidates, same.candidates);
+        assert_eq!(extrema.polished, same.polished);
+        assert_eq!(extrema.evaluations, same.evaluations);
+        assert_eq!(extrema.truncated, same.truncated);
+        assert_eq!(extrema.domain, same.domain);
     }
 
     #[test]
