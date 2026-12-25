@@ -10,6 +10,8 @@ import type {
 // - 요청마다 증가하는 seq를 붙이고, 가장 최근 요청의 응답만 구독자에게 넘긴다(Pitfall 8).
 // - 워커가 트랩(fatal)이나 error 이벤트로 죽으면 새로 만들어 마지막 요청을 한 번만 다시 보낸다(T-01-10).
 //   두 번째 실패는 engine-crashed로 끝낸다. 성공 응답이 오면 재시도 횟수를 되돌린다.
+// - 다시 만든 워커가 ready를 한 번도 보내지 않고 error를 내면 계산 크래시가 아니라 로드 실패다.
+//   engine-failed로 끝내고 retry()가 올 때까지 워커를 만들지 않는다.
 
 export interface WorkerLike {
   postMessage(msg: WorkerRequest): void;
@@ -106,7 +108,11 @@ export class ComputeClient {
       if (this.worker === w) this.handle(e.data);
     };
     w.onerror = (e) => {
-      if (this.worker === w) this.crash(e.message ?? "worker error");
+      if (this.worker !== w) return;
+      const message = e.message ?? "worker error";
+      // ready를 보낸 적 없는 워커가 한 번 다시 만든 뒤에도 죽으면 엔진을 못 불러온 것이다.
+      if (!this.ready && this.crashRetried) this.fail(message);
+      else this.crash(message);
     };
   }
 
@@ -146,11 +152,15 @@ export class ComputeClient {
         this.crash(msg.message);
         return;
       case "init-failed":
-        this.disposeWorker();
-        this.phase = "failed";
-        this.emit({ type: "engine-failed", message: msg.message });
+        this.fail(msg.message);
         return;
     }
+  }
+
+  private fail(message: string): void {
+    this.disposeWorker();
+    this.phase = "failed";
+    this.emit({ type: "engine-failed", message });
   }
 
   private crash(message: string): void {

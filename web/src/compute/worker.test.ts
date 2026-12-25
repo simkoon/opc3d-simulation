@@ -1,0 +1,104 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { WorkerRequest, WorkerResponse } from "./types";
+
+// 실제 worker.ts를 불러 초기화의 실패 경로를 검사한다. WASM 패키지만 가짜로 바꾸고,
+// 전역 self는 보낸 메시지를 기록하는 가짜 워커 스코프로 바꾼다.
+const wasm = vi.hoisted(() => ({
+  init: vi.fn<() => Promise<void>>(),
+  compute: vi.fn(),
+  engine_version: vi.fn<() => string>(),
+  preset_catalog: vi.fn<() => unknown>(),
+}));
+
+vi.mock("../wasm-pkg/litho_wasm.js", () => ({
+  default: wasm.init,
+  compute: wasm.compute,
+  engine_version: wasm.engine_version,
+  preset_catalog: wasm.preset_catalog,
+}));
+
+const catalog = [{ id: "dense_ls" }];
+
+interface FakeScope {
+  posted: WorkerResponse[];
+  postMessage(msg: WorkerResponse): void;
+  onmessage: ((e: MessageEvent<WorkerRequest>) => unknown) | null;
+}
+
+/** 모듈 캐시를 비우고 worker.ts를 새로 불러온 뒤, 초기화가 끝날 때까지 한 차례 기다린다. */
+async function loadWorker(): Promise<FakeScope> {
+  const scope: FakeScope = {
+    posted: [],
+    postMessage(msg) {
+      this.posted.push(msg);
+    },
+    onmessage: null,
+  };
+  vi.resetModules();
+  vi.stubGlobal("self", scope);
+  await import("./worker");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  return scope;
+}
+
+beforeEach(() => {
+  vi.unstubAllGlobals();
+  wasm.init.mockReset().mockResolvedValue(undefined);
+  wasm.compute.mockReset();
+  wasm.engine_version.mockReset().mockReturnValue("9.9.9");
+  wasm.preset_catalog.mockReset().mockReturnValue(catalog);
+});
+
+describe("worker 초기화", () => {
+  it("engine_version이 던지면 init-failed 하나를 보내고 ready는 보내지 않는다", async () => {
+    wasm.engine_version.mockImplementation(() => {
+      throw new Error("version boom");
+    });
+    const scope = await loadWorker();
+    expect(scope.posted).toEqual([
+      { type: "init-failed", message: "Error: version boom" },
+    ]);
+  });
+
+  it("preset_catalog가 던지면 init-failed 하나를 보내고 ready는 보내지 않는다", async () => {
+    wasm.preset_catalog.mockImplementation(() => {
+      throw new Error("catalog boom");
+    });
+    const scope = await loadWorker();
+    expect(scope.posted).toEqual([
+      { type: "init-failed", message: "Error: catalog boom" },
+    ]);
+  });
+
+  it("init이 거부되면 init-failed 하나를 보낸다", async () => {
+    wasm.init.mockRejectedValue(new Error("wasm 404"));
+    const scope = await loadWorker();
+    expect(scope.posted).toEqual([
+      { type: "init-failed", message: "Error: wasm 404" },
+    ]);
+  });
+
+  it("정상이면 버전과 카탈로그가 든 ready 하나를 보낸다", async () => {
+    const scope = await loadWorker();
+    expect(scope.posted).toEqual([
+      { type: "ready", version: "9.9.9", catalog },
+    ]);
+  });
+
+  it("초기화에 실패한 뒤의 compute 요청에는 아무것도 보내지 않고 거부 없이 끝난다", async () => {
+    wasm.engine_version.mockImplementation(() => {
+      throw new Error("version boom");
+    });
+    const scope = await loadWorker();
+    const before = scope.posted.length;
+    await expect(
+      Promise.resolve(
+        scope.onmessage?.({
+          data: { type: "compute", seq: 1, scenario: { preset: "dense_ls" } },
+        } as MessageEvent<WorkerRequest>),
+      ),
+    ).resolves.toBeUndefined();
+    expect(scope.posted).toHaveLength(before);
+    expect(wasm.compute).not.toHaveBeenCalled();
+  });
+});

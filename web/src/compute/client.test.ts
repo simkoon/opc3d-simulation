@@ -248,6 +248,58 @@ describe("ComputeClient: init-failed", () => {
   });
 });
 
+describe("ComputeClient: ready 전의 워커 오류", () => {
+  function failTwice() {
+    const { workers, factory } = makeFactory();
+    const client = new ComputeClient(factory);
+    const events: ClientEvent[] = [];
+    client.subscribe((e) => events.push(e));
+    client.request({ preset: "dense_ls" });
+    workers[0].emitError("load failed");
+    workers[1].emitError("load failed 2");
+    return { workers, client, events };
+  }
+
+  it("한 번 다시 만든 워커도 ready 전에 error를 내면 engine-failed 하나로 끝낸다", () => {
+    const { workers, events } = failTwice();
+    expect(events).toEqual([
+      { type: "engine-failed", message: "load failed 2" },
+    ]);
+    expect(workers).toHaveLength(2);
+    expect(workers[0].terminated).toBe(true);
+    expect(workers[1].terminated).toBe(true);
+  });
+
+  it("ready 전의 error 한 번 뒤 새 워커가 ready면 실패 이벤트 없이 보류된 요청을 한 번 보낸다", () => {
+    const { workers, factory } = makeFactory();
+    const client = new ComputeClient(factory);
+    const events: ClientEvent[] = [];
+    client.subscribe((e) => events.push(e));
+    client.request({ preset: "dense_ls" });
+
+    workers[0].emitError("load failed");
+    expect(workers).toHaveLength(2);
+    workers[1].emit({ type: "ready", version: "t", catalog: [] });
+
+    expect(events.map((e) => e.type)).toEqual(["ready"]);
+    expect(workers[1].posted).toHaveLength(1);
+    expect(workers[1].posted[0].scenario).toEqual({ preset: "dense_ls" });
+  });
+
+  it("로드 실패 뒤 retry()는 워커를 새로 만들고 마지막 요청을 ready 뒤에 보낸다", () => {
+    const { workers, client } = failTwice();
+    client.retry();
+    expect(workers).toHaveLength(3);
+    expect(workers[2].posted).toHaveLength(0);
+    workers[2].emit({ type: "ready", version: "t", catalog: [] });
+    expect(workers[2].posted).toHaveLength(1);
+    expect(workers[2].posted[0]).toMatchObject({
+      seq: 1,
+      scenario: { preset: "dense_ls" },
+    });
+  });
+});
+
 describe("simStore", () => {
   it("ready와 첫 결과로 loading -> computing-first -> ready로 간다", () => {
     const { workers, factory } = makeFactory();

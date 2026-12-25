@@ -17,20 +17,21 @@ interface WorkerScope {
 }
 const ctx = self as unknown as WorkerScope;
 
-const initialized: Promise<boolean> = init().then(
-  () => {
+// 실패 처리를 성공 처리 뒤에 잇는다. init()의 실패뿐 아니라 ready를 만드는 중의 예외도
+// init-failed가 된다. 워커 안의 처리되지 않은 거부는 메인 스레드에 닿지 않는다.
+const initialized: Promise<boolean> = init()
+  .then(() => {
     ctx.postMessage({
       type: "ready",
       version: engine_version(),
       catalog: preset_catalog() as PresetInfo[],
     });
     return true;
-  },
-  (err: unknown) => {
+  })
+  .catch((err: unknown) => {
     ctx.postMessage({ type: "init-failed", message: String(err) });
     return false;
-  },
-);
+  });
 
 ctx.onmessage = async (e) => {
   const msg = e.data;
