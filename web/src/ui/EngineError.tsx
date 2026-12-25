@@ -21,16 +21,14 @@ export function EngineError({ kind, details, onRetry }: EngineErrorProps) {
       <p className="m-0 text-body">
         {failed ? t("engine.failed.body") : t("engine.crashed.body")}
       </p>
-      {failed && (
-        <button
-          type="button"
-          data-testid="engine-retry"
-          onClick={onRetry}
-          className="h-10 self-start border border-accent bg-accent px-4 text-body font-semibold text-page focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
-        >
-          {t("engine.failed.retry")}
-        </button>
-      )}
+      <button
+        type="button"
+        data-testid="engine-retry"
+        onClick={onRetry}
+        className="h-10 self-start border border-accent bg-accent px-4 text-body font-semibold text-page focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
+      >
+        {t("engine.failed.retry")}
+      </button>
       {details && (
         <details className="text-body text-ink-secondary">
           <summary className="cursor-pointer">
