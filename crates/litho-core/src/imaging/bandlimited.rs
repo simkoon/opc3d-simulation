@@ -30,6 +30,24 @@ const STEP_TOL: f64 = 1e-4;
 const MAX_ITERATIONS: usize = 16;
 /// 값이 커진 걸음을 반으로 줄이는 최대 횟수.
 const MAX_HALVINGS: usize = 3;
+/// 주기 축소를 적용하는 비율의 상한. 주기의 배수가 아닌 계수의 2-노름 ÷ 대역 안
+/// 전체 계수의 2-노름이다. 적용과 미적용은
+/// `the_period_is_used_only_below_the_coefficient_threshold`가 확인한다.
+const PERIOD_RATIO: f64 = 2e-5;
+/// 건너뛰기의 낙관적 한계에서 추정 이득에 곱하는 계수.
+const GAIN_FACTOR: f64 = 2.0;
+/// 잘 풀린 후보의 여유(영상 크기에 대한 비). 여유를 영상 크기에 비례시키는
+/// 규칙은 `a_dark_image_is_searched_with_margins_of_its_own_size`가 확인한다.
+const MARGIN_SOLVED: f64 = 2e-6;
+/// 그 밖의 후보의 여유(영상 크기에 대한 비). 2차 맞춤이 이득을 0으로 보는 후보를
+/// 덮으려는 값이다.
+const MARGIN_UNSOLVED: f64 = 1e-4;
+/// 이른 중단에서 2차 모형의 예상 감소량에 곱하는 계수.
+const STOP_GAIN_FACTOR: f64 = 4.0;
+/// 이른 중단의 여유(영상 크기에 대한 비).
+const STOP_MARGIN: f64 = 1e-6;
+/// 극값 하나에 다듬는 후보의 상한.
+const MAX_POLISHED: usize = 96;
 
 /// 타일 전체의 극값과 그것을 구한 과정의 진단. 배열은 `[최소, 최대]` 순이고
 /// `domain`만 `[x, y]` 순이다.
@@ -46,7 +64,9 @@ pub struct Extrema {
     pub polished: [usize; 2],
     /// 삼각합을 직접 평가한 횟수.
     pub evaluations: usize,
-    /// 후보 수의 상한 때문에 다듬지 못한 후보가 남았다.
+    /// 후보 수의 상한 때문에 다듬지 못한 후보가 남았다. 값이 맞아도 설 수 있다.
+    /// 극값이 평평한 영상처럼 값이 거의 같은 후보가 상한보다 많으면 건너뛸 수
+    /// 없기 때문이다(`extrema_match_the_analytic_fixtures`의 두 골 경우).
     pub truncated: bool,
     /// 후보를 찾은 지수의 수.
     pub domain: [usize; 2],
@@ -171,6 +191,13 @@ fn newton(g: [f64; 2], h: [f64; 3], det_ratio: f64) -> Option<[f64; 2]> {
         .then(|| [(b * g[1] - c * g[0]) / det, (b * g[0] - a * g[1]) / det])
 }
 
+/// 2차 모형의 변화량 `g·p + ½ pᵀHp`.
+fn quadratic(g: [f64; 2], h: [f64; 3], p: [f64; 2]) -> f64 {
+    g[0] * p[0]
+        + g[1] * p[1]
+        + 0.5 * (h[0] * p[0] * p[0] + 2.0 * h[2] * p[0] * p[1] + h[1] * p[1] * p[1])
+}
+
 /// 표본에서 고른 후보. 값은 부호를 곱한 것이다.
 #[derive(Clone, Copy, Debug)]
 struct Candidate {
@@ -178,6 +205,12 @@ struct Candidate {
     centre: [f64; 2],
     /// 3 × 3 스텐실의 2차 맞춤이 가리키는 최소점까지의 걸음. 축마다 ±1로 자른다.
     p: [f64; 2],
+    /// 후보 픽셀의 표본.
+    value: f64,
+    /// 2차 맞춤이 `p`에서 주는 값. `value`보다 크지 않다.
+    estimate: f64,
+    /// 양의 정부호이고 자르기 전의 걸음이 두 축 모두 1 픽셀 미만이다.
+    solved: bool,
 }
 
 impl Candidate {
@@ -260,25 +293,46 @@ impl<'a> Surface<'a> {
             self.free,
         );
         let joint = newton(g, h, ESTIMATE_DET);
+        let solved = joint.is_some_and(|p| p.iter().all(|p| p.abs() < 1.0));
         let p = joint
             .unwrap_or_else(|| [0, 1].map(|k| if h[k] > 0.0 { -g[k] / h[k] } else { 0.0 }))
             .map(|p| p.clamp(-1.0, 1.0));
+        let estimate = (c + quadratic(g, h, p)).min(c);
         let centre = [
             j as f64 + 0.5 - self.dnx as f64 / 2.0,
             i as f64 + 0.5 - self.dny as f64 / 2.0,
         ];
-        Candidate { centre, p }
+        Candidate {
+            centre,
+            p,
+            value: c,
+            estimate,
+            solved,
+        }
     }
+}
+
+/// 다듬기를 일찍 그만두는 기준.
+#[derive(Clone, Copy, Debug)]
+struct EarlyStop {
+    /// 지금까지 다듬어 얻은 최선값(부호를 곱한 값).
+    best: f64,
+    /// 예상 감소량과 따로 두는 여유.
+    margin: f64,
 }
 
 /// `start`에서 시작해 `centre ± 2` 픽셀 상자(불변 축은 0) 안에서 내려간다.
 /// 본 값 가운데 가장 낮은 것(부호를 곱한 값)을 돌려준다.
+///
+/// `stop`이 있으면, 잘리지 않은 Newton 걸음의 2차 모형이 예상하는 감소량의
+/// 4배를 빼고도 최선값에 못 미치는 후보를 그만둔다. 이것도 추정이다.
 fn polish(
     evaluator: &mut Evaluator,
     sign: f64,
     free: [bool; 2],
     centre: [f64; 2],
     start: [f64; 2],
+    stop: Option<EarlyStop>,
 ) -> f64 {
     let half = free.map(|f| if f { BOX_HALF } else { 0.0 });
     let inside = |k: usize, v: f64| v.clamp(centre[k] - half[k], centre[k] + half[k]);
@@ -287,7 +341,8 @@ fn polish(
     let mut lowest = jet.v;
     for _ in 0..MAX_ITERATIONS {
         let (g, h) = restrict(jet.g, jet.h, free);
-        let step = newton(g, h, NEWTON_DET).unwrap_or_else(|| {
+        let full = newton(g, h, NEWTON_DET);
+        let step = full.unwrap_or_else(|| {
             [0, 1].map(|k| {
                 if h[k] > 0.0 {
                     -g[k] / h[k]
@@ -301,6 +356,15 @@ fn polish(
         let mut d = [0, 1].map(|k| inside(k, x[k] + step[k].clamp(-STEP_CLIP, STEP_CLIP)) - x[k]);
         if d.iter().all(|d| d.abs() < STEP_TOL) {
             break;
+        }
+        let uncut = full.is_some()
+            && (0..2)
+                .all(|k| step[k].abs() <= STEP_CLIP && inside(k, x[k] + step[k]) == x[k] + step[k]);
+        if let Some(stop) = stop.filter(|_| uncut) {
+            let decrease = -quadratic(g, h, d);
+            if jet.v - STOP_GAIN_FACTOR * decrease.max(0.0) - stop.margin >= stop.best {
+                break;
+            }
         }
         let mut next = evaluator.at(x[0] + d[0], x[1] + d[1]).signed(sign);
         lowest = lowest.min(next.v);
@@ -409,6 +473,117 @@ impl BandLimited {
         sum as f32
     }
 
+    /// 주기 `r`의 배수가 아닌 `axis`(0 = x) 지수의 계수가 대역 안 전체에서
+    /// 차지하는 2-노름의 비.
+    fn off_period_ratio(&self, axis: usize, r: usize) -> f64 {
+        let (hx, hy) = self.half_band();
+        let (mut off, mut all) = (0.0f64, 0.0f64);
+        for ky in -hy..=hy {
+            for kx in -hx..=hx {
+                let v = self.coefficient(kx, ky);
+                let power = f64::from(v.re).powi(2) + f64::from(v.im).powi(2);
+                all += power;
+                if [kx, ky][axis].rem_euclid(r as i64) != 0 {
+                    off += power;
+                }
+            }
+        }
+        if all > 0.0 { (off / all).sqrt() } else { 0.0 }
+    }
+
+    /// 축 `axis`의 후보 영역. 두 축 모두 움직일 수 있고 계수가 주기 `r`을
+    /// 확인해 줄 때에만 가운데의 한 주기와 양옆 한 칸으로 줄인다.
+    fn region(&self, surface: &Surface, axis: usize, r: usize) -> Range<usize> {
+        let whole = surface.whole(axis);
+        if surface.free != [true; 2] || r < 2 || self.off_period_ratio(axis, r) > PERIOD_RATIO {
+            return whole;
+        }
+        let n = whole.len();
+        let len = n.min(n.div_ceil(r) + 2);
+        let start = (n - len) / 2;
+        start..start + len
+    }
+
+    /// 타일 전체의 극값. 운영 경로다.
+    ///
+    /// `display`는 같은 객체의 [`upsample`](Self::upsample)`(factor)` 결과이고
+    /// `repeats`는 [`GridSpec::repeats`](crate::GridSpec::repeats)의 값이다. 주기는
+    /// 가정하지 않고 계수로 확인하며, 두 축 모두 불변이 아닐 때에만 쓴다.
+    ///
+    /// 후보는 추정값이 좋은 순으로 다듬고, `표본 - 2·(표본 - 추정값) - 여유`가
+    /// 지금까지의 최선값에 못 미치지 않으면 건너뛴다. 이 낙관적 한계는 **추정**이다.
+    /// 세 점 2차 맞춤은 비대칭을 보지 못해 이득을 낮게 잡을 수 있고, 그런 후보는
+    /// 건너뛰어질 수 있다. 전수 경로와의 차는
+    /// `the_operating_path_agrees_with_the_exhaustive_path`가 그 픽스처들에서 잰다.
+    ///
+    /// 극값 하나에 다듬는 후보는 96개까지다. 상한에 닿았는데 건너뛸 수 없는
+    /// 후보가 남으면 [`Extrema::truncated`]를 세운다.
+    ///
+    /// # Panics
+    ///
+    /// `display.len()`이 표시 격자의 크기 `(nx * factor) * (ny * factor)`와 다르면
+    /// panic한다.
+    pub fn extrema(&self, display: &[f32], factor: usize, repeats: (usize, usize)) -> Extrema {
+        let surface = Surface::new(display, self.nx * factor, self.ny * factor);
+        let region = [
+            self.region(&surface, 0, repeats.0),
+            self.region(&surface, 1, repeats.1),
+        ];
+        // 여유가 비례하는 영상의 크기.
+        let largest = display.iter().copied().fold(0.0f32, f32::max);
+        let scale = f64::from(largest.min(1.0));
+        let mut evaluator = Evaluator::new(self, factor);
+        let mut lowest = [f64::INFINITY; 2];
+        let mut candidates = [0; 2];
+        let mut polished = [0; 2];
+        let mut truncated = false;
+        for (side, sign) in [1.0, -1.0].into_iter().enumerate() {
+            let mut list = surface.candidates(&region, sign);
+            candidates[side] = list.len();
+            list.sort_by(|a, b| a.estimate.total_cmp(&b.estimate));
+            for c in list {
+                let margin = scale
+                    * if c.solved {
+                        MARGIN_SOLVED
+                    } else {
+                        MARGIN_UNSOLVED
+                    };
+                let optimistic = c.value - GAIN_FACTOR * (c.value - c.estimate) - margin;
+                if optimistic >= lowest[side] {
+                    continue;
+                }
+                if polished[side] == MAX_POLISHED {
+                    truncated = true;
+                    break;
+                }
+                let stop = EarlyStop {
+                    best: lowest[side],
+                    margin: scale * STOP_MARGIN,
+                };
+                let v = polish(
+                    &mut evaluator,
+                    sign,
+                    surface.free,
+                    c.centre,
+                    c.start(),
+                    Some(stop),
+                );
+                polished[side] += 1;
+                lowest[side] = lowest[side].min(v);
+            }
+        }
+        let (min, max) = with_samples(display, lowest);
+        Extrema {
+            min,
+            max,
+            candidates,
+            polished,
+            evaluations: evaluator.evaluations,
+            truncated,
+            domain: region.map(|r| r.len()),
+        }
+    }
+
     /// 모든 후보를 다듬는 전수 경로의 극값. 검사용 기준 경로다.
     ///
     /// `display`는 같은 객체의 [`upsample`](Self::upsample)`(factor)` 결과다. 불변인
@@ -431,7 +606,14 @@ impl BandLimited {
             let list = surface.candidates(&region, sign);
             candidates[side] = list.len();
             for c in list {
-                let v = polish(&mut evaluator, sign, surface.free, c.centre, c.start());
+                let v = polish(
+                    &mut evaluator,
+                    sign,
+                    surface.free,
+                    c.centre,
+                    c.start(),
+                    None,
+                );
                 lowest[side] = lowest[side].min(v);
             }
         }
@@ -666,7 +848,7 @@ mod tests {
             e.at(0.3, 0.5).h[0] < 0.0,
             "start must have negative curvature"
         );
-        let got = polish(&mut e, 1.0, [true, false], [0.5, 0.5], [0.3, 0.5]);
+        let got = polish(&mut e, 1.0, [true, false], [0.5, 0.5], [0.3, 0.5], None);
         assert!(
             (got - double_well_bottom()).abs() < 1e-7,
             "{got} vs {}",
@@ -678,5 +860,182 @@ mod tests {
         assert!((f64::from(all.min) - double_well_bottom()).abs() < 2e-6);
         assert_eq!(all.domain, [WELL_N * FACTOR, 1]);
         assert!(!all.truncated);
+    }
+
+    /// `WELL_N` 격자, `WELL_L` 타일의 영상.
+    fn square(f: impl Fn(f64, f64) -> f64) -> BandLimited {
+        let image = sampled(WELL_N, WELL_N, WELL_L, WELL_L, f);
+        BandLimited::new(&image, WELL_N, WELL_N)
+    }
+
+    /// 타일에 `n`번 들어가는 코사인의 위상.
+    fn turns(n: f64, x: f64) -> f64 {
+        TAU * n * x / WELL_L
+    }
+
+    /// 주기가 타일의 1/3인 2차원 영상.
+    fn third_periodic(x: f64, y: f64) -> f64 {
+        0.5 + 0.2 * (turns(3.0, x) - 0.4).cos()
+            + 0.15 * (turns(3.0, y) + 0.9).cos()
+            + 0.1 * (turns(6.0, x) + turns(3.0, y)).cos()
+    }
+
+    fn assert_close(a: Extrema, b: Extrema, tolerance: f32) {
+        assert!(
+            (a.min - b.min).abs() < tolerance,
+            "min {} vs {}",
+            a.min,
+            b.min
+        );
+        assert!(
+            (a.max - b.max).abs() < tolerance,
+            "max {} vs {}",
+            a.max,
+            b.max
+        );
+    }
+
+    #[test]
+    fn extrema_match_the_analytic_fixtures() {
+        let band = shifted_cosines();
+        for factor in [2, FACTOR] {
+            let got = band.extrema(&band.upsample(factor), factor, (1, 1));
+            assert!(got.min.abs() < 2e-6, "x{factor}: min {}", got.min);
+            assert!((got.max - 1.0).abs() < 2e-6, "x{factor}: max {}", got.max);
+            assert!(!got.truncated);
+        }
+
+        let (band, _) = two_wells();
+        let got = band.extrema(&band.upsample(FACTOR), FACTOR, (1, 1));
+        assert!((got.min - 0.199).abs() < 2e-6, "min {}", got.min);
+        assert!((got.max - 1.0).abs() < 2e-6, "max {}", got.max);
+        // 최댓값 쪽은 바탕이 평평해 96개보다 많은 후보가 동률이고 하나도 건너뛸 수
+        // 없어 상한에 닿는다. 그래도 값은 맞다.
+        assert!(got.truncated, "{got:?}");
+        assert!(got.polished[0] < MAX_POLISHED, "{got:?}");
+        assert_eq!(got.polished[1], MAX_POLISHED, "{got:?}");
+
+        let band = double_well();
+        let got = band.extrema(&band.upsample(FACTOR), FACTOR, (1, 1));
+        assert!((f64::from(got.min) - double_well_bottom()).abs() < 2e-6);
+        assert_eq!(got.domain, [WELL_N * FACTOR, 1]);
+        assert!(!got.truncated);
+    }
+
+    #[test]
+    fn the_operating_path_agrees_with_the_exhaustive_path() {
+        // (영상, 반복 수, 기대하는 `truncated`). 두 골 영상만 최댓값 쪽이 평평해
+        // 상한에 닿는다.
+        let cases = [
+            (shifted_cosines(), (1, 1), false),
+            (two_wells().0, (1, 1), true),
+            (double_well(), (1, 1), false),
+            (square(third_periodic), (3, 3), false),
+        ];
+        for (band, repeats, truncated) in &cases {
+            let display = band.upsample(FACTOR);
+            let got = band.extrema(&display, FACTOR, *repeats);
+            assert_close(got, band.extrema_exhaustive(&display, FACTOR), 2e-6);
+            assert_eq!(got.truncated, *truncated, "{got:?}");
+        }
+    }
+
+    #[test]
+    fn a_period_is_confirmed_before_the_search_is_reduced() {
+        let dn = WELL_N * FACTOR;
+        let periodic = square(third_periodic);
+        let display = periodic.upsample(FACTOR);
+        let reduced = periodic.extrema(&display, FACTOR, (3, 3));
+        let full = periodic.extrema(&display, FACTOR, (1, 1));
+        assert_close(reduced, full, 2e-6);
+        assert!(reduced.domain.iter().all(|&d| d < dn), "{reduced:?}");
+        assert_eq!(full.domain, [dn, dn]);
+        assert!(!reduced.truncated && !full.truncated);
+
+        let aperiodic = square(|x, y| {
+            0.5 + 0.2 * turns(2.0, x).cos()
+                + 0.15 * turns(5.0, y).cos()
+                + 0.1 * (turns(1.0, x) + turns(1.0, y)).cos()
+        });
+        let display = aperiodic.upsample(FACTOR);
+        let claimed = aperiodic.extrema(&display, FACTOR, (3, 3));
+        let full = aperiodic.extrema(&display, FACTOR, (1, 1));
+        assert_close(claimed, full, 2e-6);
+        assert_eq!(claimed.domain, [dn, dn]);
+        assert!(!claimed.truncated && !full.truncated);
+    }
+
+    #[test]
+    fn the_period_is_used_only_below_the_coefficient_threshold() {
+        let dn = WELL_N * FACTOR;
+        // 주기의 배수가 아닌 고조파 (1, 1) 하나를 더한다. 진폭 `a`가 더하는 2-노름은
+        // `a / sqrt(2)`이고 바탕 영상의 2-노름은 약 0.535다.
+        for (target, applies) in [(5e-6, true), (1e-4, false)] {
+            let amplitude = target * std::f64::consts::SQRT_2 * 0.535;
+            let band = square(|x, y| {
+                third_periodic(x, y) + amplitude * (turns(1.0, x) + turns(1.0, y)).cos()
+            });
+            let (hx, hy) = band.half_band();
+            let (mut off, mut all) = ([0.0f64; 2], 0.0f64);
+            for ky in -hy..=hy {
+                for kx in -hx..=hx {
+                    let power = f64::from(band.coefficient(kx, ky).norm_sqr());
+                    all += power;
+                    if kx % 3 != 0 {
+                        off[0] += power;
+                    }
+                    if ky % 3 != 0 {
+                        off[1] += power;
+                    }
+                }
+            }
+            for ratio in off.map(|off| (off / all).sqrt()) {
+                assert!(
+                    (ratio / target - 1.0).abs() < 0.2,
+                    "ratio {ratio} for {target}"
+                );
+            }
+            let got = band.extrema(&band.upsample(FACTOR), FACTOR, (3, 3));
+            assert_eq!(got.domain.map(|d| d < dn), [applies; 2], "{got:?}");
+            assert!(!got.truncated);
+        }
+    }
+
+    #[test]
+    fn a_one_dimensional_search_is_never_reduced() {
+        let band = square(|x, _| 0.5 + 0.3 * turns(3.0, x).cos());
+        let got = band.extrema(&band.upsample(FACTOR), FACTOR, (3, 1));
+        assert_eq!(got.domain, [WELL_N * FACTOR, 1]);
+        assert!(!got.truncated);
+    }
+
+    #[test]
+    fn a_dark_image_is_searched_with_margins_of_its_own_size() {
+        // 완만한 변조를 0.01로 작게 두어, 여유가 영상의 크기에 비례하지 않으면
+        // 건너뛸 수 없는 후보가 상한보다 많아지게 한다.
+        let band = square(|x, y| {
+            1e-4 * (0.5
+                + 0.25 * turns(12.0, x).cos() * turns(12.0, y).cos()
+                + 0.01 * turns(1.0, x - 137.3).cos() * turns(1.0, y + 211.7).cos())
+        });
+        let display = band.upsample(FACTOR);
+        let got = band.extrema(&display, FACTOR, (1, 1));
+        assert!(got.candidates[0] > MAX_POLISHED, "{got:?}");
+        assert!(!got.truncated, "{got:?}");
+        assert_close(got, band.extrema_exhaustive(&display, FACTOR), 2e-9);
+    }
+
+    #[test]
+    fn reaching_the_candidate_cap_is_reported() {
+        // 주기가 타일의 1/12이라 값이 같은 골과 마루가 144개씩이다.
+        let band = square(|x, y| 0.5 + 0.2 * turns(12.0, x).cos() + 0.2 * turns(12.0, y).cos());
+        let display = band.upsample(FACTOR);
+        let (lowest, _) = samples_min_max(&display);
+        let full = band.extrema(&display, FACTOR, (1, 1));
+        assert!(full.truncated, "{full:?}");
+        assert_eq!(full.polished, [MAX_POLISHED; 2]);
+        let reduced = band.extrema(&display, FACTOR, (12, 12));
+        assert!(!reduced.truncated, "{reduced:?}");
+        assert!(full.min <= lowest && reduced.min <= lowest);
     }
 }
