@@ -21,6 +21,11 @@
 //! 요약 통계(C-13)에 대해서는 이 파일이 둘을 본다. 스캔 테스트가 계산하는 모든 점에서
 //! 다듬기가 후보 상한에 닿지 않는지, 그리고 거친 스캔점 전부에서 운영 경로의 극값이
 //! 전수 다듬기와 `STATS_EXTREMA_ABS` 안에서 같은지다.
+//!
+//! 민감도는 화면의 색 번호(`lut.ts`의 `aerialIndex`)로 셋으로 나눠 본다. 두 영상의 모든
+//! 픽셀이 색 번호 0인 점은 화면이 같으므로 뺀다. 보이지만 영상 전체가 색 한 칸보다
+//! 어두운 점은 색 번호가 바뀌는 픽셀이 있어야 한다. 나머지는 절대 변화의 하한을 넘어야
+//! 한다.
 
 mod support;
 
@@ -43,6 +48,11 @@ const MAX_POINTS_PER_PRESET: usize = 60;
 const MIN_INTENSITY: f64 = -1e-6;
 /// Smallest largest-pixel change a 1 nm change of the CD must produce on the display grid.
 const FIELD_SENSITIVITY_MIN: f64 = 1e-3;
+/// Fewest display pixels whose colour index must change when a picture darker than one
+/// colour step is still visible.
+const DIM_CHANGED_PIXELS_MIN: usize = 1;
+/// The line of `lut.ts` that `colour_index` repeats.
+const LUT_INDEX_RULE: &str = "Math.round((v / AERIAL_DISPLAY_MAX) * 255)";
 /// A change of a summary statistic at or above this counts as visible in the statistics.
 const STAT_CHANGE: f64 = 1e-4;
 /// 통계 순서 `min <= center <= max`가 어긋나도 되는 폭 (C-13).
@@ -255,6 +265,30 @@ fn label(s: &Scenario) -> String {
         parts.push(format!("gap {g} nm"));
     }
     parts.join(", ")
+}
+
+/// 화면의 색 번호. `lut.ts`의 `aerialIndex`와 같은 규칙이다. 그 파일의 식이 바뀌면
+/// `the_colour_index_rule_is_the_one_of_lut_ts`가 실패한다.
+fn colour_index(v: f32, ceiling: f64) -> u8 {
+    if !v.is_finite() {
+        return 0;
+    }
+    (f64::from(v) / ceiling * 255.0).round().clamp(0.0, 255.0) as u8
+}
+
+/// 모든 픽셀이 색 번호 0인가.
+fn is_blank(o: &SimOutput, ceiling: f64) -> bool {
+    o.aerial.iter().all(|&v| colour_index(v, ceiling) == 0)
+}
+
+/// 두 영상에서 색 번호가 다른 표시 픽셀의 수.
+fn changed_pixels(a: &SimOutput, b: &SimOutput, ceiling: f64) -> usize {
+    assert_eq!(a.aerial.len(), b.aerial.len());
+    a.aerial
+        .iter()
+        .zip(&b.aerial)
+        .filter(|&(&x, &y)| colour_index(x, ceiling) != colour_index(y, ceiling))
+        .count()
 }
 
 /// 화면의 픽셀 가운데 가장 밝은 값. `stats.max`는 타일 전체 극값이라 다르다 (C-13).
@@ -477,8 +511,10 @@ fn the_scan_covers_every_preset_and_the_display_ceiling_has_headroom() {
     };
     let mut least_sensitive = (f64::INFINITY, String::new());
     let mut per_preset = Vec::new();
-    // (label, brightest pixel, relative change per nm of CD)
-    let mut sub_visible: Vec<(String, f64, f64)> = Vec::new();
+    // 두 영상의 모든 픽셀이 색 번호 0인 점: (label, brightest pixel, relative change per nm of CD)
+    let mut unseen: Vec<(String, f64, f64)> = Vec::new();
+    // 보이지만 색 한 칸보다 어두운 점: (label, changed pixels, relative change per nm of CD)
+    let mut dim: Vec<(String, usize, f64)> = Vec::new();
     let one_colour_step = ceiling / 255.0;
     let mut timing = Timing::default();
     let mut memo = Memo::new();
@@ -509,13 +545,15 @@ fn the_scan_covers_every_preset_and_the_display_ceiling_has_headroom() {
                 other_point,
             );
             let diff = max_abs_diff(&out, &other);
-            // A picture whose brightest pixel is below one colour step of the fixed range
-            // is drawn in a single colour whatever the CD does; its absolute change is
-            // not a statement about the screen. Such points are counted and reported
-            // with their relative change instead (measured: only contact holes of 10 nm).
+            // Only a pair that is colour index 0 everywhere is the same picture on screen.
+            // A visible pair that never reaches one colour step cannot be asked for an
+            // absolute change of the intensity; it must change the colour of a pixel.
             let brightest = brightest_pixel(&out).max(brightest_pixel(&other));
-            if brightest < one_colour_step {
-                sub_visible.push((label(s), brightest, diff / brightest));
+            if is_blank(&out, ceiling) && is_blank(&other, ceiling) {
+                unseen.push((label(s), brightest, diff / brightest));
+            } else if brightest < one_colour_step {
+                let changed = changed_pixels(&out, &other, ceiling);
+                dim.push((label(s), changed, diff / brightest));
             } else if diff < least_sensitive.0 {
                 least_sensitive = (diff, label(s));
             }
@@ -669,25 +707,39 @@ fn the_scan_covers_every_preset_and_the_display_ceiling_has_headroom() {
         "preset_scan.field_sensitivity_min",
         "PHYS-05",
         &format!(
-            "over the scan points whose picture is at least one colour step bright, the smallest max |ΔI| on the display grid for a 1 nm CD change; least sensitive: {}",
+            "over the scan points whose brightest pixel is at least one colour step, the smallest max |ΔI| on the display grid for a 1 nm CD change; least sensitive: {}",
             least_sensitive.1
         ),
         least_sensitive.0,
         FIELD_SENSITIVITY_MIN,
         BASIS,
     ));
-    let weakest_relative = sub_visible
-        .iter()
-        .map(|p| p.2)
-        .fold(f64::INFINITY, f64::min);
-    println!("scan: sub-visible points {sub_visible:?}");
+    let weakest_relative = unseen.iter().map(|p| p.2).fold(f64::INFINITY, f64::min);
+    println!("scan: unseen points {unseen:?}");
+    println!("scan: dim points {dim:?}");
     summary::record(Entry::report(
         "preset_scan.sub_visible_points",
         "PHYS-05",
         &format!(
-            "scan points whose brightest pixel is below one colour step (AERIAL_DISPLAY_MAX / 255), excluded from the sensitivity floor; their weakest relative change per nm of CD is {weakest_relative:.2}"
+            "scan points where every display pixel of both pictures (CD and CD changed by 1 nm) has colour index 0 (lut.ts), so the screen does not change; excluded from the sensitivity checks; their weakest relative intensity change per nm of CD is {weakest_relative:.2}"
         ),
-        sub_visible.len() as f64,
+        unseen.len() as f64,
+        BASIS,
+    ));
+    let fewest_changed = dim
+        .iter()
+        .min_by_key(|p| p.1)
+        .expect("the scan has visible points darker than one colour step");
+    summary::record(Entry::at_least(
+        "preset_scan.dim_point_changed_pixels_min",
+        "PHYS-05",
+        &format!(
+            "over the {} visible scan points darker than one colour step, the fewest display pixels whose colour index changes for a 1 nm CD change; at {}",
+            dim.len(),
+            fewest_changed.0
+        ),
+        fewest_changed.1 as f64,
+        DIM_CHANGED_PIXELS_MIN as f64,
         BASIS,
     ));
     summary::record(Entry::report(
@@ -742,9 +794,20 @@ fn the_scan_covers_every_preset_and_the_display_ceiling_has_headroom() {
         largest.0,
         largest.1
     );
+    let still: Vec<&String> = unseen
+        .iter()
+        .map(|p| (&p.0, p.2))
+        .chain(dim.iter().map(|p| (&p.0, p.2)))
+        .filter(|p| p.1 < 0.1)
+        .map(|p| p.0)
+        .collect();
     assert!(
-        sub_visible.iter().all(|p| p.2 >= 0.1),
-        "a sub-visible picture does not react to a 1 nm CD change either: {sub_visible:?}"
+        still.is_empty(),
+        "a picture darker than one colour step does not react to a 1 nm CD change either: {still:?}"
+    );
+    assert!(
+        dim.iter().all(|p| p.1 >= DIM_CHANGED_PIXELS_MIN),
+        "a visible dim picture keeps every colour for a 1 nm CD change: {dim:?}"
     );
     assert!(
         least_sensitive.0 >= FIELD_SENSITIVITY_MIN,
@@ -864,6 +927,23 @@ fn the_scan_points_are_deterministic_and_include_the_defaults() {
             assert!(values.contains(&c.min) && values.contains(&c.max));
         }
     }
+}
+
+#[test]
+fn the_colour_index_rule_is_the_one_of_lut_ts() {
+    let path = lut_path();
+    let text =
+        fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
+    assert!(
+        text.contains(LUT_INDEX_RULE),
+        "lut.ts no longer computes the colour index as {LUT_INDEX_RULE}; update colour_index"
+    );
+    let ceiling = display_max_from_lut();
+    let step = ceiling / 255.0;
+    assert_eq!(colour_index((0.49 * step) as f32, ceiling), 0);
+    assert_eq!(colour_index((0.51 * step) as f32, ceiling), 1);
+    assert_eq!(colour_index(f32::NAN, ceiling), 0);
+    assert_eq!(colour_index((2.0 * ceiling) as f32, ceiling), 255);
 }
 
 #[test]
