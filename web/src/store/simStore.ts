@@ -243,7 +243,7 @@ export function startEngine(factory?: WorkerFactory): ComputeClient {
   return c;
 }
 
-/** engine-failed 화면의 "다시 불러오기". */
+/** 엔진 오류 화면(engine-failed, engine-crashed)의 "다시 불러오기". */
 export function retryEngine(): void {
   if (!client) return;
   useSimStore.setState({ status: "engine-loading", fatalMessage: null });

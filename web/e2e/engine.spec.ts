@@ -60,3 +60,62 @@ test("(3) WASM을 못 받으면 같은 화면이 나오고 다시 불러오기�
   expect(blocked()).toBeGreaterThan(0);
   await retryAndExpectResult(page, WASM_FILE);
 });
+
+// 계산 중 오류 화면. 실제 워커를 그대로 쓰되, 만들어진 워커를 모아 두고 error 이벤트를
+// 직접 보낸다. 두 번 연속 죽어야 engine-crashed가 된다.
+interface Probe {
+  workers: Worker[];
+  /** 워커마다 받은 메시지의 type */
+  received: string[][];
+}
+
+async function received(page: Page, index: number): Promise<string[]> {
+  return page.evaluate(
+    (i) =>
+      (window as unknown as { __engine: Probe }).__engine.received[i] ?? [],
+    index,
+  );
+}
+
+async function crashWorker(page: Page, index: number) {
+  await page.evaluate((i) => {
+    const probe = (window as unknown as { __engine: Probe }).__engine;
+    probe.workers[i].dispatchEvent(
+      new ErrorEvent("error", { message: "crash from the test" }),
+    );
+  }, index);
+}
+
+test("(4) 계산 중 오류 화면에도 다시 불러오기 버튼이 있고, 누르면 마지막 요청을 다시 계산한다", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const probe: Probe = { workers: [], received: [] };
+    (window as unknown as { __engine: Probe }).__engine = probe;
+    window.Worker = class extends Worker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        const log: string[] = [];
+        probe.workers.push(this);
+        probe.received.push(log);
+        this.addEventListener("message", (e) => log.push(e.data.type));
+      }
+    };
+  });
+  await page.goto("./");
+  await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
+
+  await crashWorker(page, 0);
+  await expect.poll(() => received(page, 1)).toContain("ready");
+  await crashWorker(page, 1);
+  const error = page.getByTestId("engine-error");
+  await expect(error.getByRole("heading")).toHaveText(
+    "계산 중 오류가 발생했습니다",
+  );
+
+  await page.getByTestId("engine-retry").click();
+  await expect(error).toHaveCount(0);
+  await expect.poll(() => received(page, 2)).toEqual(["ready", "result"]);
+  await expect(page.getByTestId("status-computing")).toHaveCount(0);
+  await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
+});

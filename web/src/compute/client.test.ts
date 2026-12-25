@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   getAerial,
   resetSimStore,
+  retryEngine,
   startEngine,
   stopEngine,
   useSimStore,
@@ -300,6 +301,90 @@ describe("ComputeClient: ready 전의 워커 오류", () => {
   });
 });
 
+describe("ComputeClient: 응답을 다 받은 뒤의 retry()", () => {
+  // 결과를 받아 보낼 것이 없는 상태의 클라이언트.
+  function idle() {
+    const { workers, factory } = makeFactory();
+    const client = new ComputeClient(factory);
+    const events: ClientEvent[] = [];
+    client.subscribe((e) => events.push(e));
+    workers[0].emit({ type: "ready", version: "t", catalog: [] });
+    client.request({ preset: "dense_ls", pitch_nm: 130 });
+    workers[0].emit({ type: "result", seq: 1, result: okResult(0.2) });
+    return { workers, client, events };
+  }
+
+  const resent = {
+    type: "compute",
+    seq: 1,
+    scenario: { preset: "dense_ls", pitch_nm: 130 },
+  };
+
+  // 유휴 상태에서 두 번 죽어 engine-crashed가 된 뒤 retry()까지.
+  function retriedAfterIdleCrash() {
+    const ctx = idle();
+    ctx.workers[0].emitError("crash 1");
+    ctx.workers[1].emit({ type: "ready", version: "t", catalog: [] });
+    ctx.workers[1].emitError("crash 2");
+    expect(ctx.events.at(-1)).toMatchObject({ type: "engine-crashed" });
+    ctx.client.retry();
+    expect(ctx.workers).toHaveLength(3);
+    return ctx;
+  }
+
+  it("engine-crashed에서 마지막 요청을 ready 뒤에 정확히 한 번 다시 보낸다", () => {
+    const { workers, events } = retriedAfterIdleCrash();
+    expect(workers[2].posted).toHaveLength(0);
+    workers[2].emit({ type: "ready", version: "t", catalog: [] });
+    expect(workers[2].posted).toEqual([resent]);
+
+    workers[2].emit({ type: "result", seq: 1, result: okResult(0.3) });
+    expect(events.at(-1)).toMatchObject({
+      type: "result",
+      result: { stats: { center: 0.3 } },
+    });
+  });
+
+  it("다시 보낸 계산 중에 죽으면 다음 워커에 한 번 더 보낸다", () => {
+    const { workers } = retriedAfterIdleCrash();
+    workers[2].emit({ type: "ready", version: "t", catalog: [] });
+    workers[2].emit({ type: "fatal", seq: 1, message: "crash on resend" });
+    expect(workers).toHaveLength(4);
+    workers[3].emit({ type: "ready", version: "t", catalog: [] });
+    expect(workers[3].posted).toEqual([resent]);
+  });
+
+  it.each([
+    ["error", (w: FakeWorker) => w.emitError("load failed")],
+    [
+      "init-failed",
+      (w: FakeWorker) => w.emit({ type: "init-failed", message: "boom" }),
+    ],
+  ])(
+    "새 워커의 로드 실패(%s)로 engine-failed가 된 뒤에도 다시 보낸다",
+    (_, fail) => {
+      const { workers, client, events } = idle();
+      workers[0].emitError("crash 1");
+      fail(workers[1]);
+      expect(events.at(-1)).toMatchObject({ type: "engine-failed" });
+
+      client.retry();
+      expect(workers).toHaveLength(3);
+      workers[2].emit({ type: "ready", version: "t", catalog: [] });
+      expect(workers[2].posted).toEqual([resent]);
+    },
+  );
+
+  it("요청한 적이 없으면 retry() 뒤에도 아무것도 보내지 않는다", () => {
+    const { workers, factory } = makeFactory();
+    const client = new ComputeClient(factory);
+    workers[0].emit({ type: "init-failed", message: "boom" });
+    client.retry();
+    workers[1].emit({ type: "ready", version: "t", catalog: [] });
+    expect(workers[1].posted).toHaveLength(0);
+  });
+});
+
 describe("simStore", () => {
   it("ready와 첫 결과로 loading -> computing-first -> ready로 간다", () => {
     const { workers, factory } = makeFactory();
@@ -381,5 +466,27 @@ describe("simStore", () => {
     const s = useSimStore.getState();
     expect(s.status).toBe("engine-crashed");
     expect(s.fatalMessage).toBe("b");
+  });
+
+  it("응답을 받은 뒤 엔진이 두 번 죽어도 retryEngine() 뒤 결과가 오면 ready가 된다", () => {
+    const { workers, factory } = makeFactory();
+    startEngine(factory);
+    workers[0].emit({ type: "ready", version: "t", catalog: [] });
+    workers[0].emit({ type: "result", seq: 1, result: okResult(0.2) });
+    workers[0].emitError("crash 1");
+    workers[1].emit({ type: "ready", version: "t", catalog: [] });
+    workers[1].emitError("crash 2");
+    expect(useSimStore.getState().status).toBe("engine-crashed");
+
+    retryEngine();
+    expect(useSimStore.getState().status).toBe("engine-loading");
+    workers[2].emit({ type: "ready", version: "t", catalog: [] });
+    expect(workers[2].posted.map((m) => m.seq)).toEqual([1]);
+    workers[2].emit({ type: "result", seq: 1, result: okResult(0.3) });
+
+    const s = useSimStore.getState();
+    expect(s.status).toBe("ready");
+    expect(s.stats?.center).toBe(0.3);
+    expect(s.fatalMessage).toBeNull();
   });
 });

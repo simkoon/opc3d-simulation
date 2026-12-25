@@ -12,6 +12,9 @@ import type {
 //   두 번째 실패는 engine-crashed로 끝낸다. 성공 응답이 오면 재시도 횟수를 되돌린다.
 // - 다시 만든 워커가 ready를 한 번도 보내지 않고 error를 내면 계산 크래시가 아니라 로드 실패다.
 //   engine-failed로 끝내고 retry()가 올 때까지 워커를 만들지 않는다.
+// - ready 전의 로드 오류와 계산 크래시는 그 한 번의 재시도를 함께 쓴다. 첫 워커의 로드 오류 뒤 다음
+//   워커가 ready가 되어도 성공 응답 전까지는 되돌리지 않아서, 그 사이의 첫 크래시는 재시도 없이
+//   engine-crashed가 된다. ready에서 되돌리면 매번 죽는 요청에서 워커를 끝없이 다시 만든다.
 
 export interface WorkerLike {
   postMessage(msg: WorkerRequest): void;
@@ -85,11 +88,14 @@ export class ComputeClient {
     }
   }
 
-  /** engine-failed 상태에서 워커를 새로 만들어 엔진을 다시 불러온다. */
+  /** engine-failed나 engine-crashed 상태에서 워커를 새로 만들고 마지막 요청을 다시 보낸다. */
   retry(): void {
     this.disposeWorker();
     this.phase = "running";
     this.crashRetried = false;
+    // 이미 응답을 받은 요청도 다시 보낸다. 스토어가 결과를 기다리기 때문이다.
+    // outstanding까지 세워야 다시 보낸 계산이 죽어도 다음 워커에 한 번 더 보낸다.
+    this.outstanding = this.last !== null;
     this.pending = this.outstanding;
     this.spawn();
   }
