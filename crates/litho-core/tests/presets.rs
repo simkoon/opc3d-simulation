@@ -195,8 +195,13 @@ mod defaults {
         assert_eq!(m.dims.cd_nm, Some(60.0));
         assert!(m.cutoff_pitch_nm.is_some());
         // The anchor is the hole centre: the brightest point of the tile.
+        // 최대는 같은 영상의 타일 전체 극값이고 (C-13) 이 배열에서는 구멍 중심, 곧
+        // 기준점에 있다. 전의 1e-3은 표시 표본과 기준점 사이의 거리를 덮는 여유였다.
+        // 1e-5는 화면 넷째 자리 단위의 10분의 1이다. `STATS_EXTREMA_ABS`에 묶지
+        // 않는다. 여기서 재는 것은 오라클 오차가 아니라 기준점 값과 극값이라는 서로
+        // 다른 두 계산의 차이다.
         assert!(
-            (out.stats.center - out.stats.max).abs() <= 1e-3,
+            (out.stats.center - out.stats.max).abs() <= 1e-5,
             "centre {} max {}",
             out.stats.center,
             out.stats.max

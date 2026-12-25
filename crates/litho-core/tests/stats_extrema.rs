@@ -1,13 +1,14 @@
 //! 요약 통계(최소, 최대, 중심 강도)를 독립 오라클과 비교한다.
 //! see docs/CONVENTIONS.md C-13 (표본 위치 C-04, 허용오차 C-12)
 //!
-//! 엔진에서 부르는 계산 함수는 `simulate` 하나다. 오라클은 엔진이 낸 표시 격자에서
+//! 비교에 쓰는 엔진의 출력은 `simulate`의 결과뿐이다. 다듬기의 진단을 보는 테스트
+//! 하나만 `simulate_with_extrema`를 부른다. 오라클은 엔진이 낸 표시 격자에서
 //! f64 직접 DFT로 계수를 다시 얻어 삼각합을 조밀하게 재표본한다. 엔진의 보간 코드,
 //! FFT 라이브러리, 도함수를 쓰지 않는다. 엔진이 쓰는 주기 축소도 가정하지 않는다.
 
 mod support;
 
-use litho_core::{PresetId, Scenario, SimOutput, simulate};
+use litho_core::{PresetId, Scenario, SimOutput, simulate, simulate_with_extrema};
 use std::f64::consts::TAU;
 use std::sync::OnceLock;
 use support::summary::{self, Entry};
@@ -476,4 +477,55 @@ fn verifier_scenarios_show_the_expected_numbers() {
         }
     }
     assert!(failures.is_empty(), "wrong numbers: {failures:#?}");
+}
+
+#[test]
+fn the_refinement_never_hits_its_polish_cap() {
+    // 극값 하나에 다듬은 후보 수의 최댓값과 그 시나리오.
+    let mut most = (0usize, "");
+    for (name, scenario) in scenarios() {
+        let (out, extrema) =
+            simulate_with_extrema(&scenario).unwrap_or_else(|v| panic!("{name}: rejected {v:?}"));
+        assert!(
+            !extrema.truncated,
+            "{name}: the polish cap was hit, polished {:?} of candidates {:?}",
+            extrema.polished, extrema.candidates
+        );
+        let polished = extrema.polished[0].max(extrema.polished[1]);
+        println!(
+            "polish {name}: polished {:?}, candidates {:?}, domain {:?}",
+            extrema.polished, extrema.candidates, extrema.domain
+        );
+        if polished > most.0 {
+            most = (polished, name);
+        }
+
+        // 영역 축소가 실제로 적용되는가. 2차원 주기 프리셋은 주기 축소, 라인 프리셋은
+        // 축 불변 축소다. 1차원 탐색에는 주기 축소를 쓰지 않는다.
+        let [dnx, dny] = out.meta.display_grid;
+        let [x, y] = extrema.domain;
+        match name {
+            CONTACT_DEFAULT => assert!(
+                x < dnx && y < dny,
+                "{name}: no periodic reduction, domain {:?} on the display grid {dnx}x{dny}",
+                extrema.domain
+            ),
+            DENSE_DEFAULT | ISO_DEFAULT => assert!(
+                y == 1 && x == dnx,
+                "{name}: unexpected domain {:?} on the display grid {dnx}x{dny}",
+                extrema.domain
+            ),
+            _ => {}
+        }
+    }
+    summary::record(Entry::report(
+        "stats_extrema.polished_max",
+        "IMG-03",
+        &format!(
+            "largest number of candidates polished for one extremum (min or max); at {}",
+            most.1
+        ),
+        most.0 as f64,
+        "오라클 시나리오 11개 (C-13)",
+    ));
 }

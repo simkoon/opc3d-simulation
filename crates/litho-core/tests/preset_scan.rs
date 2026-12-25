@@ -12,16 +12,22 @@
 //! logarithm between the minimum and the maximum of the allowed interval (rounded to whole
 //! nm, the default always among them); presets with two controls use the combinations the
 //! validator accepts, thinned to at most 60.
+//!
+//! 요약 통계(C-13)에 대해서는 이 파일이 둘을 본다. 스캔 테스트가 계산하는 모든 점에서
+//! 다듬기가 후보 상한에 닿지 않는지, 그리고 거친 스캔점 전부에서 운영 경로의 극값이
+//! 전수 다듬기와 `STATS_EXTREMA_ABS` 안에서 같은지다.
 
 mod support;
 
 use litho_core::{
-    ControlSpec, ParamField, PresetId, Scenario, SimOutput, preset_catalog, simulate, validate,
+    ControlSpec, ParamField, PresetId, Scenario, SimOutput, preset_catalog, simulate_with_extrema,
+    simulate_with_extrema_audit, validate,
 };
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use support::summary::{self, Entry};
+use support::tolerances::STATS_EXTREMA_ABS;
 
 /// Values per control before the combinations are formed.
 const VALUES_PER_CONTROL: usize = 8;
@@ -35,6 +41,10 @@ const FIELD_SENSITIVITY_MIN: f64 = 1e-3;
 const STAT_CHANGE: f64 = 1e-4;
 /// 통계 순서 `min <= center <= max`가 어긋나도 되는 폭 (C-13).
 const STATS_ORDER_SLACK: f64 = 1e-6;
+/// 전수 다듬기와의 차가 이보다 큰 점을 따로 센다. 출력만 하고 판정에는 쓰지 않는다.
+const AUDIT_NOTABLE: f64 = 1e-6;
+/// 전수 다듬기 비교의 근거.
+const AUDIT_BASIS: &str = "거친 스캔점 전부에서 운영 경로(주기 축소, 건너뛰기, 후보 상한)의 극값을 전수 다듬기(타일 전체의 모든 후보를 다듬는다. 건너뛰기와 상한이 없고 축 불변만 쓴다)와 비교했다. 스캔점 사이의 치수는 비교하지 않았다";
 
 const BASIS: &str =
     "다섯 프리셋의 허용 치수 범위 전체를 로그 간격 8값(컨트롤마다)으로 훑은 결정적 스캔점";
@@ -205,23 +215,40 @@ fn brightest_pixel(o: &SimOutput) -> f64 {
         .fold(f64::NEG_INFINITY, f64::max)
 }
 
-/// `simulate` 호출마다의 시간을 센다. 시간은 출력만 하고 단언하지 않는다.
+/// `simulate_with_extrema`(`simulate`와 같은 계산) 호출마다의 시간을 센다. 시간은
+/// 출력만 하고 단언하지 않는다. 다듬기가 후보 상한에 닿지 않았음은 호출마다 단언한다.
 #[derive(Default)]
 struct Timing {
     calls: usize,
     slowest: Duration,
     slowest_at: String,
+    /// 극값 하나에 다듬은 후보 수의 최댓값과 그 점. 출력만 한다.
+    most_polished: usize,
+    most_polished_at: String,
 }
 
 impl Timing {
     fn simulate(&mut self, s: &Scenario) -> SimOutput {
         let start = Instant::now();
-        let out = simulate(s).unwrap_or_else(|v| panic!("{}: rejected {v:?}", label(s)));
+        let (out, extrema) =
+            simulate_with_extrema(s).unwrap_or_else(|v| panic!("{}: rejected {v:?}", label(s)));
         let took = start.elapsed();
         self.calls += 1;
         if took > self.slowest {
             self.slowest = took;
             self.slowest_at = label(s);
+        }
+        assert!(
+            !extrema.truncated,
+            "{}: the polish cap was hit, polished {:?} of candidates {:?}",
+            label(s),
+            extrema.polished,
+            extrema.candidates
+        );
+        let polished = extrema.polished[0].max(extrema.polished[1]);
+        if polished > self.most_polished {
+            self.most_polished = polished;
+            self.most_polished_at = label(s);
         }
         out
     }
@@ -315,6 +342,10 @@ fn the_scan_covers_every_preset_and_the_display_ceiling_has_headroom() {
         timing.slowest.as_secs_f64() * 1e3,
         timing.slowest_at
     );
+    println!(
+        "scan polish: calls={} most_polished={} at {}",
+        timing.calls, timing.most_polished, timing.most_polished_at
+    );
     println!("scan: {}", per_preset.join("; "));
     println!(
         "scan: smallest intensity {:.3e} at {}",
@@ -330,7 +361,7 @@ fn the_scan_covers_every_preset_and_the_display_ceiling_has_headroom() {
         "preset_scan.max_intensity",
         "IMG-03",
         &format!(
-            "largest display-grid intensity over {total} scan points of five presets (clear field = 1); at {}",
+            "largest stats.max (band-limited tile maximum, C-13) over {total} scan points of five presets (clear field = 1); at {}",
             largest.1
         ),
         largest.0,
@@ -412,6 +443,103 @@ fn the_scan_covers_every_preset_and_the_display_ceiling_has_headroom() {
         "a 1 nm CD change moves the picture by only {:.3e} at {}",
         least_sensitive.0,
         least_sensitive.1
+    );
+}
+
+#[test]
+fn the_operating_path_matches_the_exhaustive_refinement_on_every_coarse_scan_point() {
+    let expected: usize = preset_catalog()
+        .iter()
+        .map(|info| scan_points(info.id, &info.controls).len())
+        .sum();
+    let started = Instant::now();
+    let mut compared = 0usize;
+    let mut notable = 0usize;
+    let mut worst = (f64::NEG_INFINITY, String::new());
+    let mut failures = Vec::new();
+
+    for info in preset_catalog() {
+        let preset_started = Instant::now();
+        let mut preset_worst = (f64::NEG_INFINITY, String::new());
+        let mut preset_notable = 0usize;
+        let points = scan_points(info.id, &info.controls);
+        for s in &points {
+            let (_, operating, exhaustive) = simulate_with_extrema_audit(s)
+                .unwrap_or_else(|v| panic!("{}: rejected {v:?}", label(s)));
+            // 전수 경로가 정말 모든 후보를 다듬었다.
+            assert!(
+                !exhaustive.truncated && exhaustive.polished == exhaustive.candidates,
+                "{}: the exhaustive path left candidates, polished {:?} of {:?}",
+                label(s),
+                exhaustive.polished,
+                exhaustive.candidates
+            );
+            let low = f64::from((operating.min - exhaustive.min).abs());
+            let high = f64::from((operating.max - exhaustive.max).abs());
+            let diff = low.max(high);
+            compared += 1;
+            if diff > AUDIT_NOTABLE {
+                preset_notable += 1;
+                println!(
+                    "audit over {AUDIT_NOTABLE:e}: {}: min {low:.3e}, max {high:.3e}",
+                    label(s)
+                );
+            }
+            if diff > preset_worst.0 {
+                preset_worst = (diff, label(s));
+            }
+            if diff > STATS_EXTREMA_ABS {
+                failures.push(format!(
+                    "{}: operating min {} max {} (polished {:?} of {:?}, domain {:?}), exhaustive min {} max {} (polished {:?})",
+                    label(s),
+                    operating.min,
+                    operating.max,
+                    operating.polished,
+                    operating.candidates,
+                    operating.domain,
+                    exhaustive.min,
+                    exhaustive.max,
+                    exhaustive.polished
+                ));
+            }
+        }
+        println!(
+            "audit {:?}: points={} largest={:.3e} at {}; over {AUDIT_NOTABLE:e}: {preset_notable}; {:.2} s",
+            info.id,
+            points.len(),
+            preset_worst.0,
+            preset_worst.1,
+            preset_started.elapsed().as_secs_f64()
+        );
+        notable += preset_notable;
+        if preset_worst.0 > worst.0 {
+            worst = preset_worst;
+        }
+    }
+    println!(
+        "audit: largest {:.3e} at {}; over {AUDIT_NOTABLE:e}: {notable}",
+        worst.0, worst.1
+    );
+    println!(
+        "audit timing: points={compared} audit_s={:.2}",
+        started.elapsed().as_secs_f64()
+    );
+
+    summary::record(Entry::at_most(
+        "preset_scan.pruned_vs_exhaustive_max",
+        "IMG-03",
+        &format!(
+            "largest |operating - exhaustive| of stats.min and stats.max over {compared} coarse scan points (clear field = 1); worst at {}",
+            worst.1
+        ),
+        worst.0,
+        STATS_EXTREMA_ABS,
+        AUDIT_BASIS,
+    ));
+    assert_eq!(compared, expected, "not every scan point was compared");
+    assert!(
+        failures.is_empty(),
+        "the operating path differs from the exhaustive refinement: {failures:#?}"
     );
 }
 
