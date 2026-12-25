@@ -219,8 +219,8 @@ node scripts/update-readme-validation.mjs --check                               
 | 프리셋 | 광원점 수 | 중앙값(ms) |
 |---|---|---|
 | `dense_ls` | 768 | 23 |
-| `iso_line` | 144 | 22 |
+| `iso_line` | 144 | 23 |
 | `line_end` | 144 | 33 |
-| `contact_array` | 768 | 22 |
-| `l_shape` | 144 | 33 |
+| `contact_array` | 768 | 23 |
+| `l_shape` | 144 | 34 |
 <!-- validation:end -->
