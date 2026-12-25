@@ -637,8 +637,8 @@ fn the_scan_covers_every_preset_and_the_display_ceiling_has_headroom() {
         "preset_scan.max_intensity",
         "IMG-03",
         &format!(
-            "largest stats.max (band-limited tile maximum, C-13) over {total} coarse scan points, {new_search_calls} pattern-search points and 1 known point of five presets (clear field = 1); at {}",
-            largest.1
+            "largest stats.max (band-limited tile maximum, C-13) over {total} coarse scan points, {new_search_calls} pattern-search points and 1 known point of five presets (clear field = 1); {:.4} at {}",
+            largest.0, largest.1
         ),
         largest.0,
         SEARCH_BASIS,
