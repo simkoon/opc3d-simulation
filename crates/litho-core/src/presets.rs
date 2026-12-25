@@ -720,7 +720,8 @@ mod tests {
         }
     }
 
-    /// 다듬기가 어려웠던 네 점에서 운영 경로가 전수 다듬기와 맞는다(C-13).
+    /// 다듬기가 어려웠던 네 점과, f32 누적에서 운영 경로와 전수 다듬기가 1e-5 넘게 갈렸던
+    /// 접점 배열 세 점(01-REVIEW.md WR-10)에서 두 경로가 맞는다(C-13).
     #[test]
     fn hard_points_agree_with_the_exhaustive_search() {
         use PresetId::{ContactArray, DenseLs};
@@ -729,7 +730,11 @@ mod tests {
             (ContactArray, 669.0, 35.0),
             (DenseLs, 200.0, 35.0),
             (ContactArray, 299.0, 229.0),
+            (ContactArray, 156.0, 137.0),
+            (ContactArray, 149.0, 136.0),
+            (ContactArray, 100.0, 98.0),
         ];
+        let mut failures = Vec::new();
         for (preset, pitch, cd) in points {
             let s = Scenario {
                 preset,
@@ -745,11 +750,13 @@ mod tests {
                 got.polished, got.candidates, all.polished, got.truncated, got.domain
             );
             assert!(!got.truncated, "{preset:?} {pitch}/{cd}: {got:?}");
-            assert!(
-                low <= 1e-5 && high <= 1e-5,
-                "{preset:?} {pitch}/{cd}: {got:?} vs exhaustive {all:?}"
-            );
+            if !(low <= 1e-5 && high <= 1e-5) {
+                failures.push(format!(
+                    "{preset:?} {pitch}/{cd}: {got:?} vs exhaustive {all:?}"
+                ));
+            }
         }
+        assert!(failures.is_empty(), "{failures:#?}");
     }
 
     #[test]

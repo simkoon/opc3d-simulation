@@ -62,7 +62,7 @@ GitHub Actions의 `verify` job과 같은 순서(`cargo fmt`, `clippy`, `cargo te
 - **검증한 것은 aerial image 계산이다.** 광학 조건은 ICCAD-13 한 가지이고 앱의 조건 패널에 읽기 전용으로 보인다. 레지스트, OPC, 3D 장면은 아직 없고 검증 대상도 아니다.
 - **색 범위는 고정이다.** 히트맵은 0부터 상한(`AERIAL_DISPLAY_MAX`)까지의 고정 범위다. 테스트가 매번 스캔 최댓값이 상한보다 작은지 확인한다. 스캔이 훑은 것은 컨트롤마다 로그 간격 8개 값의 조합, 프리셋마다 그 가운데 가장 밝은 세 점에서 1 nm까지 좁힌 좌표 패턴 탐색, 그리고 코드 리뷰에서 찾은 점 하나다. 그 사이의 모든 치수를 계산한 것은 아니므로 "범위 전체의 최댓값"이 아니라 "이 스캔이 찾은 최댓값"이다. 그 값과 점은 아래 표의 `preset_scan.max_intensity`에 있고, 거친 스캔점에서 출발한 탐색만으로 코드 리뷰가 찾은 점의 값 이상에 닿았는지는 `preset_scan.search_reaches_known_peak`에 있다. 상한을 넘는 강도가 나오는 치수가 있다면 그 픽셀은 범위의 맨 위 색으로 그려진다.
 - **아주 작은 접점은 화면에서 거의 검게 보인다.** 이 스캔에서 가장 밝은 픽셀이 색 한 칸(상한 ÷ 255)보다 어두운 점은 접점 배열의 CD 10 nm 전부와 피치 200 nm 이상의 CD 19 nm였다. 구멍이 빛을 거의 통과시키지 않는 실제 결과이고 계산 오류가 아니다. 이 점들에서는 CD를 1 nm 바꿔도 화면의 색이 달라지지 않는다. 그래서 `preset_scan.field_sensitivity_min`의 하한은 이런 점을 뺀 점들에 적용하고, 뺀 점의 수는 `preset_scan.sub_visible_points`가 보고한다.
-- **통계 칸의 최소·최대 강도는 타일 전체 극값을 구한 값이다.** 표시 격자 표본의 극값이 아니라, 패턴 중심 강도와 같은 대역 제한 영상의 계산 타일 전체 극값이다. 정의의 정본은 [docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-13이다. 최소 <= 중심 <= 최대는 구성상 성립하고, 거친 스캔점(다섯 프리셋의 컨트롤마다 로그 간격 8개 값의 조합, 프리셋마다 많아야 60개)과 색 범위 항목의 패턴 탐색이 계산한 점에서의 확인이 `preset_scan.stats_order`에 있다. 정확도는 오라클 시나리오 11개에서 잰 것이다(`stats_extrema.*`). 극값을 구할 때 쓰는 건너뛰기와 주기 축소는 추정과 근사이며, 거친 스캔점 전부에서 전수 다듬기와 비교한 가장 큰 차가 `preset_scan.pruned_vs_exhaustive_max`에 있다. 다듬는 후보 수에는 상한이 있고, 오라클 시나리오 11개와 스캔 테스트가 계산하는 모든 점에서 거기에 닿지 않음을 테스트가 매번 확인한다. 거친 스캔점 밖의 치수에서는 정확도와 건너뛰기·주기 축소의 영향을 재지 않았고, 상한은 위의 오라클 시나리오와 스캔 테스트가 계산하는 점 밖에서 확인하지 않았다.
+- **통계 칸의 최소·최대 강도는 타일 전체 극값을 구한 값이다.** 표시 격자 표본의 극값이 아니라, 패턴 중심 강도와 같은 대역 제한 영상의 계산 타일 전체 극값이다. 정의의 정본은 [docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-13이다. 최소 <= 중심 <= 최대는 구성상 성립하고, 거친 스캔점(다섯 프리셋의 컨트롤마다 로그 간격 8개 값의 조합, 프리셋마다 많아야 60개)과 색 범위 항목의 패턴 탐색이 계산한 점에서의 확인이 `preset_scan.stats_order`에 있다. 정확도는 오라클 시나리오 11개에서 잰 것이다(`stats_extrema.*`). 접점 배열의 네 치수에서는 f64 기준 구현의 극값과도 비교한다(`contact_hard_points_*`). 극값을 구할 때 쓰는 건너뛰기와 주기 축소는 추정과 근사이며, 거친 스캔점 전부에서 전수 다듬기와 비교한 가장 큰 차가 `preset_scan.pruned_vs_exhaustive_max`에 있다. 다듬는 후보 수에는 상한이 있고, 오라클 시나리오 11개와 스캔 테스트가 계산하는 모든 점에서 거기에 닿지 않음을 테스트가 매번 확인한다. 거친 스캔점 밖의 치수에서는 정확도와 건너뛰기·주기 축소의 영향을 재지 않았고, 상한은 위의 오라클 시나리오와 스캔 테스트가 계산하는 점 밖에서 확인하지 않았다.
 - **읽기값은 표시 격자의 양선형 보간이다.** 포인터나 방향키로 읽는 강도는 표시 격자의 주변 네 픽셀을 보간한 값이다. 통계 칸의 세 수는 모두 코어가 대역 제한 영상에서 구한 값이다. 그래서 기준점에서 읽기값과 "패턴 중심 강도"가 다섯 프리셋의 기본 조건에서 0.0017에서 0.0065까지 다르다(화면에서 소수 셋째 자리가 다르게 보일 수 있다). 어느 쪽도 계산 오류가 아니고 표본 방법이 다르다.
 - **고립 프리셋의 광원 구적 오차는 허용오차에 가깝다.** 광원점 144개를 쓰는 고립 프리셋 가운데 고립 라인은 조밀한 기준과 약 3e-3 차이가 나서 허용오차 4e-3에 가장 가깝다(`quadrature_convergence_*`, [docs/CONVENTIONS.md](docs/CONVENTIONS.md)의 "알려진 한계"). 산술 오차가 아니라 구적 자체의 오차다.
 - **허용오차는 느슨한 것이 있다.** 골든 비교의 상대 허용오차 1e-4는 실측 최대 차의 약 87배다. 이 허용오차로도 틀린 규약을 걸러내는지는 `golden_mutation.*`가 따로 보인다. x 방향 거울 뒤집기만은 이 뱅크가 x 대칭이라 골든으로 구별되지 않고, x 방향은 `invariances_direction`이 지킨다. 각 허용오차를 정한 근거는 [docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-12에 있다.
@@ -84,13 +84,15 @@ node scripts/update-readme-validation.mjs --check                               
 
 표는 `scripts/update-readme-validation.mjs`가 `target/validation/summary.json`에서 만든다. 손으로 고치지 않는다. 실측값은 유효숫자 2자리이고 기계마다 끝자리가 다를 수 있어서, CI는 항목 id와 허용오차만 요약과 비교한다.
 
-#### 통과 기준 (78개)
+#### 통과 기준 (80개)
 
 | 항목 | 요구사항 | 측정량 | 허용오차 | 실측값 | 근거 |
 |---|---|---|---|---|---|
 | `clear_field_dark_zero` | PHYS-05 | max \|I\|, all-dark mask, engine and f64 reference | ≤ 1e-12 | 0 | O-1: nothing transmitted gives no light |
 | `clear_field_f32` | PHYS-05 | max \|I - 1\|, f32 engine, 3 tiles x 3 source sets | ≤ 1e-6 | 0 | O-1 clear field, f32 rounding |
 | `clear_field_f64` | PHYS-05 | max \|I - 1\|, f64 reference, 3 tiles x 3 source sets | ≤ 1e-12 | 0 | O-1 clear field; measured 1.4e-15 in the research prototype |
+| `contact_hard_points_f32_vs_f64` | PHYS-05 | max \|f32 engine - f64 reference\| on the computation grid, same 768 source points, contact array at four hard sizes; worst at pitch 156 nm, CD 137 nm | ≤ 1e-5 | 1.3e-7 | f32 FFT, f64 intensity sum; reference shares no code with the engine |
+| `contact_hard_points_stats_vs_f64` | IMG-03 | max \|stats.min or stats.max - extremum of the continuous f64 reference\|, contact array at four hard sizes; worst at pitch 156 nm, CD 137 nm | ≤ 1e-5 | 1.2e-7 | f64 reference searched directly over one unit cell, same 768 source points (C-13) |
 | `cutoff_f64_reference` | PHYS-05 | max \|I - 0.25\| of the f64 reference, P = 60, 70, 75 nm | ≤ 1e-12 | 0 | O-2: contrast measured 2e-14 in the research prototype |
 | `cutoff_p60_contrast` | PHYS-05 | max - min of the engine image, P = 60 nm, CD = P/2 | ≤ 1e-6 | 0 | O-2: first order cannot enter the pupil (cutoff 75.24 nm, D-09) |
 | `cutoff_p60_mean` | PHYS-05 | \|mean - 0.25\|, P = 60 nm, CD = P/2 | ≤ 1e-6 | 0 | O-2: image equals a0^2 = (1 - CD/P)^2 = 0.25 |
@@ -120,20 +122,20 @@ node scripts/update-readme-validation.mjs --check                               
 | `golden_socs.line_end` | PHYS-05 | max \|SOCS - OPC Studio\| / peak | ≤ 1.01e-4 | 9.4e-7 | 인덱스 공간의 규약 검증(FFT 부호, 정규화, 축, 래스터화, 커널 배치). nm 스케일은 analytic 테스트가 검증 |
 | `golden_socs.line_end_offcentre` | PHYS-05 | max \|SOCS - OPC Studio\| / peak | ≤ 1.01e-4 | 1.1e-6 | 인덱스 공간의 규약 검증(FFT 부호, 정규화, 축, 래스터화, 커널 배치). nm 스케일은 analytic 테스트가 검증 |
 | `invariances_direction` | PHYS-05 | max centroid error in nm of a 200 x 100 chrome rectangle centred at (+300, +150), weights max(0, 0.8 - I) | ≤ 2 | 0.85 | O-4(c): C-03 row 0 is the smallest y, column 0 the smallest x; an x mirror, y mirror or transpose moves the centroid by hundreds of nm |
-| `invariances_direction_mirror_about_centre` | PHYS-05 | max \|I(c + u, c + v) - I(c - u, c + v)\| and the y analogue, c = (300, 150) | ≤ 1e-5 | 6.6e-7 | O-4(a) about the rectangle's own centre; f32 rounding |
-| `invariances_symmetry_contact` | PHYS-05 | max asymmetry of the contact image (x flip, y flip, transpose) | ≤ 1e-6 | 7.5e-9 | O-4(a): D4-closed source and pixel-centre sampling make the image symmetric |
-| `invariances_symmetry_line` | PHYS-05 | max asymmetry of the line image (x flip, y flip) | ≤ 1e-6 | 3.6e-7 | O-4(a): D4-closed source and pixel-centre sampling make the image symmetric |
-| `invariances_translation` | PHYS-05 | max \|I_shifted(x + d) - I_base(x)\| over 32 random shifts, off-grid d in +-20 nm | ≤ 1e-5 | 7.2e-7 | O-4(b): a spectrum phase moves the image by exactly the shift |
+| `invariances_direction_mirror_about_centre` | PHYS-05 | max \|I(c + u, c + v) - I(c - u, c + v)\| and the y analogue, c = (300, 150) | ≤ 1e-5 | 2.4e-7 | O-4(a) about the rectangle's own centre; f32 rounding |
+| `invariances_symmetry_contact` | PHYS-05 | max asymmetry of the contact image (x flip, y flip, transpose) | ≤ 1e-6 | 2.3e-10 | O-4(a): D4-closed source and pixel-centre sampling make the image symmetric |
+| `invariances_symmetry_line` | PHYS-05 | max asymmetry of the line image (x flip, y flip) | ≤ 1e-6 | 1.2e-7 | O-4(a): D4-closed source and pixel-centre sampling make the image symmetric |
+| `invariances_translation` | PHYS-05 | max \|I_shifted(x + d) - I_base(x)\| over 32 random shifts, off-grid d in +-20 nm | ≤ 1e-5 | 3.6e-7 | O-4(b): a spectrum phase moves the image by exactly the shift |
 | `invariances_translation_control` | PHYS-05 | max \|I_shifted(x) - I_base(x)\| for a 7.3 nm shift (the image must move) | ≥ 1e-2 | 0.11 | negative control of O-4(b) |
 | `mask_tone_complement` | PHYS-05 | max \|a_bright(k) + a_dark(k)\| over five non-DC harmonics | ≤ 1e-6 | 0 | C-07: the two tones are complements, so non-DC coefficients differ by sign |
 | `mask_tone_dc` | PHYS-05 | max \|DC - area fraction\| of a bright (1 - f) and a dark (f) mask, f = 2800/14400 | ≤ 1e-6 | 2.6e-8 | C-07: bright field is background 1 with chrome 0, dark field background 0 with holes 1 |
 | `preset_scan.display_max_headroom` | IMG-03 | largest scan intensity must stay below the colour ceiling AERIAL_DISPLAY_MAX (lut.ts) | ≤ 1.2 | 1.1 | 다섯 프리셋의 허용 치수 범위를 로그 간격 8값(컨트롤마다)으로 훑고, 프리셋마다 가장 밝은 세 점에서 1 nm까지 좌표 패턴 탐색으로 좁힌 결정적 스캔. 그 사이의 모든 치수를 계산한 것은 아니다 |
 | `preset_scan.field_sensitivity_min` | PHYS-05 | over the scan points whose picture is at least one colour step bright, the smallest max \|ΔI\| on the display grid for a 1 nm CD change; least sensitive: ContactArray, pitch 120 nm, CD 19 nm | ≥ 1e-3 | 1.1e-3 | 다섯 프리셋의 허용 치수 범위 전체를 로그 간격 8값(컨트롤마다)으로 훑은 결정적 스캔점 |
-| `preset_scan.pruned_vs_exhaustive_max` | IMG-03 | largest \|operating - exhaustive\| of stats.min and stats.max over 164 coarse scan points (clear field = 1); worst at DenseLs, pitch 200 nm, CD 35 nm | ≤ 1e-5 | 4.7e-6 | 거친 스캔점 전부에서 운영 경로(주기 축소, 건너뛰기, 후보 상한)의 극값을 전수 다듬기(타일 전체의 모든 후보를 다듬는다. 건너뛰기와 상한이 없고 축 불변만 쓴다)와 비교했다. 스캔점 사이의 치수는 비교하지 않았다 |
-| `preset_scan.search_reaches_known_peak` | IMG-03 | largest stats.max where the pattern searches from the three brightest coarse contact-array points stopped (1.120568 at ContactArray, pitch 935 nm, CD 590 nm) minus stats.max at the known point of the code review (1.116463 at ContactArray, pitch 1000 nm, CD 590 nm) | ≥ -1e-6 | 4.1e-3 | 다섯 프리셋의 허용 치수 범위를 로그 간격 8값(컨트롤마다)으로 훑고, 프리셋마다 가장 밝은 세 점에서 1 nm까지 좌표 패턴 탐색으로 좁힌 결정적 스캔. 그 사이의 모든 치수를 계산한 것은 아니다. 탐색 최댓값은 거친 스캔점에서 출발한 탐색이 멈춘 점들의 최댓값이고, 알려진 점은 탐색의 시작점으로도 탐색 최댓값에도 넣지 않았다 |
-| `preset_scan.stats_order` | IMG-03 | largest max(min - center, center - max) over 164 coarse scan points, 303 pattern-search points and 1 known point; worst at DenseLs, pitch 60 nm, CD 10 nm | ≤ 1e-6 | 0 | 다섯 프리셋의 허용 치수 범위를 로그 간격 8값(컨트롤마다)으로 훑고, 프리셋마다 가장 밝은 세 점에서 1 nm까지 좌표 패턴 탐색으로 좁힌 결정적 스캔. 그 사이의 모든 치수를 계산한 것은 아니다 |
-| `quadrature_convergence_contact_120_60_dark` | PHYS-05 | max \|engine (S = 768) - f64 reference (S = 8640)\| at 9 points, contact_120_60_dark | ≤ 4e-3 | 8.2e-4 | RESEARCH 'Abbe Quadrature' measurement table: <= 1.7e-3 isolated, <= 9e-4 periodic |
-| `quadrature_convergence_dense_ls_120_60` | PHYS-05 | max \|engine (S = 768) - f64 reference (S = 8640)\| at 54 points, dense_ls_120_60 | ≤ 4e-3 | 5.9e-4 | RESEARCH 'Abbe Quadrature' measurement table: <= 1.7e-3 isolated, <= 9e-4 periodic |
+| `preset_scan.pruned_vs_exhaustive_max` | IMG-03 | largest \|operating - exhaustive\| of stats.min and stats.max over 164 coarse scan points (clear field = 1); worst at ContactArray, pitch 448 nm, CD 229 nm | ≤ 1e-5 | 1.8e-7 | 거친 스캔점 전부에서 운영 경로(주기 축소, 건너뛰기, 후보 상한)의 극값을 전수 다듬기(타일 전체의 모든 후보를 다듬는다. 건너뛰기와 상한이 없고 축 불변만 쓴다)와 비교했다. 스캔점 사이의 치수는 비교하지 않았다 |
+| `preset_scan.search_reaches_known_peak` | IMG-03 | largest stats.max where the pattern searches from the three brightest coarse contact-array points stopped (1.120561 at ContactArray, pitch 935 nm, CD 590 nm) minus stats.max at the known point of the code review (1.116457 at ContactArray, pitch 1000 nm, CD 590 nm) | ≥ -1e-6 | 4.1e-3 | 다섯 프리셋의 허용 치수 범위를 로그 간격 8값(컨트롤마다)으로 훑고, 프리셋마다 가장 밝은 세 점에서 1 nm까지 좌표 패턴 탐색으로 좁힌 결정적 스캔. 그 사이의 모든 치수를 계산한 것은 아니다. 탐색 최댓값은 거친 스캔점에서 출발한 탐색이 멈춘 점들의 최댓값이고, 알려진 점은 탐색의 시작점으로도 탐색 최댓값에도 넣지 않았다 |
+| `preset_scan.stats_order` | IMG-03 | largest max(min - center, center - max) over 164 coarse scan points, 307 pattern-search points and 1 known point; worst at DenseLs, pitch 60 nm, CD 10 nm | ≤ 1e-6 | 0 | 다섯 프리셋의 허용 치수 범위를 로그 간격 8값(컨트롤마다)으로 훑고, 프리셋마다 가장 밝은 세 점에서 1 nm까지 좌표 패턴 탐색으로 좁힌 결정적 스캔. 그 사이의 모든 치수를 계산한 것은 아니다 |
+| `quadrature_convergence_contact_120_60_dark` | PHYS-05 | max \|engine (S = 768) - f64 reference (S = 8640)\| at 9 points, contact_120_60_dark | ≤ 4e-3 | 8.1e-4 | RESEARCH 'Abbe Quadrature' measurement table: <= 1.7e-3 isolated, <= 9e-4 periodic |
+| `quadrature_convergence_dense_ls_120_60` | PHYS-05 | max \|engine (S = 768) - f64 reference (S = 8640)\| at 54 points, dense_ls_120_60 | ≤ 4e-3 | 5.8e-4 | RESEARCH 'Abbe Quadrature' measurement table: <= 1.7e-3 isolated, <= 9e-4 periodic |
 | `quadrature_convergence_isolated_line_60` | PHYS-05 | max \|engine (S = 144) - f64 reference (S = 8640)\| at 64 points, isolated_line_60 | ≤ 4e-3 | 3e-3 | RESEARCH 'Abbe Quadrature' measurement table: <= 1.7e-3 isolated, <= 9e-4 periodic |
 | `quadrature_convergence_l_shape` | PHYS-05 | max \|engine (S = 144) - f64 reference (S = 8640)\| at 9 points, l_shape | ≤ 4e-3 | 1.4e-3 | RESEARCH 'Abbe Quadrature' measurement table: <= 1.7e-3 isolated, <= 9e-4 periodic |
 | `quadrature_convergence_line_end_60_gap_100` | PHYS-05 | max \|engine (S = 144) - f64 reference (S = 8640)\| at 9 points, line_end_60_gap_100 | ≤ 4e-3 | 2.2e-3 | RESEARCH 'Abbe Quadrature' measurement table: <= 1.7e-3 isolated, <= 9e-4 periodic |
@@ -148,18 +150,18 @@ node scripts/update-readme-validation.mjs --check                               
 | `spectrum_vs_raster.line_end_cd61` | PHYS-03 | max \|a_raster - a_analytic\| / \|a_0\| over the band, line end CD 61 gap 101, 2 nm raster | ≤ 5e-4 | 8.3e-7 | 앱 화면의 Abbe 경로는 해석 스펙트럼을 입력으로 쓴다. 이 항목은 래스터 경로와의 동치를 잰다(가정 A8) |
 | `spectrum_vs_raster.raster_path_cd_sensitivity` | PHYS-03 | \|centre intensity change\| of a 1 nm CD change (60 to 61) through the raster path | ≥ 1e-3 | 5.4e-3 | 래스터 경로(면적 커버리지 -> 스펙트럼 -> Abbe)에서도 1 nm CD 변화가 영상에 반영된다. 앱 화면의 Abbe 경로는 해석 스펙트럼을 입력으로 쓴다(가정 A8) |
 | `stats_extrema.clamp_only_error_min` | IMG-03 | negative control: smallest error of sample extrema clamped to the anchor against the dense oracle; at 접점 배열 기본 | ≥ 1e-4 | 3.2e-4 | 오라클 시나리오 가운데 다섯에서 끼워 넣기만 하는 구현의 오차 (C-13) |
-| `stats_extrema.oracle_error_max` | IMG-03 | largest \|stats.min or stats.max - dense oracle\| over 11 scenarios (clear field = 1); at 접점 배열 피치 160, CD 90 | ≤ 1e-5 | 2.6e-6 | 엔진 코드, FFT, 도함수를 쓰지 않는 조밀 재표본 오라클, 오라클 시나리오 11개 (C-13) |
+| `stats_extrema.oracle_error_max` | IMG-03 | largest \|stats.min or stats.max - dense oracle\| over 11 scenarios (clear field = 1); at 접점 배열 피치 622, CD 522 | ≤ 1e-5 | 1.4e-7 | 엔진 코드, FFT, 도함수를 쓰지 않는 조밀 재표본 오라클, 오라클 시나리오 11개 (C-13) |
 | `subpixel_cd_sensitivity` | PHYS-05 | \|I_center(CD 61) - I_center(CD 60)\| of an isolated line | ≥ 1e-3 | 5.5e-3 | O-5: measured -5.5e-3 in the research prototype; pixel is 34 nm, so the change is sub-pixel |
-| `two_beam_f32_vs_f64_p100_cd50` | PHYS-05 | max \|f32 engine - f64 reference\|, same 768 source points, P = 100 nm | ≤ 1e-5 | 5.6e-6 | f32 FFT and sum rounding; reference shares no code with the engine |
-| `two_beam_f32_vs_f64_p120_cd60` | PHYS-05 | max \|f32 engine - f64 reference\|, same 768 source points, P = 120 nm | ≤ 1e-5 | 6.4e-6 | f32 FFT and sum rounding; reference shares no code with the engine |
-| `two_beam_f32_vs_f64_p130_cd40` | PHYS-05 | max \|f32 engine - f64 reference\|, same 768 source points, P = 130 nm | ≤ 1e-5 | 5.3e-6 | f32 FFT and sum rounding; reference shares no code with the engine |
-| `two_beam_f32_vs_f64_p140_cd70` | PHYS-05 | max \|f32 engine - f64 reference\|, same 768 source points, P = 140 nm | ≤ 1e-5 | 2e-6 | f32 FFT and sum rounding; reference shares no code with the engine |
-| `two_beam_f32_vs_f64_p90_cd45` | PHYS-05 | max \|f32 engine - f64 reference\|, same 768 source points, P = 90 nm | ≤ 1e-5 | 3.7e-6 | f32 FFT and sum rounding; reference shares no code with the engine |
-| `two_beam_p100_cd50` | PHYS-05 | max \|engine - closed form\|, P = 100 nm, CD = 50 nm, S = 768 | ≤ 3e-3 | 9e-4 | O-3 three-beam closed form; S = 768 quadrature error <= 9e-4 |
-| `two_beam_p120_cd60` | PHYS-05 | max \|engine - closed form\|, P = 120 nm, CD = 60 nm, S = 768 | ≤ 3e-3 | 6.3e-4 | O-3 three-beam closed form; S = 768 quadrature error <= 9e-4 |
+| `two_beam_f32_vs_f64_p100_cd50` | PHYS-05 | max \|f32 engine - f64 reference\|, same 768 source points, P = 100 nm | ≤ 1e-5 | 3.9e-8 | f32 FFT rounding, f64 intensity sum; reference shares no code with the engine |
+| `two_beam_f32_vs_f64_p120_cd60` | PHYS-05 | max \|f32 engine - f64 reference\|, same 768 source points, P = 120 nm | ≤ 1e-5 | 3.9e-8 | f32 FFT rounding, f64 intensity sum; reference shares no code with the engine |
+| `two_beam_f32_vs_f64_p130_cd40` | PHYS-05 | max \|f32 engine - f64 reference\|, same 768 source points, P = 130 nm | ≤ 1e-5 | 1.2e-7 | f32 FFT rounding, f64 intensity sum; reference shares no code with the engine |
+| `two_beam_f32_vs_f64_p140_cd70` | PHYS-05 | max \|f32 engine - f64 reference\|, same 768 source points, P = 140 nm | ≤ 1e-5 | 1e-8 | f32 FFT rounding, f64 intensity sum; reference shares no code with the engine |
+| `two_beam_f32_vs_f64_p90_cd45` | PHYS-05 | max \|f32 engine - f64 reference\|, same 768 source points, P = 90 nm | ≤ 1e-5 | 3.7e-8 | f32 FFT rounding, f64 intensity sum; reference shares no code with the engine |
+| `two_beam_p100_cd50` | PHYS-05 | max \|engine - closed form\|, P = 100 nm, CD = 50 nm, S = 768 | ≤ 3e-3 | 8.9e-4 | O-3 three-beam closed form; S = 768 quadrature error <= 9e-4 |
+| `two_beam_p120_cd60` | PHYS-05 | max \|engine - closed form\|, P = 120 nm, CD = 60 nm, S = 768 | ≤ 3e-3 | 6.2e-4 | O-3 three-beam closed form; S = 768 quadrature error <= 9e-4 |
 | `two_beam_p130_cd40` | PHYS-05 | max \|engine - closed form\|, P = 130 nm, CD = 40 nm, S = 768 | ≤ 3e-3 | 3.3e-4 | O-3 three-beam closed form; S = 768 quadrature error <= 9e-4 |
-| `two_beam_p140_cd70` | PHYS-05 | max \|engine - closed form\|, P = 140 nm, CD = 70 nm, S = 768 | ≤ 3e-3 | 6.7e-6 | O-3 three-beam closed form; S = 768 quadrature error <= 9e-4 |
-| `two_beam_p90_cd45` | PHYS-05 | max \|engine - closed form\|, P = 90 nm, CD = 45 nm, S = 768 | ≤ 3e-3 | 1.9e-5 | O-3 three-beam closed form; S = 768 quadrature error <= 9e-4 |
+| `two_beam_p140_cd70` | PHYS-05 | max \|engine - closed form\|, P = 140 nm, CD = 70 nm, S = 768 | ≤ 3e-3 | 8.7e-6 | O-3 three-beam closed form; S = 768 quadrature error <= 9e-4 |
+| `two_beam_p90_cd45` | PHYS-05 | max \|engine - closed form\|, P = 90 nm, CD = 45 nm, S = 768 | ≤ 3e-3 | 1.6e-5 | O-3 three-beam closed form; S = 768 quadrature error <= 9e-4 |
 | `two_beam_ref_p100_cd50` | PHYS-05 | max \|f64 reference - closed form\|, P = 100 nm, CD = 50 nm, S = 8640 | ≤ 3e-3 | 1.4e-5 | O-3; measured 1.6e-4 .. 3.8e-4 in the research prototype |
 | `two_beam_ref_p120_cd60` | PHYS-05 | max \|f64 reference - closed form\|, P = 120 nm, CD = 60 nm, S = 8640 | ≤ 3e-3 | 4.3e-5 | O-3; measured 1.6e-4 .. 3.8e-4 in the research prototype |
 | `two_beam_ref_p130_cd40` | PHYS-05 | max \|f64 reference - closed form\|, P = 130 nm, CD = 40 nm, S = 8640 | ≤ 3e-3 | 2.9e-5 | O-3; measured 1.6e-4 .. 3.8e-4 in the research prototype |
@@ -202,11 +204,11 @@ node scripts/update-readme-validation.mjs --check                               
 | `golden_shift.contact_array.column_px` | column centroid of the image minus that of the mask, px | -2.3e-3 | OPC Studio 영상은 커널 위상 때문에 행 방향(+y)으로 이동해 있다(C-09). 커널 경로는 같은 데이터를 쓰므로 그대로 재현한다. 보고 전용 |
 | `golden_shift.contact_array.row_px` | row centroid of the image minus that of the mask, px | 1.5 | OPC Studio 영상은 커널 위상 때문에 행 방향(+y)으로 이동해 있다(C-09). 커널 경로는 같은 데이터를 쓰므로 그대로 재현한다. 보고 전용 |
 | `invariances_direction_full_tile_weights` | max centroid error in nm with weights (1 - I) over the whole 4096 nm tile | 12 | report: tile-edge truncation of far ringing, not an orientation error (see mirror check) |
-| `preset_scan.max_intensity` | largest stats.max (band-limited tile maximum, C-13) over 164 coarse scan points, 303 pattern-search points and 1 known point of five presets (clear field = 1); 1.1206 at ContactArray, pitch 935 nm, CD 590 nm | 1.1 | 다섯 프리셋의 허용 치수 범위를 로그 간격 8값(컨트롤마다)으로 훑고, 프리셋마다 가장 밝은 세 점에서 1 nm까지 좌표 패턴 탐색으로 좁힌 결정적 스캔. 그 사이의 모든 치수를 계산한 것은 아니다 |
+| `preset_scan.max_intensity` | largest stats.max (band-limited tile maximum, C-13) over 164 coarse scan points, 307 pattern-search points and 1 known point of five presets (clear field = 1); 1.1206 at ContactArray, pitch 935 nm, CD 590 nm | 1.1 | 다섯 프리셋의 허용 치수 범위를 로그 간격 8값(컨트롤마다)으로 훑고, 프리셋마다 가장 밝은 세 점에서 1 nm까지 좌표 패턴 탐색으로 좁힌 결정적 스캔. 그 사이의 모든 치수를 계산한 것은 아니다 |
 | `preset_scan.stats_changed_fraction` | fraction of scan points where min, max or centre changed by 1e-4 or more for a 1 nm CD change | 0.96 | 다섯 프리셋의 허용 치수 범위 전체를 로그 간격 8값(컨트롤마다)으로 훑은 결정적 스캔점 |
 | `preset_scan.sub_visible_points` | scan points whose brightest pixel is below one colour step (AERIAL_DISPLAY_MAX / 255), excluded from the sensitivity floor; their weakest relative change per nm of CD is 0.18 | 13 | 다섯 프리셋의 허용 치수 범위 전체를 로그 간격 8값(컨트롤마다)으로 훑은 결정적 스캔점 |
 | `stats_extrema.display_sample_gap_max` | largest distance between the display-grid sample extrema and the dense oracle (clear field = 1); at 접점 배열 피치 160, CD 90 | 6.7e-3 | 오라클 시나리오 11개에서 잰 값 (C-13) |
-| `stats_extrema.polished_max` | largest number of candidates polished for one extremum (min or max); at 라인 엔드 기본 | 25 | 오라클 시나리오 11개 (C-13) |
+| `stats_extrema.polished_max` | largest number of candidates polished for one extremum (min or max); at 밀집 L/S 피치 80, CD 40 | 36 | 오라클 시나리오 11개 (C-13) |
 
 #### 프리셋별 WASM 계산 시간
 
@@ -214,7 +216,7 @@ node scripts/update-readme-validation.mjs --check                               
 
 | 프리셋 | 광원점 수 | 중앙값(ms) |
 |---|---|---|
-| `dense_ls` | 768 | 22 |
+| `dense_ls` | 768 | 23 |
 | `iso_line` | 144 | 22 |
 | `line_end` | 144 | 33 |
 | `contact_array` | 768 | 22 |

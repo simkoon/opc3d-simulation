@@ -17,8 +17,8 @@
 /// Clear field in the f64 reference: `|I - 1|`. Measured 1.4e-15 (RESEARCH O-1); C-12.
 pub const CLEAR_FIELD_F64: f64 = 1e-12;
 
-/// Clear field in the f32 engine: `|I - 1|`. The f32 sum of 768 equal weights
-/// rounds at about 1e-7; C-12.
+/// Clear field in the f32 engine: `|I - 1|`. The source sum is f64 and the image
+/// is rounded to f32 once, which is about 1e-7; C-12.
 pub const CLEAR_FIELD_F32: f64 = 1e-6;
 
 /// Contrast `(max - min)` of a blocked image and error of its mean against
@@ -31,15 +31,16 @@ pub const CUTOFF_CONTRAST: f64 = 1e-6;
 /// of 'Abbe Quadrature'); 3e-3 is the planned start value; C-12.
 pub const TWO_BEAM_ABS: f64 = 3e-3;
 
-/// f32 engine against the f64 reference on the same source points. f32 FFT and
-/// sum rounding is ~1e-6; the bound is the f32-against-f64 cap; C-12.
+/// f32 engine against the f64 reference on the same source points. The FFT is f32
+/// and the source sum f64; the largest measured difference is 1.3e-7. The bound is
+/// the f32-against-f64 cap; C-12.
 pub const F32_VS_F64: f64 = 1e-5;
 
 /// Engine quadrature (S = 768 periodic, 144 isolated) against the f64 reference
 /// at S = 8640, absolute, clear field = 1. The research table gave <= 1.7e-3 for
 /// isolated sets; the isolated line measured 3.05e-3 on the 64 central pixels
 /// (plan 01-04). The cause was checked: the f32 engine matches the f64
-/// reference on the same 144 points to 2.3e-6, and the reference itself is
+/// reference on the same 144 points to 1.1e-7, and the reference itself is
 /// converged (S = 8640 is within 1.8e-4 of S = 138240), so the difference is the
 /// S = 144 quadrature error. Widened from the planned 3e-3 to 4e-3, within 10x
 /// the measurement and under the 5e-3 quadrature cap; C-12.

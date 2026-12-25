@@ -403,10 +403,180 @@ mod two_beam {
                 ),
                 worst,
                 tol::F32_VS_F64,
-                "f32 FFT and sum rounding; reference shares no code with the engine",
+                "f32 FFT rounding, f64 intensity sum; reference shares no code with the engine",
             ));
             assert!(worst <= tol::F32_VS_F64, "P {pitch} CD {cd}: {worst:e}");
         }
+    }
+}
+
+mod contact_hard_points {
+    //! Contact-array sizes where the f32 sum over 768 source points used to leave
+    //! the f32-against-f64 cap (01-REVIEW.md, WR-10): wide holes in a small cell,
+    //! where many equal unit cells should carry equal values.
+    //! see docs/CONVENTIONS.md C-12, C-13.
+    use super::*;
+    use litho_core::{PresetId, Scenario, simulate};
+
+    /// `(pitch, CD)` in nm.
+    const POINTS: [(f64, f64); 4] = [
+        (156.0, 137.0),
+        (149.0, 136.0),
+        (100.0, 98.0),
+        (132.0, 127.6),
+    ];
+    /// Points per side of the first search grid over one unit cell.
+    const COARSE: usize = 48;
+    /// Local extrema this close to the best first-grid value are refined.
+    const WINDOW: f64 = 2e-3;
+    /// Refinements, each on a `2 HALF + 1` square that spans one old step each way.
+    const ZOOMS: usize = 4;
+    const HALF: i64 = 4;
+
+    fn contact(cd: f64) -> Pat {
+        let h = cd / 2.0;
+        Pat {
+            bg: 0.0,
+            rects: vec![(-h, -h, h, h, 1.0)],
+        }
+    }
+
+    /// `[min, max]` of the continuous f64 reference image over one unit cell, on
+    /// the same 768 source points. It uses neither engine images nor the engine's
+    /// interpolant or refinement.
+    fn reference_extrema(pitch: f64, cd: f64, src: &[rf::Src]) -> [f64; 2] {
+        let mask = contact(cd).reference((pitch, pitch));
+        let at = |pts: &[(f64, f64)]| rf::aerial_at(&mask, &rf::Optics::ICCAD13, src, pts);
+        let step = pitch / COARSE as f64;
+        let grid: Vec<(f64, f64)> = (0..COARSE * COARSE)
+            .map(|k| ((k % COARSE) as f64 * step, (k / COARSE) as f64 * step))
+            .collect();
+        let values = at(&grid);
+        [1.0, -1.0].map(|sign| {
+            let v = |i: usize, j: usize| sign * values[(i % COARSE) * COARSE + (j % COARSE)];
+            let lowest = values
+                .iter()
+                .map(|&x| sign * x)
+                .fold(f64::INFINITY, f64::min);
+            let mut best = lowest;
+            for i in 0..COARSE {
+                for j in 0..COARSE {
+                    let here = v(i, j);
+                    let local = [COARSE - 1, 0, 1].iter().all(|&di| {
+                        [COARSE - 1, 0, 1]
+                            .iter()
+                            .all(|&dj| here <= v(i + di, j + dj))
+                    });
+                    if here > lowest + WINDOW || !local {
+                        continue;
+                    }
+                    let (mut x, mut y, mut found) = (j as f64 * step, i as f64 * step, here);
+                    let mut reach = step;
+                    for _ in 0..ZOOMS {
+                        let fine = reach / HALF as f64;
+                        let square: Vec<(f64, f64)> = (-HALF..=HALF)
+                            .flat_map(|dy| {
+                                (-HALF..=HALF)
+                                    .map(move |dx| (x + dx as f64 * fine, y + dy as f64 * fine))
+                            })
+                            .collect();
+                        for (&p, value) in square.iter().zip(at(&square)) {
+                            if sign * value < found {
+                                (x, y, found) = (p.0, p.1, sign * value);
+                            }
+                        }
+                        reach = fine;
+                    }
+                    best = best.min(found);
+                }
+            }
+            sign * best
+        })
+    }
+
+    #[test]
+    fn f32_engine_matches_f64_reference_on_the_computation_grid() {
+        let src = as_ref_sources(&engine_sources(
+            SOURCE_RINGS_PERIODIC,
+            SOURCE_ANGLES_PERIODIC,
+        ));
+        let mut worst = (0.0f64, (0.0, 0.0));
+        for (pitch, cd) in POINTS {
+            let grid = GridSpec::periodic(pitch, &O).unwrap();
+            let (nx, ny) = (grid.nx(), grid.ny());
+            let image = periodic_image(&grid, &contact(cd));
+            let pts: Vec<(f64, f64)> = (0..nx * ny)
+                .map(|k| {
+                    (
+                        centre(k % nx, grid.lx_nm(), nx),
+                        centre(k / nx, grid.ly_nm(), ny),
+                    )
+                })
+                .collect();
+            let r = rf::aerial_at(
+                &contact(cd).reference((pitch, pitch)),
+                &rf::Optics::ICCAD13,
+                &src,
+                &pts,
+            );
+            let diff = max_abs(image.iter().zip(&r).map(|(&a, v)| (a as f64 - v).abs()));
+            println!("contact {pitch}/{cd}: grid f32 - f64 {diff:.3e}");
+            if diff > worst.0 {
+                worst = (diff, (pitch, cd));
+            }
+        }
+        summary::record(Entry::at_most(
+            "contact_hard_points_f32_vs_f64",
+            REQ,
+            &format!(
+                "max |f32 engine - f64 reference| on the computation grid, same 768 source points, contact array at four hard sizes; worst at pitch {} nm, CD {} nm",
+                worst.1.0, worst.1.1
+            ),
+            worst.0,
+            tol::F32_VS_F64,
+            "f32 FFT, f64 intensity sum; reference shares no code with the engine",
+        ));
+        assert!(worst.0 <= tol::F32_VS_F64, "{:e} at {:?}", worst.0, worst.1);
+    }
+
+    #[test]
+    fn reported_extrema_match_the_f64_reference_c13() {
+        let src = as_ref_sources(&engine_sources(
+            SOURCE_RINGS_PERIODIC,
+            SOURCE_ANGLES_PERIODIC,
+        ));
+        let mut worst = (0.0f64, (0.0, 0.0));
+        for (pitch, cd) in POINTS {
+            let out = simulate(&Scenario {
+                preset: PresetId::ContactArray,
+                pitch_nm: Some(pitch),
+                cd_nm: Some(cd),
+                gap_nm: None,
+            })
+            .expect("a valid contact array");
+            let [lo, hi] = reference_extrema(pitch, cd, &src);
+            let low = f64::from(out.stats.min) - lo;
+            let high = f64::from(out.stats.max) - hi;
+            println!(
+                "contact {pitch}/{cd}: f64 min {lo:.7} max {hi:.7}, stats - f64 min {low:+.3e} max {high:+.3e}"
+            );
+            let diff = low.abs().max(high.abs());
+            if diff > worst.0 {
+                worst = (diff, (pitch, cd));
+            }
+        }
+        summary::record(Entry::at_most(
+            "contact_hard_points_stats_vs_f64",
+            "IMG-03",
+            &format!(
+                "max |stats.min or stats.max - extremum of the continuous f64 reference|, contact array at four hard sizes; worst at pitch {} nm, CD {} nm",
+                worst.1.0, worst.1.1
+            ),
+            worst.0,
+            tol::F32_VS_F64,
+            "f64 reference searched directly over one unit cell, same 768 source points (C-13)",
+        ));
+        assert!(worst.0 <= tol::F32_VS_F64, "{:e} at {:?}", worst.0, worst.1);
     }
 }
 

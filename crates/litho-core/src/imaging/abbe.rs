@@ -6,8 +6,13 @@
 //! `e^{2 pi i s.x}` has unit modulus and drops out of `|E|^2`, so the mask is
 //! never shifted and the pupil test uses the real frequency `f_m + s`.
 //!
-//! Normalization: the result is divided by `sum_s w_s P(s)`, accumulated in the
-//! same f32 order as the image, so a clear field is exactly 1.0 even if some
+//! Precision: fields and the FFT are f32; the intensity sum over the source points
+//! is f64 and is cast to f32 once at the end. An f32 sum over 768 points drifted
+//! by more than 1e-5 at some contact-array sizes, where equal unit cells then held
+//! different values.
+//!
+//! Normalization: the result is divided by `sum_s w_s P(s)`, accumulated in f64 in
+//! the same order as the image, so a clear field is exactly 1.0 even if some
 //! source points fall outside the pupil.
 
 use super::fft2::Fft2;
@@ -60,12 +65,11 @@ pub fn abbe_aerial(
 
     let mut fft = Fft2::new(nx, ny);
     let mut buf = vec![Complex32::new(0.0, 0.0); nx * ny];
-    let mut acc = vec![0.0f32; nx * ny];
-    let mut clear = 0.0f32;
+    let mut acc = vec![0.0f64; nx * ny];
+    let mut clear = 0.0f64;
     for s in sources {
-        let w = s.w as f32;
         if pupil_contains(s.fx, s.fy, rp) {
-            clear += w;
+            clear += s.w;
         }
         buf.fill(Complex32::new(0.0, 0.0));
         let mut any = false;
@@ -80,15 +84,11 @@ pub fn abbe_aerial(
         }
         fft.inverse(&mut buf);
         for (o, e) in acc.iter_mut().zip(&buf) {
-            *o += w * e.norm_sqr();
+            *o += s.w * f64::from(e.norm_sqr());
         }
     }
-    if clear > 0.0 {
-        for v in &mut acc {
-            *v /= clear;
-        }
-    }
-    acc
+    let norm = if clear > 0.0 { clear } else { 1.0 };
+    acc.iter().map(|&v| (v / norm) as f32).collect()
 }
 
 #[cfg(test)]
