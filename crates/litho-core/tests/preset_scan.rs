@@ -20,6 +20,7 @@ use litho_core::{
 };
 use std::fs;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 use support::summary::{self, Entry};
 
 /// Values per control before the combinations are formed.
@@ -32,6 +33,8 @@ const MIN_INTENSITY: f64 = -1e-6;
 const FIELD_SENSITIVITY_MIN: f64 = 1e-3;
 /// A change of a summary statistic at or above this counts as visible in the statistics.
 const STAT_CHANGE: f64 = 1e-4;
+/// 통계 순서 `min <= center <= max`가 어긋나도 되는 폭 (C-13).
+const STATS_ORDER_SLACK: f64 = 1e-6;
 
 const BASIS: &str =
     "다섯 프리셋의 허용 치수 범위 전체를 로그 간격 8값(컨트롤마다)으로 훑은 결정적 스캔점";
@@ -194,6 +197,36 @@ fn label(s: &Scenario) -> String {
     parts.join(", ")
 }
 
+/// 화면의 픽셀 가운데 가장 밝은 값. `stats.max`는 타일 전체 극값이라 다르다 (C-13).
+fn brightest_pixel(o: &SimOutput) -> f64 {
+    o.aerial
+        .iter()
+        .map(|&v| f64::from(v))
+        .fold(f64::NEG_INFINITY, f64::max)
+}
+
+/// `simulate` 호출마다의 시간을 센다. 시간은 출력만 하고 단언하지 않는다.
+#[derive(Default)]
+struct Timing {
+    calls: usize,
+    slowest: Duration,
+    slowest_at: String,
+}
+
+impl Timing {
+    fn simulate(&mut self, s: &Scenario) -> SimOutput {
+        let start = Instant::now();
+        let out = simulate(s).unwrap_or_else(|v| panic!("{}: rejected {v:?}", label(s)));
+        let took = start.elapsed();
+        self.calls += 1;
+        if took > self.slowest {
+            self.slowest = took;
+            self.slowest_at = label(s);
+        }
+        out
+    }
+}
+
 /// Round `x * 1.1` up to a multiple of 0.1 (the rule of plan 01-11 for raising the ceiling).
 fn raised_ceiling(max: f64) -> f64 {
     ((max * 1.1 * 10.0) - 1e-9).ceil() / 10.0
@@ -211,6 +244,10 @@ fn the_scan_covers_every_preset_and_the_display_ceiling_has_headroom() {
     // (label, brightest pixel, relative change per nm of CD)
     let mut sub_visible: Vec<(String, f64, f64)> = Vec::new();
     let one_colour_step = ceiling / 255.0;
+    // max(min - center, center - max)의 가장 큰 값과 그 점 (C-13).
+    let mut worst_order = (f64::NEG_INFINITY, String::new());
+    let mut timing = Timing::default();
+    let started = Instant::now();
 
     for info in preset_catalog() {
         let points = scan_points(info.id, &info.controls);
@@ -222,7 +259,7 @@ fn the_scan_covers_every_preset_and_the_display_ceiling_has_headroom() {
         );
         let mut preset_max = f64::NEG_INFINITY;
         for s in &points {
-            let out = simulate(s).unwrap_or_else(|v| panic!("{}: rejected {v:?}", label(s)));
+            let out = timing.simulate(s);
             assert!(
                 out.aerial.iter().all(|v| v.is_finite())
                     && out.stats.min.is_finite()
@@ -234,6 +271,11 @@ fn the_scan_covers_every_preset_and_the_display_ceiling_has_headroom() {
             let min = f64::from(out.stats.min);
             let max = f64::from(out.stats.max);
             assert!(min >= MIN_INTENSITY, "{}: min {min:e}", label(s));
+            let center = f64::from(out.stats.center);
+            let order = (min - center).max(center - max);
+            if order > worst_order.0 {
+                worst_order = (order, label(s));
+            }
             preset_max = preset_max.max(max);
             if max > largest.0 {
                 largest = (max, label(s));
@@ -242,13 +284,13 @@ fn the_scan_covers_every_preset_and_the_display_ceiling_has_headroom() {
                 smallest = (min, label(s));
             }
 
-            let other = simulate(&cd_neighbour(s)).expect("neighbour is valid");
+            let other = timing.simulate(&cd_neighbour(s));
             let diff = max_abs_diff(&out, &other);
             // A picture whose brightest pixel is below one colour step of the fixed range
             // is drawn in a single colour whatever the CD does; its absolute change is
             // not a statement about the screen. Such points are counted and reported
             // with their relative change instead (measured: only contact holes of 10 nm).
-            let brightest = max.max(f64::from(other.stats.max));
+            let brightest = brightest_pixel(&out).max(brightest_pixel(&other));
             if brightest < one_colour_step {
                 sub_visible.push((label(s), brightest, diff / brightest));
             } else if diff < least_sensitive.0 {
@@ -266,6 +308,13 @@ fn the_scan_covers_every_preset_and_the_display_ceiling_has_headroom() {
             preset_max
         ));
     }
+    println!(
+        "scan timing: coarse calls={} coarse_s={:.2} slowest_ms={:.1} slowest_at={}",
+        timing.calls,
+        started.elapsed().as_secs_f64(),
+        timing.slowest.as_secs_f64() * 1e3,
+        timing.slowest_at
+    );
     println!("scan: {}", per_preset.join("; "));
     println!(
         "scan: smallest intensity {:.3e} at {}",
@@ -328,6 +377,24 @@ fn the_scan_covers_every_preset_and_the_display_ceiling_has_headroom() {
         BASIS,
     ));
 
+    summary::record(Entry::at_most(
+        "preset_scan.stats_order",
+        "IMG-03",
+        &format!(
+            "largest max(min - center, center - max) over {total} scan points; worst at {}",
+            worst_order.1
+        ),
+        worst_order.0,
+        STATS_ORDER_SLACK,
+        BASIS,
+    ));
+
+    assert!(
+        worst_order.0 <= STATS_ORDER_SLACK,
+        "stats order violated: {:.3e} at {}",
+        worst_order.0,
+        worst_order.1
+    );
     assert!(
         largest.0 < ceiling,
         "largest intensity {:.6} at {} is not below AERIAL_DISPLAY_MAX = {ceiling}: \

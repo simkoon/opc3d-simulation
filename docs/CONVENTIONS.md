@@ -103,6 +103,21 @@
 | `RASTER_PATH_AERIAL_ABS` | 2e-4 | 2.3e-5(고립 라인 CD 61) | 같은 격자와 같은 광원 144점에서 래스터 경로 aerial 대 해석 경로 aerial, clear field = 1. 출발값 1e-3은 실측의 44배라서 8.7배인 2e-4로 조였다(C-11) |
 | `GOLDEN_RTOL` | 1e-4 | 7종의 최대 `\|차\|/peak` 1.16e-6(iso_line), 가장 작은 값 6.9e-7(dense_ls) | SOCS 커널 경로 대 OPC Studio 골든의 픽셀별 상대 허용오차(통과 기준, C-09). 출발값 1e-4는 최대 차의 약 87배라서 "실측의 10배" 규칙보다 느슨하다. 이 plan은 `tolerances.rs`를 바꾸지 않았다. 변이 검사(가드, 커널 수, 행 뒤집기, 전치)는 최소 5.9e-3·peak로 어긋나 이 값으로도 구별된다 |
 | `GOLDEN_ATOL_REL_PEAK` | 1e-6 | 같은 측정(최대 `\|차\|/peak` 1.16e-6) | 골든 영상 최대값 대비 절대 바닥. 상대 항 `GOLDEN_RTOL·\|골든\|`이 큰 값에서 따로 허용하므로 최대 차 1.16e-6이 바닥 1e-6을 넘어도 통과한다. 출발값 |
+| `STATS_EXTREMA_ABS` | 1e-5 | 아직 없음(고친 엔진에서 `stats_extrema.oracle_error_max`로 채운다) | 보고한 `stats.min`/`stats.max` 대 조밀 재표본 오라클의 절대 차, clear field = 1, 오라클 시나리오 11개(C-13). 화면에 보이는 소수 넷째 자리 단위 1e-4의 10분의 1이고 f32 대 f64 상한 1e-5와 같다 |
+
+### C-13 요약 통계
+
+화면의 통계 세 칸(`stats.min`, `stats.max`, `stats.center`)의 정의는 이 절 하나다. README, 소스 주석, 테스트는 이 절을 가리킨다.
+
+- **대상 영상:** 계산 격자의 aerial에서 만든 대역 제한 삼각 다항식이다(짝수 격자의 Nyquist 지수는 버린다, C-04·C-10). 표시 격자는 이 영상을 4배 조밀하게 뜬 표본이고, `stats.center`는 같은 영상의 기준점(타일 중심 (0, 0)) 값이다.
+- **`stats.min`, `stats.max`:** 이 영상의 계산 타일 전체 최솟값과 최댓값을 구한 값이다. 표시 격자 표본의 극값이 아니다. 표본은 기준점과 극값 위치를 지나지 않으므로 표본 극값은 참 극값과 다르다. 얼마나 다른지는 한계로 적지 않고 측정값을 가리킨다. 오라클 시나리오 11개에서 잰 가장 큰 차가 요약의 `stats_extrema.display_sample_gap_max`에 있다. 허용 치수 범위 전체에서 가장 큰 차는 재지 않았다.
+- **구성상 성립하는 것:** (가) `min <= center <= max`. (나) `min <=` 모든 표시 격자 표본 `<= max`. 마지막에 표시 표본 극값과 기준점 값을 끼우므로 유효한 모든 시나리오에서 정확히 성립한다.
+- **테스트로 확인하는 것:** (다) 정확도. 오라클 시나리오 11개에서 보고값과 조밀 재표본 오라클의 차가 `STATS_EXTREMA_ABS` 이하임을 `stats_extrema` 테스트가 매번 확인하고, 가장 나쁜 값이 요약의 `stats_extrema.oracle_error_max`에 남는다. 구성상의 보장이 아니고 그 밖의 치수에서는 재지 않았다.
+- **방법 요약:** 후보는 표시 격자의 이산 국소 극값 전부다(전역 표본 극값 하나만이 아니다). 한 축을 따라 영상이 불변이면 그 축은 가운데 지수 하나만 본다. 후보를 2차 맞춤 추정으로 줄 세우고, 그 추정으로 만든 낙관적 한계가 지금까지의 최선에 못 미치는 후보만 건너뛰며, 나머지는 전체 삼각합에서 해석적 기울기와 헤시안으로 다듬는다. 건너뛰기에 쓰는 한계는 증명된 한계가 아니라 추정이다. 그래서 정확도를 (다)로 확인한다. 2차원 주기 패턴에서는 계수로 주기를 확인한 뒤 가운데 한 주기 근처만 후보 영역으로 쓴다. f32 영상의 단위 셀들은 서로 정확히 같지 않으므로 이 축소도 근사다. 마지막 끼움이 (가)와 (나)를 보장한다.
+- **화면과의 관계:** 통계 칸은 소수 4자리로 보인다. 허용오차 1e-5는 마지막 자리 단위(1e-4)의 10분의 1이다.
+- **한계:** 극값 하나에 다듬는 후보 수에 상한이 있다. 상한에 닿았는지는 진단값(`Extrema.truncated`)으로 드러난다.
+- 코드 위치: `imaging/bandlimited.rs`(`BandLimited::extrema`), `presets.rs`(`simulate`).
+- 테스트: `stats_extrema::summary_statistics_match_the_dense_oracle`, `stats_extrema::summary_statistics_are_ordered_and_bound_the_display_grid`, `stats_extrema::clamp_only_statistics_miss_the_true_extrema`(음성 대조: 표시 표본 극값에 기준점만 끼우는 구현은 정확도를 통과하지 못한다), `preset_scan::the_scan_covers_every_preset_and_the_display_ceiling_has_headroom`(전 스캔점의 순서).
 
 ## 불일치 처리 순서
 
