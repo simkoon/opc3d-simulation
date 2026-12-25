@@ -20,7 +20,8 @@
 //!
 //! 요약 통계(C-13)에 대해서는 이 파일이 둘을 본다. 스캔 테스트가 계산하는 모든 점에서
 //! 다듬기가 후보 상한에 닿지 않는지, 그리고 거친 스캔점 전부에서 운영 경로의 극값이
-//! 전수 다듬기와 `STATS_EXTREMA_ABS` 안에서 같은지다.
+//! 전수 다듬기와 `STATS_EXTREMA_ABS` 안에서 같은지다. 허용 범위에는 상한에 닿는 치수도
+//! 있어서, 그런 점 둘은 따로 값이 전수 다듬기와 같은지를 본다.
 //!
 //! 민감도는 화면의 색 번호(`lut.ts`의 `aerialIndex`)로 셋으로 나눠 본다. 두 영상의 모든
 //! 픽셀이 색 번호 0인 점은 화면이 같으므로 뺀다. 보이지만 영상 전체가 색 한 칸보다
@@ -77,6 +78,11 @@ const PEAK_BASIS: &str = concat!(
     search_basis!(),
     ". 탐색 최댓값은 거친 스캔점에서 출발한 탐색이 멈춘 점들의 최댓값이고, 알려진 점은 탐색의 시작점으로도 탐색 최댓값에도 넣지 않았다"
 );
+
+/// 허용 범위 안에서 다듬기가 후보 상한에 닿는 점: 접점 배열의 (피치, CD) nm (IN-11).
+/// 앞의 점은 영상 전체가 어두워(최대 2.3e-4) 다듬기를 아예 하지 않아도 절대 차가
+/// `STATS_EXTREMA_ABS` 안에 든다. 뒤의 점은 약 12배 밝아 그런 고장을 잡는다.
+const CAPPED_NM: [[f64; 2]; 2] = [[880.0, 10.0], [957.0, 19.0]];
 
 /// 패턴 탐색의 걸음 크기(nm). 앞에서부터 차례로 쓴다.
 const SEARCH_STEPS_NM: &[f64] = &[64.0, 32.0, 16.0, 8.0, 4.0, 2.0, 1.0];
@@ -912,6 +918,58 @@ fn the_operating_path_matches_the_exhaustive_refinement_on_every_coarse_scan_poi
         failures.is_empty(),
         "the operating path differs from the exhaustive refinement: {failures:#?}"
     );
+}
+
+#[test]
+fn points_at_the_polish_cap_still_match_the_exhaustive_refinement() {
+    let mut worst = (f64::NEG_INFINITY, String::new());
+    for [pitch, cd] in CAPPED_NM {
+        let s = Scenario {
+            preset: PresetId::ContactArray,
+            pitch_nm: Some(pitch),
+            cd_nm: Some(cd),
+            gap_nm: None,
+        };
+        let (_, operating, exhaustive) = simulate_with_extrema_audit(&s)
+            .unwrap_or_else(|v| panic!("{}: rejected {v:?}", label(&s)));
+        // 상한에 닿지 않게 되면 이 점은 아무것도 지키지 않으므로 다른 점을 골라야 한다.
+        assert!(
+            operating.truncated,
+            "{}: no longer capped, polished {:?} of {:?}",
+            label(&s),
+            operating.polished,
+            operating.candidates
+        );
+        assert!(!exhaustive.truncated && exhaustive.polished == exhaustive.candidates);
+        let diff = f64::from(
+            (operating.min - exhaustive.min)
+                .abs()
+                .max((operating.max - exhaustive.max).abs()),
+        );
+        println!(
+            "capped {}: diff {diff:.3e}, polished {:?} of {:?}, max {:.3e}",
+            label(&s),
+            operating.polished,
+            operating.candidates,
+            operating.max
+        );
+        if diff > worst.0 {
+            worst = (diff, label(&s));
+        }
+    }
+    summary::record(Entry::at_most(
+        "preset_scan.capped_points_vs_exhaustive_max",
+        "IMG-03",
+        &format!(
+            "largest |operating - exhaustive| of stats.min and stats.max over {} scenarios where the polish cap is hit; worst at {}",
+            CAPPED_NM.len(),
+            worst.1
+        ),
+        worst.0,
+        STATS_EXTREMA_ABS,
+        "다듬는 후보 수의 상한에 닿는 허용 치수에서의 전수 다듬기 비교. 앱 경로는 상한에 닿았는지를 보이지 않는다 (C-13)",
+    ));
+    assert!(worst.0 <= STATS_EXTREMA_ABS, "{}: {:e}", worst.1, worst.0);
 }
 
 #[test]
