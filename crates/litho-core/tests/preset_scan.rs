@@ -8,10 +8,15 @@
 //! intensity found to be below the ceiling, so a preset that brightens beyond the colour
 //! range after a physics change fails here instead of silently saturating on screen.
 //!
-//! The scan points are deterministic: per control, eight values spaced evenly in the
-//! logarithm between the minimum and the maximum of the allowed interval (rounded to whole
-//! nm, the default always among them); presets with two controls use the combinations the
-//! validator accepts, thinned to at most 60.
+//! 스캔은 두 단계이고 난수를 쓰지 않는다. 첫째(거친 스캔)는 컨트롤마다 허용 범위의
+//! 최소와 최대 사이를 로그 간격으로 나눈 8값(정수 nm로 반올림하고 기본값을 넣는다)의
+//! 조합이다. 컨트롤이 둘인 프리셋은 검사기가 받는 조합만 쓰고 많아야 60점으로 솎는다.
+//! 둘째(패턴 탐색)는 프리셋마다 거친 스캔점 가운데 `stats.max`가 가장 큰 세 점에서
+//! 출발해 걸음을 64 nm에서 1 nm까지 줄이며 컨트롤 하나씩 움직여 더 밝은 쪽으로 간다.
+//! 끝으로 코드 리뷰(01-REVIEW.md의 WR-01)가 찾은 점 하나를 계산하고, 거친 스캔점에서
+//! 출발한 탐색만으로 그 점의 값 이상에 닿았는지 확인한다. 이 셋이 계산한 점 사이의
+//! 치수는 보지 않으므로 여기서 나오는 최댓값은 범위 전체의 최댓값이라는 보장이 없다.
+//! `lut.ts` 주석에 적힌 스캔 최댓값도 이 테스트가 읽어 스캔 결과와 비교한다.
 //!
 //! 요약 통계(C-13)에 대해서는 이 파일이 둘을 본다. 스캔 테스트가 계산하는 모든 점에서
 //! 다듬기가 후보 상한에 닿지 않는지, 그리고 거친 스캔점 전부에서 운영 경로의 극값이
@@ -20,9 +25,10 @@
 mod support;
 
 use litho_core::{
-    ControlSpec, ParamField, PresetId, Scenario, SimOutput, preset_catalog, simulate_with_extrema,
-    simulate_with_extrema_audit, validate,
+    ControlSpec, Extrema, ParamField, PresetId, Scenario, SimOutput, preset_catalog,
+    simulate_with_extrema, simulate_with_extrema_audit, validate,
 };
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -49,6 +55,36 @@ const AUDIT_BASIS: &str = "거친 스캔점 전부에서 운영 경로(주기 �
 const BASIS: &str =
     "다섯 프리셋의 허용 치수 범위 전체를 로그 간격 8값(컨트롤마다)으로 훑은 결정적 스캔점";
 
+/// 최댓값과 순서 항목의 근거. 거친 스캔점에 패턴 탐색을 더한 스캔이다.
+macro_rules! search_basis {
+    () => {
+        "다섯 프리셋의 허용 치수 범위를 로그 간격 8값(컨트롤마다)으로 훑고, 프리셋마다 가장 밝은 세 점에서 1 nm까지 좌표 패턴 탐색으로 좁힌 결정적 스캔. 그 사이의 모든 치수를 계산한 것은 아니다"
+    };
+}
+const SEARCH_BASIS: &str = search_basis!();
+/// 탐색이 알려진 점에 닿았는지를 보는 항목의 근거.
+const PEAK_BASIS: &str = concat!(
+    search_basis!(),
+    ". 탐색 최댓값은 거친 스캔점에서 출발한 탐색이 멈춘 점들의 최댓값이고, 알려진 점은 탐색의 시작점으로도 탐색 최댓값에도 넣지 않았다"
+);
+
+/// 패턴 탐색의 걸음 크기(nm). 앞에서부터 차례로 쓴다.
+const SEARCH_STEPS_NM: &[f64] = &[64.0, 32.0, 16.0, 8.0, 4.0, 2.0, 1.0];
+/// 프리셋마다 탐색이 출발하는 거친 스캔점의 수.
+const SEARCH_STARTS: usize = 3;
+/// 탐색이 새로 계산할 수 있는 점의 수(다섯 프리셋의 합). 테스트의 실행 시간을 묶는다.
+const SEARCH_CALLS_MAX: usize = 500;
+/// 이보다 크게 밝아질 때만 탐색이 옮겨 간다.
+const MOVE_GAIN: f64 = 1e-7;
+/// 코드 리뷰(01-REVIEW.md, WR-01)가 거친 스캔점 밖에서 찾은 점: 접점 배열의 (피치, CD) nm.
+const KNOWN_PEAK_PRESET: PresetId = PresetId::ContactArray;
+const KNOWN_PEAK_NM: [f64; 2] = [1000.0, 590.0];
+/// 탐색 최댓값에서 알려진 점의 값을 뺀 것의 하한. 측정값이 아니라 고정값이다.
+const PEAK_GAP_FLOOR: f64 = -1e-6;
+/// `lut.ts` 주석의 스캔 최댓값과 스캔 결과의 허용 차. 주석은 소수 셋째 자리까지 적고
+/// 넷째 자리는 기계마다 다를 수 있다.
+const LUT_COMMENT_ABS: f64 = 1e-3;
+
 fn lut_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../web/src/render/lut.ts")
 }
@@ -68,6 +104,20 @@ fn display_max_from_lut() -> f64 {
         .unwrap();
     rhs.parse::<f64>()
         .unwrap_or_else(|_| panic!("AERIAL_DISPLAY_MAX is not a plain number: {line:?}"))
+}
+
+/// `lut.ts` 주석에서 `스캔 최댓값` 뒤에 처음 나오는 숫자.
+fn scan_max_from_lut_comment() -> Option<f64> {
+    let path = lut_path();
+    let text =
+        fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
+    let (_, after) = text.split_once("스캔 최댓값")?;
+    let number: String = after
+        .chars()
+        .skip_while(|c| !c.is_ascii_digit())
+        .take_while(|&c| c.is_ascii_digit() || c == '.')
+        .collect();
+    number.trim_end_matches('.').parse().ok()
 }
 
 /// Eight whole-nm values between min and max, evenly spaced in the logarithm, with the
@@ -228,7 +278,7 @@ struct Timing {
 }
 
 impl Timing {
-    fn simulate(&mut self, s: &Scenario) -> SimOutput {
+    fn simulate(&mut self, s: &Scenario) -> (SimOutput, Extrema) {
         let start = Instant::now();
         let (out, extrema) =
             simulate_with_extrema(s).unwrap_or_else(|v| panic!("{}: rejected {v:?}", label(s)));
@@ -250,8 +300,163 @@ impl Timing {
             self.most_polished = polished;
             self.most_polished_at = label(s);
         }
-        out
+        (out, extrema)
     }
+
+    /// 계산하고, 계산한 모든 점에 같은 검사(유한, 음이 아님)를 한다.
+    fn measure(&mut self, s: &Scenario) -> (SimOutput, Point) {
+        let (out, extrema) = self.simulate(s);
+        assert!(
+            out.aerial.iter().all(|v| v.is_finite())
+                && out.stats.min.is_finite()
+                && out.stats.max.is_finite()
+                && out.stats.center.is_finite(),
+            "{}: non-finite value",
+            label(s)
+        );
+        let point = Point {
+            min: f64::from(out.stats.min),
+            max: f64::from(out.stats.max),
+            center: f64::from(out.stats.center),
+            polished: extrema.polished,
+            candidates: extrema.candidates,
+        };
+        assert!(
+            point.min >= MIN_INTENSITY,
+            "{}: min {:e}",
+            label(s),
+            point.min
+        );
+        (out, point)
+    }
+}
+
+/// 한 점에서 기억해 두는 것.
+#[derive(Clone, Copy)]
+struct Point {
+    min: f64,
+    max: f64,
+    center: f64,
+    polished: [usize; 2],
+    candidates: [usize; 2],
+}
+
+/// 계산한 점의 기억. 열쇠는 카탈로그에서의 프리셋 순번과 컨트롤 순서의 치수(정수 nm)다.
+type Memo = BTreeMap<(usize, Vec<i64>), Point>;
+
+fn key(preset_index: usize, values: &[f64]) -> (usize, Vec<i64>) {
+    (preset_index, values.iter().map(|&v| v as i64).collect())
+}
+
+/// 시나리오의 치수를 컨트롤 순서로.
+fn values_of(s: &Scenario, controls: &[ControlSpec]) -> Vec<f64> {
+    controls
+        .iter()
+        .map(|c| {
+            match c.field {
+                ParamField::Pitch => s.pitch_nm,
+                ParamField::Cd => s.cd_nm,
+                ParamField::Gap => s.gap_nm,
+                _ => unreachable!("unknown control"),
+            }
+            .expect("every scan point sets all of its controls")
+        })
+        .collect()
+}
+
+/// 거친 스캔, 패턴 탐색, 알려진 점에 걸친 극값. 값과 그 점이다.
+struct Found {
+    largest: (f64, String),
+    smallest: (f64, String),
+    /// `max(min - center, center - max)`의 가장 큰 값 (C-13).
+    worst_order: (f64, String),
+    /// 순서가 어긋난 점의 진단.
+    worst_order_diagnostics: String,
+}
+
+impl Found {
+    /// 같은 점을 다시 넣어도 결과가 같다.
+    fn look(&mut self, s: &Scenario, p: &Point) {
+        let order = (p.min - p.center).max(p.center - p.max);
+        if order > self.worst_order.0 {
+            self.worst_order = (order, label(s));
+            self.worst_order_diagnostics =
+                format!("polished {:?} of candidates {:?}", p.polished, p.candidates);
+        }
+        if p.max > self.largest.0 {
+            self.largest = (p.max, label(s));
+        }
+        if p.min < self.smallest.0 {
+            self.smallest = (p.min, label(s));
+        }
+    }
+}
+
+/// 기억에 있으면 그 값을, 없으면 계산한다. 새로 계산했는지를 함께 돌려준다.
+fn evaluate(
+    preset_index: usize,
+    s: &Scenario,
+    values: &[f64],
+    memo: &mut Memo,
+    timing: &mut Timing,
+    found: &mut Found,
+) -> (f64, bool) {
+    let k = key(preset_index, values);
+    let (point, new) = match memo.get(&k) {
+        Some(&point) => (point, false),
+        None => {
+            let (_, point) = timing.measure(s);
+            memo.insert(k, point);
+            (point, true)
+        }
+    };
+    found.look(s, &point);
+    (point.max, new)
+}
+
+/// 좌표 패턴 탐색. `start`에서 출발해 멈춘 점의 치수와 `stats.max`를 돌려주고, 새로
+/// 계산한 점의 수를 `calls`에 더한다. 값이 `MOVE_GAIN`보다 크게 커질 때만 옮기므로
+/// 정수 격자에서 스스로 끝난다.
+#[allow(clippy::too_many_arguments)]
+fn climb(
+    preset_index: usize,
+    preset: PresetId,
+    controls: &[ControlSpec],
+    start: &[f64],
+    memo: &mut Memo,
+    timing: &mut Timing,
+    found: &mut Found,
+    calls: &mut usize,
+) -> (Vec<f64>, f64) {
+    let mut eval = |values: &[f64]| {
+        let s = scenario_of(preset, controls, values);
+        let (max, new) = evaluate(preset_index, &s, values, memo, timing, found);
+        *calls += usize::from(new);
+        max
+    };
+    let mut here = start.to_vec();
+    let mut here_max = eval(&here);
+    for &step in SEARCH_STEPS_NM {
+        loop {
+            let mut best: Option<(f64, Vec<f64>)> = None;
+            for (i, c) in controls.iter().enumerate() {
+                for direction in [1.0, -1.0] {
+                    let mut next = here.clone();
+                    next[i] = (next[i] + direction * step).clamp(c.min, c.max);
+                    if next == here || !validate(&scenario_of(preset, controls, &next)).is_empty() {
+                        continue;
+                    }
+                    let max = eval(&next);
+                    if max > here_max + MOVE_GAIN && best.as_ref().is_none_or(|b| max > b.0) {
+                        best = Some((max, next));
+                    }
+                }
+            }
+            let Some((max, next)) = best else { break };
+            (here, here_max) = (next, max);
+        }
+    }
+    (here, here_max)
 }
 
 /// Round `x * 1.1` up to a multiple of 0.1 (the rule of plan 01-11 for raising the ceiling).
@@ -264,19 +469,24 @@ fn the_scan_covers_every_preset_and_the_display_ceiling_has_headroom() {
     let ceiling = display_max_from_lut();
     let mut total = 0usize;
     let mut changed = 0usize;
-    let mut largest = (f64::NEG_INFINITY, String::new());
-    let mut smallest = (f64::INFINITY, String::new());
+    let mut found = Found {
+        largest: (f64::NEG_INFINITY, String::new()),
+        smallest: (f64::INFINITY, String::new()),
+        worst_order: (f64::NEG_INFINITY, String::new()),
+        worst_order_diagnostics: String::new(),
+    };
     let mut least_sensitive = (f64::INFINITY, String::new());
     let mut per_preset = Vec::new();
     // (label, brightest pixel, relative change per nm of CD)
     let mut sub_visible: Vec<(String, f64, f64)> = Vec::new();
     let one_colour_step = ceiling / 255.0;
-    // max(min - center, center - max)의 가장 큰 값과 그 점 (C-13).
-    let mut worst_order = (f64::NEG_INFINITY, String::new());
     let mut timing = Timing::default();
+    let mut memo = Memo::new();
+    // 프리셋별 거친 스캔점의 (stats.max, 치수), 스캔 순서.
+    let mut coarse: Vec<Vec<(f64, Vec<f64>)>> = Vec::new();
     let started = Instant::now();
 
-    for info in preset_catalog() {
+    for (preset_index, info) in preset_catalog().iter().enumerate() {
         let points = scan_points(info.id, &info.controls);
         assert!(
             points.len() >= 2,
@@ -284,34 +494,20 @@ fn the_scan_covers_every_preset_and_the_display_ceiling_has_headroom() {
             info.id,
             points.len()
         );
-        let mut preset_max = f64::NEG_INFINITY;
+        let mut preset_points = Vec::with_capacity(points.len());
         for s in &points {
-            let out = timing.simulate(s);
-            assert!(
-                out.aerial.iter().all(|v| v.is_finite())
-                    && out.stats.min.is_finite()
-                    && out.stats.max.is_finite()
-                    && out.stats.center.is_finite(),
-                "{}: non-finite value",
-                label(s)
-            );
-            let min = f64::from(out.stats.min);
-            let max = f64::from(out.stats.max);
-            assert!(min >= MIN_INTENSITY, "{}: min {min:e}", label(s));
-            let center = f64::from(out.stats.center);
-            let order = (min - center).max(center - max);
-            if order > worst_order.0 {
-                worst_order = (order, label(s));
-            }
-            preset_max = preset_max.max(max);
-            if max > largest.0 {
-                largest = (max, label(s));
-            }
-            if min < smallest.0 {
-                smallest = (min, label(s));
-            }
+            let (out, point) = timing.measure(s);
+            found.look(s, &point);
+            let values = values_of(s, &info.controls);
+            memo.insert(key(preset_index, &values), point);
+            preset_points.push((point.max, values));
 
-            let other = timing.simulate(&cd_neighbour(s));
+            let neighbour = cd_neighbour(s);
+            let (other, other_point) = timing.measure(&neighbour);
+            memo.insert(
+                key(preset_index, &values_of(&neighbour, &info.controls)),
+                other_point,
+            );
             let diff = max_abs_diff(&out, &other);
             // A picture whose brightest pixel is below one colour step of the fixed range
             // is drawn in a single colour whatever the CD does; its absolute change is
@@ -328,12 +524,17 @@ fn the_scan_covers_every_preset_and_the_display_ceiling_has_headroom() {
                 changed += 1;
             }
         }
+        let preset_max = preset_points
+            .iter()
+            .map(|p| p.0)
+            .fold(f64::NEG_INFINITY, f64::max);
         per_preset.push(format!(
             "{:?}: {} points, max {:.4}",
             info.id,
             points.len(),
             preset_max
         ));
+        coarse.push(preset_points);
     }
     println!(
         "scan timing: coarse calls={} coarse_s={:.2} slowest_ms={:.1} slowest_at={}",
@@ -342,11 +543,86 @@ fn the_scan_covers_every_preset_and_the_display_ceiling_has_headroom() {
         timing.slowest.as_secs_f64() * 1e3,
         timing.slowest_at
     );
+
+    // 둘째 단계: 프리셋마다 가장 밝은 거친 스캔점에서 패턴 탐색을 한다.
+    let search_started = Instant::now();
+    let mut search_calls = Vec::new();
+    // 접점 배열의 세 탐색이 멈춘 점 가운데 가장 밝은 것. 알려진 점은 들어가지 않는다.
+    let mut search_peak = (f64::NEG_INFINITY, String::new());
+    let mut search_report = Vec::new();
+    for (preset_index, info) in preset_catalog().iter().enumerate() {
+        let mut order: Vec<&(f64, Vec<f64>)> = coarse[preset_index].iter().collect();
+        order.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut calls = 0usize;
+        let mut preset_peak = (f64::NEG_INFINITY, String::new());
+        for (start_max, start) in order.iter().take(SEARCH_STARTS).map(|p| (p.0, &p.1)) {
+            let (end, end_max) = climb(
+                preset_index,
+                info.id,
+                &info.controls,
+                start,
+                &mut memo,
+                &mut timing,
+                &mut found,
+                &mut calls,
+            );
+            let at = label(&scenario_of(info.id, &info.controls, &end));
+            search_report.push(format!(
+                "search climb: from {} ({start_max:.6}) to {at} ({end_max:.6})",
+                label(&scenario_of(info.id, &info.controls, start))
+            ));
+            if end_max > preset_peak.0 {
+                preset_peak = (end_max, at);
+            }
+        }
+        search_report.push(format!(
+            "search {:?}: coarse max {:.6}, search max {:.6} at {}, new calls {calls}",
+            info.id, order[0].0, preset_peak.0, preset_peak.1
+        ));
+        if info.id == KNOWN_PEAK_PRESET {
+            search_peak = preset_peak;
+        }
+        search_calls.push((info.id, calls));
+    }
+
+    // 알려진 점은 다섯 프리셋의 탐색이 모두 끝난 뒤에 계산한다.
+    let (known_index, known_info) = preset_catalog()
+        .into_iter()
+        .enumerate()
+        .find(|(_, p)| p.id == KNOWN_PEAK_PRESET)
+        .expect("the preset of the known point is in the catalog");
+    let known = scenario_of(known_info.id, &known_info.controls, &KNOWN_PEAK_NM);
+    assert!(validate(&known).is_empty(), "{}: not valid", label(&known));
+    let (known_max, _) = evaluate(
+        known_index,
+        &known,
+        &KNOWN_PEAK_NM,
+        &mut memo,
+        &mut timing,
+        &mut found,
+    );
+    let new_search_calls: usize = search_calls.iter().map(|c| c.1).sum();
+    println!(
+        "scan timing: search calls={new_search_calls} search_s={:.2} total_s={:.2}",
+        search_started.elapsed().as_secs_f64(),
+        started.elapsed().as_secs_f64()
+    );
+    let Found {
+        largest,
+        smallest,
+        worst_order,
+        worst_order_diagnostics,
+    } = found;
+
     println!(
         "scan polish: calls={} most_polished={} at {}",
         timing.calls, timing.most_polished, timing.most_polished_at
     );
     println!("scan: {}", per_preset.join("; "));
+    for line in &search_report {
+        println!("{line}");
+    }
+    println!("search: known point {} ({known_max:.6})", label(&known));
     println!(
         "scan: smallest intensity {:.3e} at {}",
         smallest.0, smallest.1
@@ -361,11 +637,11 @@ fn the_scan_covers_every_preset_and_the_display_ceiling_has_headroom() {
         "preset_scan.max_intensity",
         "IMG-03",
         &format!(
-            "largest stats.max (band-limited tile maximum, C-13) over {total} scan points of five presets (clear field = 1); at {}",
+            "largest stats.max (band-limited tile maximum, C-13) over {total} coarse scan points, {new_search_calls} pattern-search points and 1 known point of five presets (clear field = 1); at {}",
             largest.1
         ),
         largest.0,
-        BASIS,
+        SEARCH_BASIS,
     ));
     summary::record(Entry::at_most(
         "preset_scan.display_max_headroom",
@@ -373,7 +649,21 @@ fn the_scan_covers_every_preset_and_the_display_ceiling_has_headroom() {
         "largest scan intensity must stay below the colour ceiling AERIAL_DISPLAY_MAX (lut.ts)",
         largest.0,
         ceiling,
-        BASIS,
+        SEARCH_BASIS,
+    ));
+    let peak_gap = search_peak.0 - known_max;
+    summary::record(Entry::at_least(
+        "preset_scan.search_reaches_known_peak",
+        "IMG-03",
+        &format!(
+            "largest stats.max where the pattern searches from the three brightest coarse contact-array points stopped ({:.6} at {}) minus stats.max at the known point of the code review ({known_max:.6} at {})",
+            search_peak.0,
+            search_peak.1,
+            label(&known)
+        ),
+        peak_gap,
+        PEAK_GAP_FLOOR,
+        PEAK_BASIS,
     ));
     summary::record(Entry::at_least(
         "preset_scan.field_sensitivity_min",
@@ -412,17 +702,21 @@ fn the_scan_covers_every_preset_and_the_display_ceiling_has_headroom() {
         "preset_scan.stats_order",
         "IMG-03",
         &format!(
-            "largest max(min - center, center - max) over {total} scan points; worst at {}",
+            "largest max(min - center, center - max) over {total} coarse scan points, {new_search_calls} pattern-search points and 1 known point; worst at {}",
             worst_order.1
         ),
         worst_order.0,
         STATS_ORDER_SLACK,
-        BASIS,
+        SEARCH_BASIS,
     ));
 
     assert!(
+        new_search_calls <= SEARCH_CALLS_MAX,
+        "the pattern search computed {new_search_calls} points, more than {SEARCH_CALLS_MAX}: {search_calls:?}"
+    );
+    assert!(
         worst_order.0 <= STATS_ORDER_SLACK,
-        "stats order violated: {:.3e} at {}",
+        "stats order violated: {:.3e} at {}, {worst_order_diagnostics}",
         worst_order.0,
         worst_order.1
     );
@@ -433,6 +727,20 @@ fn the_scan_covers_every_preset_and_the_display_ceiling_has_headroom() {
         largest.0,
         largest.1,
         raised_ceiling(largest.0)
+    );
+    assert!(
+        peak_gap >= PEAK_GAP_FLOOR,
+        "the search stopped at {:.6} ({}), below the known point {known_max:.6} ({})",
+        search_peak.0,
+        search_peak.1,
+        label(&known)
+    );
+    let stated = scan_max_from_lut_comment();
+    assert!(
+        stated.is_some_and(|v| (v - largest.0).abs() <= LUT_COMMENT_ABS),
+        "the comment of lut.ts states the scan maximum as {stated:?}; write 스캔 최댓값 {:.3} ({})",
+        largest.0,
+        largest.1
     );
     assert!(
         sub_visible.iter().all(|p| p.2 >= 0.1),
