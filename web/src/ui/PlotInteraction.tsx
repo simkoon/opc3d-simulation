@@ -84,6 +84,7 @@ export function PlotInteraction({ panel }: { panel: PanelId }) {
   const view = useView();
   const hasMeta = useSimStore((s) => s.meta !== null);
   const setCursor = useSimStore((s) => s.setCursor);
+  const setFocusedPlot = useSimStore((s) => s.setFocusedPlot);
 
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     if (!view) return;
@@ -148,6 +149,8 @@ export function PlotInteraction({ panel }: { panel: PanelId }) {
       onPointerMove={onPointerMove}
       onPointerLeave={() => setCursor(null)}
       onKeyDown={onKeyDown}
+      onFocus={() => setFocusedPlot(panel)}
+      onBlur={() => setFocusedPlot(null)}
       className="absolute inset-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
     />
   );

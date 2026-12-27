@@ -6,6 +6,7 @@ import {
   type WorkerFactory,
 } from "../compute/client";
 import type {
+  AerialSample,
   Meta,
   ParamField,
   PresetId,
@@ -55,6 +56,11 @@ interface SimState {
   // 읽기 커서(웨이퍼 nm 좌표 한 점). 숫자 두 개뿐이고 배열은 들어 있지 않다. 두 패널이 같은 커서를 그린다.
   cursor: Cursor | null;
   setCursor: (cursor: Cursor | null) => void;
+  // 워커가 커서 위치에서 읽은 강도(대역 제한 보간). 답이 오기 전에는 직전 값이 남는다.
+  aerialSample: AerialSample | null;
+  // 키보드 포커스가 있는 플롯. 그 패널의 읽기값 줄만 스크린 리더에 알린다.
+  focusedPlot: "mask" | "aerial" | null;
+  setFocusedPlot: (panel: "mask" | "aerial" | null) => void;
   setScenario: (scenario: Scenario) => void;
   /** 프리셋을 바꾸고 새 프리셋의 기본값으로 바로 계산한다. 치수를 이어받지 않는다(UI-SPEC). */
   setPreset: (preset: PresetId) => void;
@@ -76,6 +82,8 @@ const initialState = {
   resultVersion: 0,
   viewMode: "roi" as ViewMode,
   cursor: null as Cursor | null,
+  aerialSample: null as AerialSample | null,
+  focusedPlot: null as "mask" | "aerial" | null,
 };
 
 let computingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -120,8 +128,11 @@ export function scenarioDim(
 export const useSimStore = create<SimState>()((set) => ({
   ...initialState,
   // 표시 영역이 바뀌면 커서가 새 영역 밖에 놓일 수 있어 지운다.
-  setViewMode: (viewMode) => set({ viewMode, cursor: null }),
-  setCursor: (cursor) => set({ cursor }),
+  setViewMode: (viewMode) =>
+    set({ viewMode, cursor: null, aerialSample: null }),
+  setCursor: (cursor) =>
+    set(cursor ? { cursor } : { cursor, aerialSample: null }),
+  setFocusedPlot: (focusedPlot) => set({ focusedPlot }),
   setScenario: (scenario) => {
     set((s) => ({ scenario, status: statusAfterRequest(s.status) }));
     armComputingTimer();
@@ -130,6 +141,7 @@ export const useSimStore = create<SimState>()((set) => ({
     set((s) => ({
       scenario: { preset },
       cursor: null,
+      aerialSample: null,
       status: statusAfterRequest(s.status),
     }));
     armComputingTimer();
@@ -208,6 +220,10 @@ function onClientEvent(e: ClientEvent): void {
       }
       return;
     }
+    case "sample":
+      // 답이 오기 전에 커서가 지워졌으면 버린다.
+      useSimStore.setState((s) => (s.cursor ? { aerialSample: e.sample } : {}));
+      return;
     case "engine-failed":
       clearComputingTimer();
       useSimStore.setState({
@@ -238,6 +254,13 @@ export function startEngine(factory?: WorkerFactory): ComputeClient {
   c.subscribe(onClientEvent);
   unsubscribeStore = useSimStore.subscribe((s, prev) => {
     if (s.scenario !== prev.scenario) c.request(s.scenario);
+    // 커서가 움직였거나 새 결과가 왔으면 그 점을 다시 읽는다.
+    if (
+      s.cursor &&
+      (s.cursor !== prev.cursor || s.resultVersion !== prev.resultVersion)
+    ) {
+      c.sample(s.cursor.xNm, s.cursor.yNm);
+    }
   });
   c.request(useSimStore.getState().scenario);
   return c;

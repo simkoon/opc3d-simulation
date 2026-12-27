@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkerLike } from "../compute/client";
 import type {
+  ComputeRequest,
   ComputeResult,
   Meta,
   PresetInfo,
@@ -15,6 +16,12 @@ import {
   stopEngine,
   useSimStore,
 } from "./simStore";
+
+/** 기록된 메시지가 compute 요청인지 확인하고 돌려준다. */
+function computeOf(m: WorkerRequest | undefined): ComputeRequest {
+  if (m?.type !== "compute") throw new Error("compute 요청이 아니다");
+  return m;
+}
 
 class FakeWorker implements WorkerLike {
   posted: WorkerRequest[] = [];
@@ -83,14 +90,14 @@ describe("simStore 치수 상태", () => {
     const w = boot();
     const { setDim } = useSimStore.getState();
     setDim("cd", Number.NaN);
-    expect(w.posted.at(-1)?.scenario.cd_nm).toBeNaN();
+    expect(computeOf(w.posted.at(-1)).scenario.cd_nm).toBeNaN();
     setDim("cd", 5000);
-    expect(w.posted.at(-1)?.scenario).toEqual({
+    expect(computeOf(w.posted.at(-1)).scenario).toEqual({
       preset: "dense_ls",
       cd_nm: 5000,
     });
     setDim("pitch", -3);
-    expect(w.posted.at(-1)?.scenario).toEqual({
+    expect(computeOf(w.posted.at(-1)).scenario).toEqual({
       preset: "dense_ls",
       cd_nm: 5000,
       pitch_nm: -3,
@@ -101,7 +108,7 @@ describe("simStore 치수 상태", () => {
     const w = boot();
     useSimStore.getState().setDim("cd", 70);
     useSimStore.getState().resetDims();
-    expect(w.posted.at(-1)?.scenario).toEqual({ preset: "dense_ls" });
+    expect(computeOf(w.posted.at(-1)).scenario).toEqual({ preset: "dense_ls" });
   });
 
   it("150ms 안에 응답이 오면 showComputing은 켜지지 않는다", () => {
@@ -158,7 +165,7 @@ describe("simStore 치수 상태", () => {
     useSimStore.getState().setDim("pitch", 90);
     useSimStore.getState().setPreset("l_shape");
     expect(useSimStore.getState().scenario).toEqual({ preset: "l_shape" });
-    expect(w.posted.at(-1)?.scenario).toEqual({ preset: "l_shape" });
+    expect(computeOf(w.posted.at(-1)).scenario).toEqual({ preset: "l_shape" });
     expect(useSimStore.getState().status).toBe("recomputing");
   });
 

@@ -4,7 +4,8 @@ import { ko } from "../src/i18n/ko";
 // 읽기값, 키보드 읽기 커서, 기준점, 조건 패널, 반응형 배치의 e2e(APP-05, IMG-03). 값을 바꾼 뒤에는
 // 글자가 바뀔 때까지 기다린다(고정 sleep 없음).
 
-type PresetId = "dense_ls" | "iso_line" | "line_end" | "contact_array";
+type PresetId =
+  "dense_ls" | "iso_line" | "line_end" | "contact_array" | "l_shape";
 
 const PLACEHOLDER = ko["readout.placeholder"];
 const STALE = ko["readout.stale"];
@@ -29,24 +30,6 @@ const readoutAerial = (page: Page) => page.getByTestId("readout-aerial");
 const readoutMask = (page: Page) => page.getByTestId("readout-mask");
 const interact = (page: Page, panel: "aerial" | "mask") =>
   page.getByTestId(`plot-interact-${panel}`);
-
-/** 읽기값 줄에서 x, y(nm)를 읽는다. 음수 부호는 U+2212다. */
-async function readXY(page: Page): Promise<{ x: number; y: number }> {
-  const text = (await readoutAerial(page).innerText()).replaceAll(
-    "\u2212",
-    "-",
-  );
-  const m = text.match(/x (-?[\d.]+) nm · y (-?[\d.]+) nm/);
-  if (!m) throw new Error(`읽기값 줄에서 좌표를 읽지 못했다: ${text}`);
-  return { x: Number(m[1]), y: Number(m[2]) };
-}
-
-async function readIntensity(page: Page): Promise<number> {
-  const text = await readoutAerial(page).innerText();
-  const m = text.match(/강도 ([\d.]+)/);
-  if (!m) throw new Error(`읽기값 줄에서 강도를 읽지 못했다: ${text}`);
-  return Number(m[1]);
-}
 
 /** 프리셋을 고르고 새 프리셋의 결과(마스크 톤과 기준점 문장)가 나타날 때까지 기다린다. */
 async function selectPreset(page: Page, id: PresetId) {
@@ -97,38 +80,55 @@ test("(4) 기준점(+)은 커서가 없어도 두 패널에 항상 보인다", a
   await expect(page.getByTestId("anchor-aerial")).toBeVisible();
 });
 
-test("(5) Home이 기준점으로 보내고, 그 읽기값은 통계 타일의 패턴 중심 강도와 가깝다", async ({
+test("(5) Home이 기준점으로 보내고, 그 읽기값은 다섯 프리셋에서 패턴 중심 강도와 같다", async ({
   page,
 }) => {
-  await interact(page, "aerial").focus();
-  await page.keyboard.press("Home");
-  await expect(readoutAerial(page)).toContainText("x 0.0 nm · y 0.0 nm");
-  const read = await readIntensity(page);
-  const center = Number(await page.getByTestId("stat-center").innerText());
-  // 읽기값은 표시 격자의 양선형 보간이고 통계는 코어의 대역 제한 보간이라 조금 다르다(SUMMARY 참고).
-  expect(Math.abs(read - center)).toBeLessThanOrEqual(0.02);
+  for (const id of [
+    "dense_ls",
+    "iso_line",
+    "line_end",
+    "contact_array",
+    "l_shape",
+  ] as const) {
+    if (id !== "dense_ls") await selectPreset(page, id);
+    await interact(page, "aerial").focus();
+    await page.keyboard.press("Home");
+    await expect(readoutAerial(page)).toContainText("x 0.0 nm · y 0.0 nm");
+    const center = await page.getByTestId("stat-center").innerText();
+    await expect(readoutAerial(page)).toContainText(`강도 ${center}`);
+  }
 });
 
 test("(6) 오른쪽 방향키는 한 칸, Shift와 함께면 열 칸 움직인다", async ({
   page,
 }) => {
+  // 읽기값은 워커의 답이 온 뒤에 바뀌므로 글자를 기다린다.
+  // 밀집 L/S 기본값: 타일 1920 nm / 표시 격자 216 = 8.9 nm
   await interact(page, "aerial").focus();
   await page.keyboard.press("Home");
   await expect(readoutAerial(page)).toContainText("x 0.0 nm");
   await page.keyboard.press("ArrowRight");
-  const one = (await readXY(page)).x;
-  // 밀집 L/S 기본값: 타일 1920 nm / 표시 격자 216 = 8.9 nm
-  expect(one).toBeGreaterThan(8.5);
-  expect(one).toBeLessThan(9.3);
+  await expect(readoutAerial(page)).toContainText("x 8.9 nm");
   await page.keyboard.press("Home");
   await expect(readoutAerial(page)).toContainText("x 0.0 nm");
   await page.keyboard.press("Shift+ArrowRight");
-  const ten = (await readXY(page)).x;
-  expect(Math.abs(ten - 10 * one)).toBeLessThan(1);
+  await expect(readoutAerial(page)).toContainText("x 88.9 nm");
   // 위쪽 방향키는 +y다.
   await page.keyboard.press("Home");
   await page.keyboard.press("ArrowUp");
-  expect((await readXY(page)).y).toBeGreaterThan(8.5);
+  await expect(readoutAerial(page)).toContainText("x 0.0 nm · y 8.9 nm");
+});
+
+test("(6b) 포커스된 플롯의 읽기값 줄만 스크린 리더에 알린다", async ({
+  page,
+}) => {
+  await expect(readoutAerial(page)).toHaveAttribute("aria-live", "off");
+  await interact(page, "aerial").focus();
+  await expect(readoutAerial(page)).toHaveAttribute("aria-live", "polite");
+  await expect(readoutMask(page)).toHaveAttribute("aria-live", "off");
+  await interact(page, "mask").focus();
+  await expect(readoutMask(page)).toHaveAttribute("aria-live", "polite");
+  await expect(readoutAerial(page)).toHaveAttribute("aria-live", "off");
 });
 
 test("(7) Esc는 읽기 커서를 지운다", async ({ page }) => {

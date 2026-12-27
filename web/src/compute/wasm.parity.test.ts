@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
-import { compute, initSync } from "../wasm-pkg/litho_wasm.js";
+import { compute, initSync, sample_aerial } from "../wasm-pkg/litho_wasm.js";
 import type { ComputeResult, Scenario } from "./types";
 
 // WASM(Node)과 네이티브 litho-core가 같은 시나리오에서 같은 aerial image를 내는지 본다.
@@ -122,5 +122,30 @@ describe("WASM compute 대 네이티브", () => {
     const a = mustBeOk(compute({ preset: "dense_ls", cd_nm: 60 })).stats.center;
     const b = mustBeOk(compute({ preset: "dense_ls", cd_nm: 61 })).stats.center;
     expect(Math.abs(a - b)).toBeGreaterThanOrEqual(1e-3);
+  });
+});
+
+describe("sample_aerial", () => {
+  it("기준점에서 stats.center와 같고, 표시 픽셀 중심에서 그 픽셀과 같다", () => {
+    const r = mustBeOk(compute({ preset: "l_shape" }));
+    expect(sample_aerial(0, 0)).toBe(r.stats.center);
+    const [tx, ty] = r.meta.tile_nm;
+    const [gw, gh] = r.meta.display_grid;
+    const [ix, iy] = [gw / 2 + 3, gh / 2 + 7];
+    const got = sample_aerial(
+      -tx / 2 + ((ix + 0.5) * tx) / gw,
+      -ty / 2 + ((iy + 0.5) * ty) / gh,
+    );
+    expect(Math.abs((got ?? Number.NaN) - r.aerial[iy * gw + ix])).toBeLessThan(
+      1e-5,
+    );
+    expect(sample_aerial(tx, 0)).toBeUndefined();
+  });
+
+  it("위반으로 끝난 계산 뒤에는 옛 영상을 읽지 않는다", () => {
+    compute(dense);
+    expect(sample_aerial(0, 0)).toBeTypeOf("number");
+    expect(compute({ preset: "dense_ls", cd_nm: 500 }).ok).toBe(false);
+    expect(sample_aerial(0, 0)).toBeUndefined();
   });
 });

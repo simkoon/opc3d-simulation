@@ -1,10 +1,16 @@
 //! `litho-core`를 브라우저 워커에 노출하는 wasm-bindgen 바인딩.
 
 use js_sys::{Float32Array, Object, Reflect};
-use litho_core::{Scenario, preset_catalog as core_catalog, simulate};
+use litho_core::{ImageSampler, Scenario, preset_catalog as core_catalog, simulate_with_sampler};
 use serde::Serialize;
 use serde_wasm_bindgen::Serializer;
+use std::cell::RefCell;
 use wasm_bindgen::prelude::*;
+
+thread_local! {
+    /// 마지막으로 계산한 영상. 마지막 계산이 입력 위반으로 끝났으면 `None`이다.
+    static LAST_IMAGE: RefCell<Option<ImageSampler>> = const { RefCell::new(None) };
+}
 
 /// 엔진(`litho-core`)의 버전 문자열.
 #[wasm_bindgen]
@@ -34,8 +40,11 @@ pub fn compute(scenario: JsValue) -> Result<JsValue, JsValue> {
     let scenario: Scenario = serde_wasm_bindgen::from_value(scenario)?;
     let ser = serializer();
     let result = Object::new();
-    match simulate(&scenario) {
-        Ok(out) => {
+    let computed = simulate_with_sampler(&scenario);
+    LAST_IMAGE.set(None);
+    match computed {
+        Ok((out, sampler)) => {
+            LAST_IMAGE.set(Some(sampler));
             set(&result, "ok", &JsValue::TRUE)?;
             set(
                 &result,
@@ -52,6 +61,15 @@ pub fn compute(scenario: JsValue) -> Result<JsValue, JsValue> {
         }
     }
     Ok(result.into())
+}
+
+/// 마지막으로 계산한 영상의 `(x_nm, y_nm)` 강도(타일 중심 기준).
+///
+/// `stats.center`와 같은 대역 제한 보간이다(C-13). 영상이 없거나 점이 타일 밖이면
+/// `undefined`를 돌려준다.
+#[wasm_bindgen]
+pub fn sample_aerial(x_nm: f64, y_nm: f64) -> Option<f32> {
+    LAST_IMAGE.with_borrow(|image| image.as_ref()?.sample(x_nm, y_nm))
 }
 
 /// 프리셋 카탈로그: 프리셋마다 컨트롤 목록(`field`, `default`, `min`, `max`), 톤, 경계, 기준점.

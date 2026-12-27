@@ -9,12 +9,19 @@ import {
 } from "../store/simStore";
 import { type ClientEvent, ComputeClient, type WorkerLike } from "./client";
 import type {
+  ComputeRequest,
   ComputeResult,
   Meta,
   Violation,
   WorkerRequest,
   WorkerResponse,
 } from "./types";
+
+/** 기록된 메시지가 compute 요청인지 확인하고 돌려준다. */
+function computeOf(m: WorkerRequest | undefined): ComputeRequest {
+  if (m?.type !== "compute") throw new Error("compute 요청이 아니다");
+  return m;
+}
 
 // 가짜 워커: 보낸 요청을 기록하고, 테스트가 원하는 순서로 응답을 흘려 넣는다.
 class FakeWorker implements WorkerLike {
@@ -148,7 +155,9 @@ describe("ComputeClient: 워커 재생성", () => {
 
     workers[1].emit({ type: "ready", version: "t", catalog: [] });
     expect(workers[1].posted).toHaveLength(1);
-    expect(workers[1].posted[0].scenario).toEqual({ preset: "dense_ls" });
+    expect(computeOf(workers[1].posted[0]).scenario).toEqual({
+      preset: "dense_ls",
+    });
 
     // 다시 fatal이면 더 시도하지 않고 engine-crashed로 끝낸다.
     workers[1].emit({ type: "fatal", seq: 1, message: "unreachable again" });
@@ -284,7 +293,9 @@ describe("ComputeClient: ready 전의 워커 오류", () => {
 
     expect(events.map((e) => e.type)).toEqual(["ready"]);
     expect(workers[1].posted).toHaveLength(1);
-    expect(workers[1].posted[0].scenario).toEqual({ preset: "dense_ls" });
+    expect(computeOf(workers[1].posted[0]).scenario).toEqual({
+      preset: "dense_ls",
+    });
   });
 
   it("로드 실패 뒤 retry()는 워커를 새로 만들고 마지막 요청을 ready 뒤에 보낸다", () => {
@@ -488,5 +499,71 @@ describe("simStore", () => {
     expect(s.status).toBe("ready");
     expect(s.stats?.center).toBe(0.3);
     expect(s.fatalMessage).toBeNull();
+  });
+});
+
+describe("ComputeClient: 한 점 읽기", () => {
+  function readyClient() {
+    const { workers, factory } = makeFactory();
+    const client = new ComputeClient(factory);
+    const samples: unknown[] = [];
+    client.subscribe((e) => {
+      if (e.type === "sample") samples.push(e.sample);
+    });
+    workers[0].emit({ type: "ready", version: "t", catalog: [] });
+    client.request({ preset: "dense_ls" });
+    return { workers, client, samples };
+  }
+
+  it("한 번에 하나만 보내고, 기다리는 것은 가장 최근 위치만 보낸다", () => {
+    const { workers, client, samples } = readyClient();
+    const w = workers[0];
+    client.sample(9, 9); // 계산을 기다리는 중이라 버린다
+    w.emit({ type: "result", seq: 1, result: okResult(0.2) });
+    client.sample(1, 0);
+    client.sample(2, 0);
+    client.sample(3, 0);
+    expect(w.posted.slice(1)).toEqual([
+      { type: "sample", seq: 1, xNm: 1, yNm: 0 },
+    ]);
+    const first = { xNm: 1, yNm: 0, value: 0.5 };
+    w.emit({ type: "sample", seq: 1, sample: first });
+    expect(samples).toEqual([first]);
+    expect(w.posted.slice(2)).toEqual([
+      { type: "sample", seq: 1, xNm: 3, yNm: 0 },
+    ]);
+  });
+
+  it("새 계산을 요청한 뒤에 온 옛 영상의 값은 버린다", () => {
+    const { workers, client, samples } = readyClient();
+    const w = workers[0];
+    w.emit({ type: "result", seq: 1, result: okResult(0.2) });
+    client.sample(1, 0);
+    client.request({ preset: "dense_ls", pitch_nm: 130 });
+    w.emit({
+      type: "sample",
+      seq: 1,
+      sample: { xNm: 1, yNm: 0, value: 0.5 },
+    });
+    expect(samples).toEqual([]);
+    w.emit({ type: "result", seq: 2, result: okResult(0.3) });
+    client.sample(1, 0);
+    expect(w.posted.at(-1)).toEqual({ type: "sample", seq: 2, xNm: 1, yNm: 0 });
+  });
+
+  it("유휴 중에 죽어 다시 만든 워커에는 마지막 계산을 먼저 다시 보낸다", () => {
+    const { workers, client } = readyClient();
+    workers[0].emit({ type: "result", seq: 1, result: okResult(0.2) });
+    workers[0].emitError();
+    client.sample(1, 0); // 새 워커가 준비되기 전
+    const w = workers[1];
+    expect(w.posted).toEqual([]);
+    w.emit({ type: "ready", version: "t", catalog: [] });
+    expect(w.posted).toEqual([
+      { type: "compute", seq: 1, scenario: { preset: "dense_ls" } },
+    ]);
+    w.emit({ type: "result", seq: 1, result: okResult(0.2) });
+    client.sample(1, 0);
+    expect(w.posted.at(-1)).toEqual({ type: "sample", seq: 1, xNm: 1, yNm: 0 });
   });
 });

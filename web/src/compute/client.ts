@@ -1,4 +1,6 @@
 import type {
+  AerialSample,
+  ComputeRequest,
   ComputeResult,
   PresetInfo,
   Scenario,
@@ -15,6 +17,8 @@ import type {
 // - ready 전의 로드 오류와 계산 크래시는 그 한 번의 재시도를 함께 쓴다. 첫 워커의 로드 오류 뒤 다음
 //   워커가 ready가 되어도 성공 응답 전까지는 되돌리지 않아서, 그 사이의 첫 크래시는 재시도 없이
 //   engine-crashed가 된다. ready에서 되돌리면 매번 죽는 요청에서 워커를 끝없이 다시 만든다.
+// - 한 점 읽기(sample)는 한 번에 하나만 보내고, 기다리는 것은 가장 최근 위치 하나만 남긴다.
+//   포인터가 빨리 움직여도 워커에 쌓이지 않는다.
 
 export interface WorkerLike {
   postMessage(msg: WorkerRequest): void;
@@ -26,6 +30,7 @@ export interface WorkerLike {
 export type ClientEvent =
   | { type: "ready"; version: string; catalog: PresetInfo[] }
   | { type: "result"; result: ComputeResult }
+  | { type: "sample"; sample: AerialSample }
   | { type: "engine-failed"; message: string }
   | { type: "engine-crashed"; message: string };
 
@@ -45,12 +50,16 @@ export class ComputeClient {
   private ready = false;
   private phase: Phase = "running";
   private seq = 0;
-  private last: WorkerRequest | null = null;
+  private last: ComputeRequest | null = null;
   // last가 아직 응답을 받지 못했는가(워커가 죽었을 때 다시 보낼지 정한다)
   private outstanding = false;
   // 아직 워커에 보내지 못한 요청이 last인가
   private pending = false;
   private crashRetried = false;
+  // 지금 워커가 last의 영상을 갖고 있는가(워커를 다시 만들면 없다)
+  private hasImage = false;
+  private sampleInFlight = false;
+  private sampleWaiting: { xNm: number; yNm: number } | null = null;
 
   constructor(factory: WorkerFactory = defaultWorkerFactory) {
     this.factory = factory;
@@ -68,6 +77,8 @@ export class ComputeClient {
     this.seq += 1;
     this.last = { type: "compute", seq: this.seq, scenario };
     this.outstanding = true;
+    this.hasImage = false;
+    this.sampleWaiting = null;
 
     if (this.phase === "crashed") {
       // 값을 바꿔 보라는 안내(engine.crashed.body)대로 새 요청이면 워커를 새로 만든다.
@@ -86,6 +97,32 @@ export class ComputeClient {
     } else {
       this.pending = true;
     }
+  }
+
+  /**
+   * 마지막 결과 영상의 한 점을 읽는다. 답은 "sample" 이벤트로 온다. 계산을 기다리는 중이면
+   * 버린다. 새 결과가 온 뒤에 호출 측이 다시 요청한다.
+   */
+  sample(xNm: number, yNm: number): void {
+    if (this.phase !== "running" || !this.last || this.outstanding) return;
+    this.sampleWaiting = { xNm, yNm };
+    this.flushSample();
+  }
+
+  private flushSample(): void {
+    if (!this.sampleWaiting || !this.last || this.outstanding) return;
+    if (!this.worker || !this.ready || this.sampleInFlight) return;
+    if (!this.hasImage) {
+      // 유휴 중에 죽어 다시 만든 워커다. 영상을 다시 만들면 호출 측이 결과를 받고 다시 읽는다.
+      this.sampleWaiting = null;
+      this.outstanding = true;
+      this.worker.postMessage(this.last);
+      return;
+    }
+    const { xNm, yNm } = this.sampleWaiting;
+    this.sampleWaiting = null;
+    this.sampleInFlight = true;
+    this.worker.postMessage({ type: "sample", seq: this.last.seq, xNm, yNm });
   }
 
   /** engine-failed나 engine-crashed 상태에서 워커를 새로 만들고 마지막 요청을 다시 보낸다. */
@@ -130,6 +167,8 @@ export class ComputeClient {
     }
     this.worker = null;
     this.ready = false;
+    this.hasImage = false;
+    this.sampleInFlight = false;
   }
 
   private handle(msg: WorkerResponse): void {
@@ -145,14 +184,24 @@ export class ComputeClient {
           this.pending = false;
           this.worker.postMessage(this.last);
         }
+        this.flushSample();
         return;
       case "result":
         // 워커가 살아 있다는 증거다. 이후 fatal에도 재시도를 한 번 허용한다.
         this.crashRetried = false;
         if (this.last && msg.seq === this.last.seq) {
           this.outstanding = false;
+          this.hasImage = true;
           this.emit({ type: "result", result: msg.result });
         }
+        return;
+      case "sample":
+        this.sampleInFlight = false;
+        // 그 사이 새 계산을 요청했으면 옛 영상의 값이다.
+        if (this.last && msg.seq === this.last.seq) {
+          this.emit({ type: "sample", sample: msg.sample });
+        }
+        this.flushSample();
         return;
       case "fatal":
         this.crash(msg.message);

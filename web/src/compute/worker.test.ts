@@ -8,6 +8,7 @@ const wasm = vi.hoisted(() => ({
   compute: vi.fn(),
   engine_version: vi.fn<() => string>(),
   preset_catalog: vi.fn<() => unknown>(),
+  sample_aerial: vi.fn<(x: number, y: number) => number | undefined>(),
 }));
 
 vi.mock("../wasm-pkg/litho_wasm.js", () => ({
@@ -15,6 +16,7 @@ vi.mock("../wasm-pkg/litho_wasm.js", () => ({
   compute: wasm.compute,
   engine_version: wasm.engine_version,
   preset_catalog: wasm.preset_catalog,
+  sample_aerial: wasm.sample_aerial,
 }));
 
 const catalog = [{ id: "dense_ls" }];
@@ -47,6 +49,7 @@ beforeEach(() => {
   wasm.compute.mockReset();
   wasm.engine_version.mockReset().mockReturnValue("9.9.9");
   wasm.preset_catalog.mockReset().mockReturnValue(catalog);
+  wasm.sample_aerial.mockReset();
 });
 
 describe("worker 초기화", () => {
@@ -100,5 +103,33 @@ describe("worker 초기화", () => {
     ).resolves.toBeUndefined();
     expect(scope.posted).toHaveLength(before);
     expect(wasm.compute).not.toHaveBeenCalled();
+  });
+});
+
+describe("worker의 한 점 읽기", () => {
+  const send = (scope: FakeScope, data: WorkerRequest) =>
+    scope.onmessage?.({ data } as MessageEvent<WorkerRequest>);
+
+  it("보관한 영상의 번호가 같으면 값을, 다르거나 타일 밖이면 null을 보낸다", async () => {
+    const scope = await loadWorker();
+    wasm.compute.mockReturnValue({ ok: false, violations: [] });
+    await send(scope, {
+      type: "compute",
+      seq: 3,
+      scenario: { preset: "dense_ls" },
+    });
+    wasm.sample_aerial.mockReturnValueOnce(0.25).mockReturnValueOnce(undefined);
+    await send(scope, { type: "sample", seq: 3, xNm: 1, yNm: -2 });
+    await send(scope, { type: "sample", seq: 3, xNm: 9999, yNm: 0 });
+    await send(scope, { type: "sample", seq: 2, xNm: 1, yNm: -2 });
+    expect(wasm.sample_aerial.mock.calls).toEqual([
+      [1, -2],
+      [9999, 0],
+    ]);
+    expect(scope.posted.slice(-3)).toEqual([
+      { type: "sample", seq: 3, sample: { xNm: 1, yNm: -2, value: 0.25 } },
+      { type: "sample", seq: 3, sample: { xNm: 9999, yNm: 0, value: null } },
+      { type: "sample", seq: 2, sample: { xNm: 1, yNm: -2, value: null } },
+    ]);
   });
 });

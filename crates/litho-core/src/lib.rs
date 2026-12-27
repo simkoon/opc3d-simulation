@@ -25,9 +25,9 @@ pub use mask::{MAX_RECTS, Mask, Rect, Spectrum, mask_spectrum, rasterize, spectr
 pub use optics::pupil_contains;
 pub use optics::{OpticalConditions, SourcePoint, annular_points};
 pub use presets::{
-    Boundary, ControlSpec, Dims, Meta, MetaOptics, PresetId, PresetInfo, Scenario, SimOutput,
-    Stats, Tone, mask_of, preset_catalog, simulate, simulate_with_extrema,
-    simulate_with_extrema_audit, validate,
+    Boundary, ControlSpec, Dims, ImageSampler, Meta, MetaOptics, PresetId, PresetInfo, Scenario,
+    SimOutput, Stats, Tone, mask_of, preset_catalog, simulate, simulate_with_extrema,
+    simulate_with_extrema_audit, simulate_with_sampler, validate,
 };
 pub use rustfft::num_complex::{Complex32, Complex64};
 pub use units::{CyclesPerNm, Magnification, MaskNm, Px, WaferNm};

@@ -123,7 +123,7 @@ export const ko = {
   "engine.failed.details": "기술 정보",
   "engine.crashed.heading": "계산 중 오류가 발생했습니다",
   "engine.crashed.body":
-    "계산 엔진이 멈춰 다시 시작했습니다. 같은 오류가 반복되면 값을 바꿔 보거나 페이지를 새로고침하세요.",
+    "계산 엔진이 멈췄습니다. 다시 불러오거나 값을 바꿔 보세요.",
   "error.cd_not_less_than_pitch": (p: { cd_nm: string; pitch_nm: string }) =>
     `CD ${p.cd_nm} nm, 피치 ${p.pitch_nm} nm: CD는 피치보다 작아야 합니다. CD를 줄이거나 피치를 늘리세요.`,
   "error.out_of_range": (p: {

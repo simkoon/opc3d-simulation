@@ -512,6 +512,29 @@ pub fn simulate(s: &Scenario) -> Result<SimOutput, Vec<Violation>> {
     simulate_with_extrema(s).map(|(out, _)| out)
 }
 
+/// 계산한 영상의 임의의 점을 읽는다. `stats.center`와 같은 대역 제한 보간이다(C-13).
+pub struct ImageSampler {
+    band: BandLimited,
+    tile_nm: [f64; 2],
+}
+
+impl ImageSampler {
+    /// 타일 중심에서 잰 `(x_nm, y_nm)`의 강도. 타일 밖이거나 유한하지 않으면 `None`이다.
+    pub fn sample(&self, x_nm: f64, y_nm: f64) -> Option<f32> {
+        let [lx, ly] = self.tile_nm;
+        // NaN은 비교가 거짓이라 여기서 걸러진다.
+        (x_nm.abs() <= lx / 2.0 && y_nm.abs() <= ly / 2.0)
+            .then(|| self.band.sample(lx, ly, x_nm, y_nm))
+    }
+}
+
+/// [`simulate`]의 결과와 같은 영상을 읽는 [`ImageSampler`].
+pub fn simulate_with_sampler(s: &Scenario) -> Result<(SimOutput, ImageSampler), Vec<Violation>> {
+    let Computed { out, band, .. } = compute(s)?;
+    let tile_nm = out.meta.tile_nm;
+    Ok((out, ImageSampler { band, tile_nm }))
+}
+
 /// [`simulate`]의 결과와 극값을 구한 과정의 진단(C-13). 테스트가 진단을 읽는다.
 pub fn simulate_with_extrema(s: &Scenario) -> Result<(SimOutput, Extrema), Vec<Violation>> {
     compute(s).map(|c| (c.out, c.extrema))
@@ -611,6 +634,39 @@ mod tests {
             pitch_nm: pitch,
             cd_nm: cd,
             gap_nm: None,
+        }
+    }
+
+    #[test]
+    fn the_sampler_reads_the_same_image_as_the_stats_and_the_display_grid_c13() {
+        for info in preset_catalog() {
+            let s = Scenario {
+                preset: info.id,
+                pitch_nm: None,
+                cd_nm: None,
+                gap_nm: None,
+            };
+            let (out, sampler) = simulate_with_sampler(&s).unwrap();
+            assert_eq!(sampler.sample(0.0, 0.0), Some(out.stats.center));
+
+            // 비대칭인 점들: 행과 열, 부호가 뒤바뀌면 L 형상에서 값이 다르다.
+            let [lx, ly] = out.meta.tile_nm;
+            let [nx, ny] = out.meta.display_grid;
+            for (ix, iy) in [
+                (nx / 2 + 3, ny / 2 + 7),
+                (nx / 2 - 9, ny / 2 + 2),
+                (0, ny - 1),
+            ] {
+                let x = -lx / 2.0 + (ix as f64 + 0.5) * lx / nx as f64;
+                let y = -ly / 2.0 + (iy as f64 + 0.5) * ly / ny as f64;
+                let got = sampler.sample(x, y).unwrap();
+                let want = out.aerial[iy * nx + ix];
+                assert!((got - want).abs() <= 1e-5, "{:?}: {got} {want}", info.id);
+            }
+
+            assert!(sampler.sample(lx / 2.0, -ly / 2.0).is_some());
+            assert_eq!(sampler.sample(lx / 2.0 + 0.001, 0.0), None);
+            assert_eq!(sampler.sample(0.0, f64::NAN), None);
         }
     }
 

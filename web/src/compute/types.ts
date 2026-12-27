@@ -99,16 +99,34 @@ export interface PresetInfo {
 }
 
 // 워커 메시지 (main -> worker)
-export type WorkerRequest = {
+export type ComputeRequest = {
   type: "compute";
   seq: number;
   scenario: Scenario;
 };
+
+/** 계산된 영상의 한 점(웨이퍼 nm)을 읽는 요청. seq는 그 영상을 만든 compute의 번호다. */
+export type SampleRequest = {
+  type: "sample";
+  seq: number;
+  xNm: number;
+  yNm: number;
+};
+
+export type WorkerRequest = ComputeRequest | SampleRequest;
+
+/** 한 점의 강도. 타일 밖이면 value가 null이다. */
+export interface AerialSample {
+  xNm: number;
+  yNm: number;
+  value: number | null;
+}
 
 // 워커 메시지 (worker -> main)
 export type WorkerResponse =
   // catalog는 코어의 preset_catalog() 결과다. 슬라이더 범위와 기본값의 유일한 출처다(D-07).
   | { type: "ready"; version: string; catalog: PresetInfo[] }
   | { type: "result"; seq: number; result: ComputeResult }
+  | { type: "sample"; seq: number; sample: AerialSample }
   | { type: "fatal"; seq: number; message: string }
   | { type: "init-failed"; message: string };

@@ -3,6 +3,7 @@ import init, {
   compute,
   engine_version,
   preset_catalog,
+  sample_aerial,
 } from "../wasm-pkg/litho_wasm.js";
 import type {
   ComputeResult,
@@ -33,12 +34,21 @@ const initialized: Promise<boolean> = init()
     return false;
   });
 
+// WASM이 보관한 영상을 만든 compute의 번호
+let imageSeq = 0;
+
 ctx.onmessage = async (e) => {
   const msg = e.data;
-  if (msg.type !== "compute") return;
   if (!(await initialized)) return;
   try {
+    if (msg.type === "sample") {
+      const { seq, xNm, yNm } = msg;
+      const value = seq === imageSeq ? (sample_aerial(xNm, yNm) ?? null) : null;
+      ctx.postMessage({ type: "sample", seq, sample: { xNm, yNm, value } });
+      return;
+    }
     const result = compute(msg.scenario) as ComputeResult;
+    imageSeq = msg.seq;
     const transfer: Transferable[] = [];
     if (result.ok) {
       transfer.push(result.aerial.buffer as ArrayBuffer);

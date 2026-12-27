@@ -112,6 +112,9 @@ test("(4) 계산 중 오류 화면에도 다시 불러오기 버튼이 있고, �
   await expect(error.getByRole("heading")).toHaveText(
     "계산 중 오류가 발생했습니다",
   );
+  await expect(error).toContainText(
+    "계산 엔진이 멈췄습니다. 다시 불러오거나 값을 바꿔 보세요.",
+  );
 
   await page.getByTestId("engine-retry").click();
   await expect(error).toHaveCount(0);
