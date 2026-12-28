@@ -432,8 +432,40 @@ test("(20) 1280 x 720: 쿼드러폴에 오류 문장이 있어도 패널은 그�
   expect(await bottom(page, "stats-anchor")).toBeLessThanOrEqual(FOLD);
   expect(await overflowX(page)).toBeLessThanOrEqual(0);
 
-  // 지금은 문장 하나가 있어도 마지막 컨트롤이 접힘선 위에 남는다.
-  expect(await lastControlBottom(page)).toBeLessThanOrEqual(FOLD);
+  // 문장이 붙으면 마지막 컨트롤이 접힘선 아래로 내려갈 수 있다. 넘치는 만큼은 사이드바가 안에서
+  // 스크롤해 받는다(02-UI-SPEC). 창을 낮춰 실제로 넘치게 하고 확인한다.
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await expect
+    .poll(() => aside.evaluate((el) => el.scrollHeight - el.clientHeight))
+    .toBeGreaterThan(0);
   await controlInputs(page).last().scrollIntoViewIfNeeded();
   await expect(controlInputs(page).last()).toBeInViewport({ ratio: 1 });
+  expect(await aside.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+});
+
+test("(21) 1280 x 720: 도즈 설명 줄까지 접힘선 위에 있다", async ({ page }) => {
+  await expect(page.getByTestId("dose-hint")).toBeVisible();
+  expect(await bottom(page, "dose-hint")).toBeLessThanOrEqual(FOLD);
+  await page.getByTestId("illum-quadrupole").click();
+  await expect(page.getByTestId("control-pole_angle-input")).toBeVisible();
+  expect(await bottom(page, "dose-hint")).toBeLessThanOrEqual(FOLD);
+});
+
+test("(22) 컷라인 그래프는 aerial 패널 아래, 광학 조건 위에 있다", async ({
+  page,
+}) => {
+  // 1280px에서는 오른쪽 칸, 800px에서는 한 열이다.
+  const heat = await box(page, "plot-aerial");
+  expect((await box(page, "plot-cutline")).x).toBe(heat.x);
+  for (const width of [1280, 800]) {
+    await page.setViewportSize({ width, height: 900 });
+    const graph = await box(page, "plot-cutline");
+    expect(graph.y, `${width}px`).toBeGreaterThan(
+      await bottom(page, "stats-anchor"),
+    );
+    expect(await bottom(page, "threshold-explain")).toBeLessThan(
+      (await box(page, "conditions-panel")).y,
+    );
+    expect(await overflowX(page)).toBeLessThanOrEqual(0);
+  }
 });
