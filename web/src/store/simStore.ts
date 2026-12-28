@@ -48,7 +48,7 @@ interface SimState {
   opticsInfo: OpticsInfo | null;
   // 치수와 광학은 사용자가 바꾼 것만 들어간다. 없는 값의 기본값은 코어가 정한다(D-07).
   scenario: Scenario;
-  // 요청 뒤 150ms가 지나도 응답이 없을 때만 true. 이전 결과는 흐리게 하지 않는다.
+  // 마지막 요청이나 중간 결과 뒤 150ms가 지나도 응답이 없을 때만 true. 이전 결과는 흐리게 하지 않는다.
   showComputing: boolean;
   meta: Meta | null;
   stats: Stats | null;
@@ -103,7 +103,8 @@ function clearComputingTimer(): void {
   computingTimer = null;
 }
 
-// 요청이 나갈 때마다 타이머를 다시 건다. 150ms 안에 응답이 오면 showComputing은 켜지지 않는다.
+// 요청할 때와 중간 결과가 올 때마다 타이머를 다시 건다. 150ms 안에 응답이 오면 showComputing은
+// 켜지지 않는다.
 function armComputingTimer(): void {
   clearComputingTimer();
   computingTimer = setTimeout(() => {
@@ -270,14 +271,16 @@ function onClientEvent(e: ClientEvent): void {
       if (r.ok) {
         aerialData = r.aerial;
         maskData = r.mask ?? null;
+        // 끄는 동안의 중간 결과도 그린다. 더 새 요청이 남았으면 아직 계산 중이다.
         useSimStore.setState((s) => ({
-          status: "ready",
+          status: e.latest ? "ready" : "recomputing",
           showComputing: false,
           stats: r.stats,
           meta: r.meta,
           violations: [],
           resultVersion: s.resultVersion + 1,
         }));
+        if (!e.latest) armComputingTimer();
       } else {
         // 직전의 유효한 배열과 stats는 지우지 않는다.
         useSimStore.setState({
