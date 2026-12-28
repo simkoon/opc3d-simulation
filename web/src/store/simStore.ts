@@ -7,8 +7,11 @@ import {
 } from "../compute/client";
 import type {
   AerialSample,
+  ControlSpec,
+  DimField,
   Meta,
-  ParamField,
+  OpticsField,
+  OpticsInfo,
   PresetId,
   PresetInfo,
   Scenario,
@@ -41,7 +44,9 @@ interface SimState {
   status: SimStatus;
   // 코어의 preset_catalog(). 슬라이더 범위와 기본값의 출처다(D-07). 엔진이 준비되기 전에는 null.
   catalog: PresetInfo[] | null;
-  // 치수는 사용자가 바꾼 것만 들어간다. 없는 치수의 기본값은 코어가 정한다(D-07).
+  // 코어의 optics_catalog(). catalog와 함께 온다.
+  opticsInfo: OpticsInfo | null;
+  // 치수와 광학은 사용자가 바꾼 것만 들어간다. 없는 값의 기본값은 코어가 정한다(D-07).
   scenario: Scenario;
   // 요청 뒤 150ms가 지나도 응답이 없을 때만 true. 이전 결과는 흐리게 하지 않는다.
   showComputing: boolean;
@@ -62,17 +67,22 @@ interface SimState {
   focusedPlot: "mask" | "aerial" | null;
   setFocusedPlot: (panel: "mask" | "aerial" | null) => void;
   setScenario: (scenario: Scenario) => void;
-  /** 프리셋을 바꾸고 새 프리셋의 기본값으로 바로 계산한다. 치수를 이어받지 않는다(UI-SPEC). */
+  /** 프리셋을 바꾸고 바로 계산한다. 치수는 새 프리셋의 기본값이고 광학은 유지한다(UI-SPEC). */
   setPreset: (preset: PresetId) => void;
   /** 값을 그대로 시나리오에 넣어 요청한다. NaN과 범위 밖 값도 걸러지지 않는다(D-07). */
-  setDim: (field: ParamField, value: number) => void;
-  /** 시나리오에서 치수를 지워 코어의 기본값으로 돌아간다. */
+  setDim: (field: DimField, value: number) => void;
+  /** setDim과 같은 규칙으로 광학 값을 넣는다. */
+  setOptic: (field: OpticsField, value: number) => void;
+  /** 시나리오에서 치수를 지워 코어의 기본값으로 돌아간다. 광학은 남는다. */
   resetDims: () => void;
+  /** 시나리오에서 광학을 지워 코어의 기본값으로 돌아간다. 치수는 남는다. */
+  resetOptics: () => void;
 }
 
 const initialState = {
   status: "engine-loading" as SimStatus,
   catalog: null as PresetInfo[] | null,
+  opticsInfo: null as OpticsInfo | null,
   showComputing: false,
   scenario: { preset: "dense_ls" } as Scenario,
   meta: null,
@@ -113,16 +123,45 @@ function statusAfterRequest(status: SimStatus): SimStatus {
     : "recomputing";
 }
 
-function dimKey(field: ParamField): "pitch_nm" | "cd_nm" | "gap_nm" {
+function dimKey(field: DimField): "pitch_nm" | "cd_nm" | "gap_nm" {
   return `${field}_nm`;
 }
 
 /** 시나리오에 담긴 치수. 사용자가 아직 바꾸지 않았으면 undefined(코어의 기본값이 쓰인다). */
 export function scenarioDim(
   scenario: Scenario,
-  field: ParamField,
+  field: DimField,
 ): number | undefined {
   return scenario[dimKey(field)];
+}
+
+/** 시나리오에 담긴 광학 값. 사용자가 아직 바꾸지 않았으면 undefined다. */
+export function scenarioOptic(
+  scenario: Scenario,
+  field: OpticsField,
+): number | undefined {
+  return scenario.optics?.[field];
+}
+
+/** 프리셋을 바꾸거나 치수를 되돌릴 때 남기는 것: 프리셋과, 바꾼 적이 있으면 광학. */
+function withoutDims(scenario: Scenario, preset: PresetId): Scenario {
+  return scenario.optics ? { preset, optics: scenario.optics } : { preset };
+}
+
+function controlSpecs(
+  catalog: PresetInfo[] | null,
+  opticsInfo: OpticsInfo | null,
+  preset: PresetId,
+): ControlSpec[] {
+  const dims = catalog?.find((p) => p.id === preset)?.controls ?? [];
+  return [...dims, ...(opticsInfo?.controls ?? [])];
+}
+
+/** 지금 화면에 있는 컨트롤: 지금 프리셋의 치수 뒤에 광학. 위반 문장이 단위와 자릿수를 찾는다. */
+export function selectControlSpecs(
+  state: Pick<SimState, "catalog" | "opticsInfo" | "scenario">,
+): ControlSpec[] {
+  return controlSpecs(state.catalog, state.opticsInfo, state.scenario.preset);
 }
 
 export const useSimStore = create<SimState>()((set) => ({
@@ -139,7 +178,7 @@ export const useSimStore = create<SimState>()((set) => ({
   },
   setPreset: (preset) => {
     set((s) => ({
-      scenario: { preset },
+      scenario: withoutDims(s.scenario, preset),
       cursor: null,
       aerialSample: null,
       status: statusAfterRequest(s.status),
@@ -153,11 +192,28 @@ export const useSimStore = create<SimState>()((set) => ({
     }));
     armComputingTimer();
   },
-  resetDims: () => {
+  setOptic: (field, value) => {
     set((s) => ({
-      scenario: { preset: s.scenario.preset },
+      scenario: {
+        ...s.scenario,
+        optics: { ...s.scenario.optics, [field]: value },
+      },
       status: statusAfterRequest(s.status),
     }));
+    armComputingTimer();
+  },
+  resetDims: () => {
+    set((s) => ({
+      scenario: withoutDims(s.scenario, s.scenario.preset),
+      status: statusAfterRequest(s.status),
+    }));
+    armComputingTimer();
+  },
+  resetOptics: () => {
+    set((s) => {
+      const { optics: _, ...rest } = s.scenario;
+      return { scenario: rest, status: statusAfterRequest(s.status) };
+    });
     armComputingTimer();
   },
 }));
@@ -179,6 +235,17 @@ export function useReadCursor(): Cursor | null {
   return cursor && view && cursorInView(cursor, view) ? cursor : null;
 }
 
+/** `selectControlSpecs`의 React 훅. 배열을 새로 만들므로 재료가 바뀔 때만 다시 계산한다. */
+export function useControlSpecs(): ControlSpec[] {
+  const catalog = useSimStore((s) => s.catalog);
+  const opticsInfo = useSimStore((s) => s.opticsInfo);
+  const preset = useSimStore((s) => s.scenario.preset);
+  return useMemo(
+    () => controlSpecs(catalog, opticsInfo, preset),
+    [catalog, opticsInfo, preset],
+  );
+}
+
 /** `selectView`의 React 훅. 객체를 새로 만들므로 meta와 viewMode가 바뀔 때만 다시 계산한다. */
 export function useView(): View | null {
   const meta = useSimStore((s) => s.meta);
@@ -191,6 +258,7 @@ function onClientEvent(e: ClientEvent): void {
     case "ready":
       useSimStore.setState((s) => ({
         catalog: e.catalog,
+        opticsInfo: e.optics,
         ...(s.status === "engine-loading"
           ? { status: "computing-first" as const }
           : {}),

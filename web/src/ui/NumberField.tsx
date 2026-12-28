@@ -6,6 +6,10 @@ interface NumberFieldProps {
   value: number;
   /** Enter, 포커스 아웃, 방향키에서만 불린다. 범위를 걸러내지 않고 NaN도 그대로 넘긴다(D-07). */
   onCommit: (value: number) => void;
+  /** 방향키 한 칸의 크기 */
+  step: number;
+  /** 글자의 소수 자릿수. null이면 값 그대로다. */
+  digits: number | null;
   id: string;
   testId: string;
   ariaLabel: string;
@@ -17,20 +21,25 @@ interface NumberFieldProps {
 export function NumberField({
   value,
   onCommit,
+  step,
+  digits,
   id,
   testId,
   ariaLabel,
   invalid = false,
   describedBy,
 }: NumberFieldProps) {
-  const [state, setState] = useState(() => initialFieldState(value));
+  const [state, setState] = useState(() => initialFieldState(value, digits));
 
   useEffect(() => {
-    setState((prev) => reduceField(prev, { type: "external", value }).state);
-  }, [value]);
+    setState(
+      (prev) =>
+        reduceField(prev, { type: "external", value }, { step, digits }).state,
+    );
+  }, [value, step, digits]);
 
   const apply = (event: FieldEvent) => {
-    const r = reduceField(state, event);
+    const r = reduceField(state, event, { step, digits });
     setState(r.state);
     if (r.commit !== undefined) onCommit(r.commit);
   };

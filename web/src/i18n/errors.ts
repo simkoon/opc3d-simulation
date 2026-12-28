@@ -1,9 +1,9 @@
 // 코어가 돌려준 구조화 오류를 사전 문장으로 옮긴다(D-07, D-19).
 // 허용 범위 숫자는 params에서만 온다. 이 파일에는 범위도 비교도 없다.
 
-import type { LithoError, Violation } from "../compute/types";
+import type { ControlSpec, LithoError, Violation } from "../compute/types";
 import { fieldKey } from "./fields";
-import { formatDim } from "./format";
+import { formatDim, formatField } from "./format";
 import { type Key, t } from "./t";
 
 type Code = LithoError["code"];
@@ -38,8 +38,13 @@ export function errorKey(code: Code): Key {
 // 반올림하지 않고 formatDim에 그대로 넘긴다. 반올림하면 범위 안의 숫자를 보이며 범위 밖이라고 말한다.
 const computedNm = (v: number): string => formatDim(Number(v.toFixed(2)));
 
-/** 위반 하나를 문장으로 옮긴다. */
-export function violationMessage(v: Violation): string {
+/**
+ * 위반 하나를 문장으로 옮긴다. 단위와 자릿수는 `specs`(지금 화면의 컨트롤)에서 찾는다.
+ *
+ * 목록에 없는 필드는 다른 프리셋의 치수다. 광학 컨트롤은 늘 목록에 있다. 프리셋을 막 바꿔
+ * 직전 위반이 남아 있는 동안이므로 치수의 표기(nm, 입력값 그대로)를 쓴다.
+ */
+export function violationMessage(v: Violation, specs: ControlSpec[]): string {
   const e = v.error;
   switch (e.code) {
     case "cd_not_less_than_pitch":
@@ -47,13 +52,17 @@ export function violationMessage(v: Violation): string {
         cd_nm: formatDim(e.params.cd_nm),
         pitch_nm: formatDim(e.params.pitch_nm),
       });
-    case "out_of_range":
+    case "out_of_range": {
+      const spec = specs.find((c) => c.field === e.params.field);
+      const digits = spec?.digits ?? null;
       return t("error.out_of_range", {
         field: t(fieldKey(e.params.field)),
-        value: formatDim(e.params.value),
-        min: formatDim(e.params.min),
-        max: formatDim(e.params.max),
+        value: formatField(e.params.value, digits),
+        min: formatField(e.params.min, digits),
+        max: formatField(e.params.max, digits),
+        unit: spec?.unit === "none" ? "" : ` ${t("control.unit")}`,
       });
+    }
     case "not_finite":
       return t("error.not_finite", { field: t(fieldKey(e.params.field)) });
     case "pixel_too_coarse":

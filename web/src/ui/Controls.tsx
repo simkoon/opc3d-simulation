@@ -1,13 +1,10 @@
-import { Label, Slider } from "radix-ui";
 import type { ReactNode } from "react";
 import type { ParamField } from "../compute/types";
 import { fieldKey } from "../i18n/fields";
-import { formatDim } from "../i18n/format";
 import { fixedText } from "../i18n/presets";
 import { t } from "../i18n/t";
 import { scenarioDim, useSimStore } from "../store/simStore";
-import { NumberField } from "./NumberField.tsx";
-import { sliderValue } from "./numberField";
+import { focusRing, ParamRow, ParamRowSkeleton } from "./ParamRow";
 
 /** 위반이 난 컨트롤 바로 아래에 그릴 오류 요소와, 입력이 가리킬 그 요소의 id. */
 export type FieldErrors = Partial<
@@ -16,26 +13,6 @@ export type FieldErrors = Partial<
 
 interface ControlsProps {
   fieldErrors?: FieldErrors;
-}
-
-const focusRing =
-  "focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent";
-
-function Skeleton() {
-  return (
-    <div
-      data-testid="controls-skeleton"
-      aria-hidden="true"
-      className="flex flex-col gap-4"
-    >
-      {[0, 1].map((i) => (
-        <div key={i} className="flex flex-col gap-2">
-          <div className="h-5 w-24 bg-secondary" />
-          <div className="h-10 w-full bg-secondary" />
-        </div>
-      ))}
-    </div>
-  );
 }
 
 // 컨트롤 구성은 코어의 카탈로그가 정한다(D-20). 필드 이름을 코드에 적어 두지 않고
@@ -54,69 +31,19 @@ export function Controls({ fieldErrors = {} }: ControlsProps) {
         {t("controls.title")}
       </h2>
       {!preset ? (
-        <Skeleton />
+        <ParamRowSkeleton testId="controls-skeleton" rows={2} />
       ) : (
         <>
-          {preset.controls.map((spec) => {
-            const field = spec.field;
-            const label = t(fieldKey(field));
-            const value = scenarioDim(scenario, field) ?? spec.default;
-            const error = fieldErrors[field];
-            const inputId = `control-${field}-field`;
-            return (
-              <div key={field} className="flex flex-col gap-2">
-                <div className="flex items-baseline justify-between gap-2">
-                  <Label.Root
-                    htmlFor={inputId}
-                    className="text-body font-semibold"
-                  >
-                    {label}
-                  </Label.Root>
-                  <span
-                    data-testid={`control-${field}-range`}
-                    className="text-label text-ink-secondary"
-                  >
-                    {t("control.range", {
-                      min: formatDim(spec.min),
-                      max: formatDim(spec.max),
-                    })}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Slider.Root
-                    data-testid={`control-${field}-slider`}
-                    className="relative flex h-11 flex-1 touch-none items-center select-none"
-                    min={spec.min}
-                    max={spec.max}
-                    step={1}
-                    value={[sliderValue(value, spec.min, spec.max)]}
-                    onValueChange={([v]) => setDim(field, v)}
-                  >
-                    <Slider.Track className="relative h-1 grow bg-line-control">
-                      <Slider.Range className="absolute h-full bg-accent" />
-                    </Slider.Track>
-                    <Slider.Thumb
-                      aria-label={t("control.slider_aria", { field: label })}
-                      className={`relative block size-5 rounded-full border-2 border-accent bg-page after:absolute after:-inset-3 after:content-[''] ${focusRing}`}
-                    />
-                  </Slider.Root>
-                  <NumberField
-                    id={inputId}
-                    testId={`control-${field}-input`}
-                    ariaLabel={t("control.input_aria", { field: label })}
-                    value={value}
-                    onCommit={(v) => setDim(field, v)}
-                    invalid={error !== undefined}
-                    describedBy={error?.id}
-                  />
-                  <span className="text-body text-ink-secondary">
-                    {t("control.unit")}
-                  </span>
-                </div>
-                {error?.node}
-              </div>
-            );
-          })}
+          {preset.controls.map((spec) => (
+            <ParamRow
+              key={spec.field}
+              spec={spec}
+              label={t(fieldKey(spec.field))}
+              value={scenarioDim(scenario, spec.field) ?? spec.default}
+              onChange={(v) => setDim(spec.field, v)}
+              error={fieldErrors[spec.field]}
+            />
+          ))}
           <button
             type="button"
             data-testid="controls-reset"

@@ -10,6 +10,8 @@ export function fieldKey(field: ParamField): Key {
       return "field.cd";
     case "gap":
       return "field.gap";
+    case "na":
+      return "field.na";
     default: {
       const unreachable: never = field;
       return unreachable;

@@ -2,11 +2,13 @@
 import init, {
   compute,
   engine_version,
+  optics_catalog,
   preset_catalog,
   sample_aerial,
 } from "../wasm-pkg/litho_wasm.js";
 import type {
   ComputeResult,
+  OpticsInfo,
   PresetInfo,
   WorkerRequest,
   WorkerResponse,
@@ -26,6 +28,7 @@ const initialized: Promise<boolean> = init()
       type: "ready",
       version: engine_version(),
       catalog: preset_catalog() as PresetInfo[],
+      optics: optics_catalog() as OpticsInfo,
     });
     return true;
   })

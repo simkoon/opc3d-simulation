@@ -555,6 +555,19 @@ mod optics {
     }
 
     #[test]
+    fn missing_and_null_optics_read_as_the_default() {
+        for text in [
+            r#"{"preset":"dense_ls"}"#,
+            r#"{"preset":"dense_ls","optics":null}"#,
+            r#"{"preset":"dense_ls","optics":{}}"#,
+            r#"{"preset":"dense_ls","optics":{"na":null}}"#,
+        ] {
+            let s: Scenario = serde_json::from_str(text).unwrap();
+            assert_eq!(s, Scenario::of(PresetId::DenseLs), "{text}");
+        }
+    }
+
+    #[test]
     fn the_optics_catalog_holds_the_na_control() {
         let controls = optics_catalog().controls;
         assert_eq!(

@@ -20,7 +20,7 @@ use crate::optics::{
     SOURCE_RINGS_PERIODIC, SourcePoint, annular_points,
 };
 use rustfft::num_complex::Complex64;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
 
 /// Default pitch of the periodic presets in nm.
@@ -82,8 +82,14 @@ pub struct Scenario {
     #[serde(default)]
     pub gap_nm: Option<f64>,
     /// Optical settings. Every value left out is the engine default.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     pub optics: OpticsInput,
+}
+
+/// `"optics": null`, and a JavaScript property that holds `undefined`, read like a missing
+/// one, as the optional dimensions already do.
+fn null_as_default<'de, D: Deserializer<'de>>(d: D) -> Result<OpticsInput, D::Error> {
+    Option::<OpticsInput>::deserialize(d).map(Option::unwrap_or_default)
 }
 
 impl Scenario {

@@ -1,6 +1,11 @@
 import type { ReactNode } from "react";
 import type { Meta } from "../compute/types";
-import { formatDim, formatFactor, formatLength } from "../i18n/format";
+import {
+  formatDim,
+  formatFactor,
+  formatField,
+  formatLength,
+} from "../i18n/format";
 import { t } from "../i18n/t";
 import { useSimStore } from "../store/simStore";
 
@@ -54,7 +59,7 @@ function OpticalConditions({ meta }: { meta: Meta | null }) {
       <dl className="m-0 flex flex-col gap-1 text-body">
         <Row label={t("conditions.lambda")}>{o ? nm(o.lambda_nm) : none}</Row>
         <Row label={t("conditions.na")}>
-          {o ? t("conditions.na.value", { na: formatDim(o.na) }) : none}
+          {o ? t("conditions.na.value", { na: formatField(o.na, 2) }) : none}
         </Row>
         <Row label={t("conditions.illum")}>
           {o
@@ -157,7 +162,8 @@ function ComputeInfo({
 
 /**
  * 본문 맨 아래의 광학 조건과 계산 정보. 마지막 유효 결과의 meta를 보인다.
- * 광학 조건은 시나리오에 따라 달라지지 않으므로 계산되지 않음 표시는 계산 정보에만 붙인다.
+ * 광학 조건은 안내 문구(conditions.fixed_note)가 마지막으로 계산한 조건이라고 말하므로
+ * 계산되지 않음 표시는 계산 정보에만 붙인다.
  */
 export function ConditionsPanel() {
   const meta = useSimStore((s) => s.meta);

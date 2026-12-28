@@ -68,7 +68,8 @@ export const ko = {
   "fixed.l_shape.arms": (p: { v: string; h: string }) =>
     `세로 팔 ${p.v} nm · 가로 팔 ${p.h} nm`,
   "conditions.title": "광학 조건",
-  "conditions.fixed_note": "이 조건은 현재 고정입니다.",
+  "conditions.fixed_note":
+    '마지막으로 계산한 조건입니다. 파장과 굴절률을 뺀 나머지는 "광학"에서 바꿀 수 있습니다.',
   "conditions.lambda": "파장 λ",
   "conditions.na": "개구수 NA",
   "conditions.na.value": (p: { na: string }) => `${p.na} (액침)`,
@@ -131,8 +132,10 @@ export const ko = {
     value: string;
     min: string;
     max: string;
+    /** " nm" 또는 빈 글자 */
+    unit: string;
   }) =>
-    `${p.field} ${p.value} nm: 허용 범위(${p.min}~${p.max} nm) 밖입니다. 범위 안의 값으로 바꾸세요.`,
+    `${p.field} ${p.value}${p.unit}: 허용 범위(${p.min}~${p.max}${p.unit}) 밖입니다. 범위 안의 값으로 바꾸세요.`,
   "error.not_finite": (p: { field: string }) =>
     `${p.field}: 숫자를 입력해 주세요.`,
   "error.pixel_too_coarse": (p: { pixel_nm: string; max_pixel_nm: string }) =>
@@ -147,12 +150,15 @@ export const ko = {
   "error.overlapping_features":
     "겹치는 도형이 있어 계산하지 않았습니다. 도형이 서로 겹치지 않게 정의해야 합니다.",
   "error.unknown": (p: { code: string }) =>
-    `알 수 없는 오류로 계산하지 않았습니다. 치수를 바꿔 다시 계산하고, 계속되면 페이지를 새로 고치세요. (코드: ${p.code})`,
+    `알 수 없는 오류로 계산하지 않았습니다. 값을 바꿔 다시 계산하고, 계속되면 페이지를 새로 고치세요. (코드: ${p.code})`,
   "controls.title": "치수",
   "controls.reset": "치수를 기본값으로 되돌리기",
   "field.pitch": "피치",
   "field.cd": "CD",
   "field.gap": "팁 간격",
+  "field.na": "NA",
+  "optics.title": "광학",
+  "optics.reset": "광학을 기본값으로 되돌리기",
   "control.unit": "nm",
   "control.range": (p: { min: string; max: string }) =>
     `허용 범위 ${p.min}~${p.max} nm`,
@@ -160,4 +166,8 @@ export const ko = {
     `${p.field} 슬라이더, 단위 nm`,
   "control.input_aria": (p: { field: string }) =>
     `${p.field} 숫자 입력, 단위 nm`,
+  "control.range_plain": (p: { min: string; max: string }) =>
+    `허용 범위 ${p.min}~${p.max}`,
+  "control.slider_aria_plain": (p: { field: string }) => `${p.field} 슬라이더`,
+  "control.input_aria_plain": (p: { field: string }) => `${p.field} 숫자 입력`,
 } as const;

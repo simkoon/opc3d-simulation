@@ -2,6 +2,7 @@ import type {
   AerialSample,
   ComputeRequest,
   ComputeResult,
+  OpticsInfo,
   PresetInfo,
   Scenario,
   WorkerRequest,
@@ -28,7 +29,12 @@ export interface WorkerLike {
 }
 
 export type ClientEvent =
-  | { type: "ready"; version: string; catalog: PresetInfo[] }
+  | {
+      type: "ready";
+      version: string;
+      catalog: PresetInfo[];
+      optics: OpticsInfo;
+    }
   | { type: "result"; result: ComputeResult }
   | { type: "sample"; sample: AerialSample }
   | { type: "engine-failed"; message: string }
@@ -179,6 +185,7 @@ export class ComputeClient {
           type: "ready",
           version: msg.version,
           catalog: msg.catalog,
+          optics: msg.optics,
         });
         if (this.pending && this.last && this.worker) {
           this.pending = false;

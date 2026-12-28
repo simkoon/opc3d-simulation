@@ -5,6 +5,7 @@ import {
   getAerial,
   getMask,
   retryEngine,
+  useControlSpecs,
   useSimStore,
   useView,
 } from "./store/simStore";
@@ -13,6 +14,7 @@ import { Controls } from "./ui/Controls";
 import { EngineError } from "./ui/EngineError";
 import { buildFieldErrors, NotComputedBadge } from "./ui/ErrorText";
 import { Heatmap } from "./ui/Heatmap";
+import { OpticsControls } from "./ui/OpticsControls";
 import { PlotInteraction, PlotMarks } from "./ui/PlotInteraction";
 import { PlotPanel, TileBoundary, ToneTile } from "./ui/PlotPanel";
 import { PresetPicker } from "./ui/PresetPicker";
@@ -44,6 +46,7 @@ export function App() {
   const stats = useSimStore((s) => s.stats);
   const meta = useSimStore((s) => s.meta);
   const violations = useSimStore((s) => s.violations);
+  const specs = useControlSpecs();
   const fatalMessage = useSimStore((s) => s.fatalMessage);
   const resultVersion = useSimStore((s) => s.resultVersion);
   // 두 패널은 같은 표시 영역 하나를 읽는다(D-01).
@@ -66,7 +69,7 @@ export function App() {
   // 위반은 다음 응답이 올 때까지 남는다. 응답을 기다리는 동안 배지가 깜빡이지 않는다.
   const notComputed = violations.length > 0;
   const hasData = resultVersion > 0;
-  const reason = notComputed ? violationMessage(violations[0]) : "";
+  const reason = notComputed ? violationMessage(violations[0], specs) : "";
 
   // 상태 슬롯: 재계산은 150ms 뒤에만, 첫 계산 전의 상태는 바로 보인다.
   const computingText = t("status.computing");
@@ -84,6 +87,8 @@ export function App() {
         {t("status.loading_engine")}
       </span>
     ) : null;
+
+  const fieldErrors = buildFieldErrors(violations);
 
   // 스크린 리더에는 계산 완료와 계산되지 않음만 알린다.
   const announcement = notComputed
@@ -116,11 +121,14 @@ export function App() {
       </p>
 
       {/* 반응형(UI-SPEC): 1280px 이상은 사이드바 320px + 본문, 900~1279px은 사이드바가 본문 위의 가로 띠
-          (왼쪽 패턴 선택, 오른쪽 치수), 900px 미만은 한 열. 페이지는 최대 1440px에 가운데 정렬이다. */}
+          (왼쪽 패턴 선택, 오른쪽 치수와 그 아래 광학), 900px 미만은 한 열. 페이지는 최대 1440px에 가운데 정렬이다. */}
       <main className="mx-auto flex max-w-[1440px] flex-col gap-6 px-4 py-6 min-[900px]:px-6 xl:flex-row xl:gap-8">
         <aside className="grid w-full max-w-[480px] grid-cols-1 gap-6 min-[900px]:max-w-none min-[900px]:grid-cols-2 min-[900px]:items-start xl:flex xl:w-80 xl:shrink-0 xl:flex-col">
           <PresetPicker />
-          <Controls fieldErrors={buildFieldErrors(violations)} />
+          <div className="flex min-w-0 flex-col gap-6">
+            <Controls fieldErrors={fieldErrors} />
+            <OpticsControls fieldErrors={fieldErrors} />
+          </div>
         </aside>
 
         {failed || crashed ? (

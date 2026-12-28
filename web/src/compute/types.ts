@@ -3,13 +3,41 @@
 
 export type PresetId =
   "dense_ls" | "iso_line" | "line_end" | "contact_array" | "l_shape";
-export type ParamField = "pitch" | "cd" | "gap";
+/** 패턴 치수. 프리셋마다 있는 것이 다르다. */
+export type DimField = "pitch" | "cd" | "gap";
+/** 광학 설정. 모든 프리셋에 같다. */
+export type OpticsField = "na";
+export type ParamField = DimField | OpticsField;
+
+export type Unit = "nm" | "none";
+
+/** 코어가 준 컨트롤 하나. 범위, 기본값, 한 칸 크기, 단위, 자릿수의 유일한 출처다(D-07). */
+export interface ControlSpec<F extends ParamField = ParamField> {
+  field: F;
+  default: number;
+  min: number;
+  max: number;
+  step: number;
+  unit: Unit;
+  /** 보일 소수 자릿수. null이면 입력한 값 그대로다. */
+  digits: number | null;
+}
+
+/** 사용자가 바꾼 광학 값만 담는다. 없는 값은 코어의 기본값이다. */
+export interface OpticsInput {
+  na?: number;
+}
+
+export interface OpticsInfo {
+  controls: ControlSpec<OpticsField>[];
+}
 
 export interface Scenario {
   preset: PresetId;
   pitch_nm?: number;
   cd_nm?: number;
   gap_nm?: number;
+  optics?: OpticsInput;
 }
 
 export type LithoError =
@@ -94,7 +122,7 @@ export interface PresetInfo {
   tone: Meta["tone"];
   boundary: Meta["boundary"];
   anchor_nm: [number, number];
-  controls: { field: ParamField; default: number; min: number; max: number }[];
+  controls: ControlSpec<DimField>[];
   fixed: Record<string, number>;
 }
 
@@ -124,8 +152,14 @@ export interface AerialSample {
 
 // 워커 메시지 (worker -> main)
 export type WorkerResponse =
-  // catalog는 코어의 preset_catalog() 결과다. 슬라이더 범위와 기본값의 유일한 출처다(D-07).
-  | { type: "ready"; version: string; catalog: PresetInfo[] }
+  // catalog와 optics는 코어의 preset_catalog(), optics_catalog() 결과다. 슬라이더 범위와
+  // 기본값의 유일한 출처다(D-07).
+  | {
+      type: "ready";
+      version: string;
+      catalog: PresetInfo[];
+      optics: OpticsInfo;
+    }
   | { type: "result"; seq: number; result: ComputeResult }
   | { type: "sample"; seq: number; sample: AerialSample }
   | { type: "fatal"; seq: number; message: string }

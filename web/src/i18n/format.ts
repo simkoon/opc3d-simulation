@@ -29,3 +29,11 @@ export const formatDim = (v: number): string => withMinus(String(v));
 /** 도즈, σ 같은 무차원 배율: 값 그대로, 정수면 소수 1자리(1 -> "1.0") */
 export const formatFactor = (v: number): string =>
   Number.isInteger(v) ? fixed(v, 1) : formatDim(v);
+/**
+ * 컨트롤의 값: 자릿수가 있으면 맞추고(1.2 -> "1.20"), 더 자세한 값은 반올림하지 않는다.
+ * 자릿수가 없으면(null) 입력값 그대로다.
+ */
+export function formatField(v: number, digits: number | null): string {
+  if (digits === null || Number(v.toFixed(digits)) !== v) return formatDim(v);
+  return fixed(v, digits);
+}

@@ -1,6 +1,7 @@
 import type { ParamField, Violation } from "../compute/types";
 import { violationMessage } from "../i18n/errors";
 import { t } from "../i18n/t";
+import { useControlSpecs } from "../store/simStore";
 import type { FieldErrors } from "./Controls";
 
 // 문장은 사전 템플릿과 코어가 준 숫자 params로만 만들고 React 텍스트 노드로 그린다(T-01-14).
@@ -39,6 +40,7 @@ export function ErrorText({
   field: ParamField;
   violations: Violation[];
 }) {
+  const specs = useControlSpecs();
   return (
     <div
       id={errorTextId(field)}
@@ -50,7 +52,7 @@ export function ErrorText({
         // biome-ignore lint/suspicious/noArrayIndexKey: 위반에는 안정 id가 없다
         <p key={i} className="m-0 flex gap-1">
           <WarningIcon />
-          <span>{violationMessage(v)}</span>
+          <span>{violationMessage(v, specs)}</span>
         </p>
       ))}
     </div>
@@ -87,6 +89,7 @@ export function NotComputedBadge({
   violations: Violation[];
   testId?: string;
 }) {
+  const specs = useControlSpecs();
   const first = violations[0];
   if (!first) return null;
   const more = violations.length - 1;
@@ -100,7 +103,7 @@ export function NotComputedBadge({
         <span>{t("status.not_computed")}</span>
       </div>
       <p className="m-0 text-body text-ink">
-        {violationMessage(first)}
+        {violationMessage(first, specs)}
         {more > 0 && (
           <span className="text-ink-secondary">
             {" "}

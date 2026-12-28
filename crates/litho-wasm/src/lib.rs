@@ -1,7 +1,10 @@
 //! `litho-core`를 브라우저 워커에 노출하는 wasm-bindgen 바인딩.
 
 use js_sys::{Float32Array, Object, Reflect};
-use litho_core::{ImageSampler, Scenario, preset_catalog as core_catalog, simulate_with_sampler};
+use litho_core::{
+    ImageSampler, Scenario, optics_catalog as core_optics, preset_catalog as core_catalog,
+    simulate_with_sampler,
+};
 use serde::Serialize;
 use serde_wasm_bindgen::Serializer;
 use std::cell::RefCell;
@@ -78,4 +81,12 @@ pub fn sample_aerial(x_nm: f64, y_nm: f64) -> Option<f32> {
 #[wasm_bindgen]
 pub fn preset_catalog() -> Result<JsValue, JsValue> {
     Ok(core_catalog().serialize(&serializer())?)
+}
+
+/// 광학 카탈로그: 광학 컨트롤 목록. 항목의 모양은 [`preset_catalog`]의 컨트롤과 같다.
+///
+/// UI는 광학 슬라이더의 범위, 기본값, 한 칸 크기, 단위, 자릿수를 여기서만 읽는다(D-07).
+#[wasm_bindgen]
+pub fn optics_catalog() -> Result<JsValue, JsValue> {
+    Ok(core_optics().serialize(&serializer())?)
 }
