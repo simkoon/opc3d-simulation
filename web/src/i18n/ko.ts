@@ -75,10 +75,11 @@ export const ko = {
   "tone.dark_field": "어두운 바탕 · 뚫린 구멍",
   "fixed.title": "이 패턴의 고정 치수",
   "fixed.line_extent": "라인은 계산 타일 끝까지 이어집니다",
-  "fixed.line_end.length": (p: { len: string }) => `라인 길이 ${p.len} nm`,
+  // 고정 치수의 숫자와 단위는 줄 바꿈 없는 공백으로 붙인다. 좁은 칸에서 단위만 다음 줄로 가지 않는다.
+  "fixed.line_end.length": (p: { len: string }) => `라인 길이 ${p.len}\u00a0nm`,
   "fixed.contact.shape": "구멍은 정사각형이고 가로·세로 피치가 같습니다",
   "fixed.l_shape.arms": (p: { v: string; h: string }) =>
-    `세로 팔 ${p.v} nm · 가로 팔 ${p.h} nm`,
+    `세로 팔 ${p.v}\u00a0nm · 가로 팔 ${p.h}\u00a0nm`,
   "conditions.title": "광학 조건",
   "conditions.fixed_note":
     '마지막으로 계산한 조건입니다. 파장과 굴절률은 고정이고, 조명, NA, 디포커스, 도즈는 "광학"에서 바꿀 수 있습니다.',
