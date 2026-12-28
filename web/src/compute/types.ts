@@ -1,13 +1,15 @@
 // WASM / Worker 계약의 TypeScript 쪽 모양. Rust 쪽(crates/litho-core)이 이 모양대로 직렬화한다.
 // 물리 상수와 검증 규칙은 여기에 두지 않는다.
 
+import type { ViewMode } from "../render/view";
+
 export type PresetId =
   "dense_ls" | "iso_line" | "line_end" | "contact_array" | "l_shape";
 /** 패턴 치수. 프리셋마다 있는 것이 다르다. */
 export type DimField = "pitch" | "cd" | "gap";
 /** 광학 설정의 숫자 값. 모든 프리셋에 같고, 어느 것이 있는지는 조명 형태가 정한다. */
 export type OpticsField =
-  "sigma_out" | "sigma_in" | "pole_angle" | "na" | "defocus";
+  "sigma_out" | "sigma_in" | "pole_angle" | "na" | "defocus" | "dose";
 export type ParamField = DimField | OpticsField;
 
 /** 조명 형태. 코어의 SourceShape와 같은 이름이다. */
@@ -38,6 +40,25 @@ export interface OpticsInput {
   pole_angle?: number;
   na?: number;
   defocus?: number;
+  dose?: number;
+}
+
+/** 컷라인의 방향. 가로선은 y가 고정이고 세로선은 x가 고정이다(D-23). */
+export type CutOrientation = "horizontal" | "vertical";
+
+/** 컷라인의 자리. `position_nm`은 고정된 좌표(타일 중심 기준 웨이퍼 nm)다. */
+export interface CutPosition {
+  orientation: CutOrientation;
+  position_nm: number;
+}
+
+/** 컷라인 한 줄의 표본. `fromNm`부터 `toNm`까지 양 끝을 포함한 등간격이다. */
+export interface CutData {
+  orientation: CutOrientation;
+  positionNm: number;
+  fromNm: number;
+  toNm: number;
+  values: Float32Array;
 }
 
 /** 조명 형태 하나와 그 형태의 컨트롤. 목록에 없는 값은 계산과 검증에 들어가지 않는다. */
@@ -141,6 +162,10 @@ export interface Meta {
     dose: number;
     magnification: number;
   };
+  /** 레지스트 임계값. 코어의 상수다(C-14). */
+  threshold: number;
+  /** 임계선의 높이. 나눗셈은 코어가 한다. */
+  threshold_over_dose: number;
 }
 
 export interface Stats {
@@ -156,6 +181,8 @@ export type ComputeResult =
       mask?: Float32Array;
       stats: Stats;
       meta: Meta;
+      /** 워커가 붙이는 컷라인 표본. 코어의 compute 결과에는 없다. */
+      cut?: CutData;
     }
   | { ok: false; violations: Violation[] };
 
@@ -166,6 +193,8 @@ export interface PresetInfo {
   anchor_nm: [number, number];
   controls: ControlSpec<DimField>[];
   fixed: Record<string, number>;
+  /** 이 패턴을 고르면 컷라인이 처음 놓이는 자리 */
+  cut: CutPosition;
 }
 
 // 워커 메시지 (main -> worker)
@@ -174,6 +203,10 @@ export type ComputeRequest = {
   seq: number;
   scenario: Scenario;
   quality: Quality;
+  /** null이면 워커가 프리셋의 처음 자리를 쓴다. */
+  cut: CutPosition | null;
+  /** 컷라인이 지나는 범위를 정하는 표시 영역 */
+  viewMode: ViewMode;
 };
 
 /** 계산된 영상의 한 점(웨이퍼 nm)을 읽는 요청. seq는 그 영상을 만든 compute의 번호다. */

@@ -146,6 +146,8 @@ describe("compute의 계산 등급", () => {
   });
 
   it("느린 패턴의 미리보기는 광원점이 적고 스스로 preview라고 말한다", () => {
+    // 같은 시나리오의 최종 영상이 있으면 그것이 온다(C-14). 다른 패턴을 먼저 계산해 비운다.
+    mustBeOk(compute(dense));
     const low = mustBeOk(compute(l, { quality: "preview" }));
     expect(low.meta.quality).toBe("preview");
     expect(low.meta.source_points).toBe(192);

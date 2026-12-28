@@ -8,6 +8,8 @@ import {
 import type {
   AerialSample,
   ControlSpec,
+  CutData,
+  CutPosition,
   DimField,
   Meta,
   OpticsField,
@@ -41,8 +43,12 @@ export type ValueMode = "live" | "final";
 let aerialData: Float32Array | null = null;
 let maskData: Float32Array | null = null;
 
+let cutData: CutData | null = null;
+
 export const getAerial = (): Float32Array | null => aerialData;
 export const getMask = (): Float32Array | null => maskData;
+/** 마지막 유효 결과의 컷라인 표본. resultVersion과 함께 바뀐다. */
+export const getCut = (): CutData | null => cutData;
 
 /** 응답이 이 시간 안에 오면 "계산 중" 표시를 깜빡이지 않는다(UI-SPEC). */
 export const COMPUTING_INDICATOR_DELAY_MS = 150;
@@ -76,6 +82,9 @@ interface SimState {
   // 표시 영역(관심 영역/전체). 프리셋과 치수가 바뀌어도 유지하고, 반폭과 중심만 새 meta로 다시 계산한다.
   viewMode: ViewMode;
   setViewMode: (mode: ViewMode) => void;
+  // 컷라인의 자리. 처음 자리는 코어의 카탈로그가 정하므로 카탈로그가 오기 전에는 null이다.
+  // 프리셋을 바꾸면 그 프리셋의 처음 자리로 돌아가고, 치수와 광학은 옮기지 않는다.
+  cutline: CutPosition | null;
   // 읽기 커서(웨이퍼 nm 좌표 한 점). 숫자 두 개뿐이고 배열은 들어 있지 않다. 두 패널이 같은 커서를 그린다.
   cursor: Cursor | null;
   setCursor: (cursor: Cursor | null) => void;
@@ -119,6 +128,7 @@ const initialState = {
   fatalMessage: null,
   resultVersion: 0,
   viewMode: "roi" as ViewMode,
+  cutline: null as CutPosition | null,
   cursor: null as Cursor | null,
   aerialSample: null as AerialSample | null,
   focusedPlot: null as "mask" | "aerial" | null,
@@ -257,7 +267,15 @@ export function selectControlSpecs(
   );
 }
 
-export const useSimStore = create<SimState>()((set) => ({
+/** 그 프리셋의 컷라인 처음 자리 */
+function firstCut(
+  catalog: PresetInfo[] | null,
+  preset: PresetId,
+): CutPosition | null {
+  return catalog?.find((p) => p.id === preset)?.cut ?? null;
+}
+
+export const useSimStore = create<SimState>()((set, get) => ({
   ...initialState,
   // 표시 영역이 바뀌면 커서가 새 영역 밖에 놓일 수 있어 지운다.
   setViewMode: (viewMode) =>
@@ -267,7 +285,15 @@ export const useSimStore = create<SimState>()((set) => ({
   setFocusedPlot: (focusedPlot) => set({ focusedPlot }),
   setScenario: (scenario) => {
     const quality = qualityFor("final");
-    set((s) => ({ scenario, quality, status: statusAfterRequest(s.status) }));
+    set((s) => ({
+      scenario,
+      quality,
+      cutline:
+        scenario.preset === s.scenario.preset
+          ? s.cutline
+          : firstCut(s.catalog, scenario.preset),
+      status: statusAfterRequest(s.status),
+    }));
     armComputingTimer();
   },
   setPreset: (preset) => {
@@ -275,6 +301,7 @@ export const useSimStore = create<SimState>()((set) => ({
     set((s) => ({
       scenario: withoutDims(s.scenario, preset),
       quality,
+      cutline: firstCut(s.catalog, preset),
       cursor: null,
       aerialSample: null,
       status: statusAfterRequest(s.status),
@@ -292,7 +319,9 @@ export const useSimStore = create<SimState>()((set) => ({
     armComputingTimer();
   },
   setOptic: (field, value, mode = "final") => {
-    const quality = qualityFor(mode);
+    // 도즈는 영상을 바꾸지 않는다(C-14). 등급과 기다리는 최종을 그대로 두어, 도즈를 끄는 동안
+    // 상태 칩이 움직이지 않고 최종 영상이 미리보기로 바뀌지 않는다.
+    const quality = field === "dose" ? get().quality : qualityFor(mode);
     set((s) => ({
       scenario: {
         ...s.scenario,
@@ -402,6 +431,7 @@ function onClientEvent(e: ClientEvent): void {
       useSimStore.setState((s) => ({
         catalog: e.catalog,
         opticsInfo: e.optics,
+        cutline: s.cutline ?? firstCut(e.catalog, s.scenario.preset),
         ...(s.status === "engine-loading"
           ? { status: "computing-first" as const }
           : {}),
@@ -413,6 +443,7 @@ function onClientEvent(e: ClientEvent): void {
       if (r.ok) {
         aerialData = r.aerial;
         maskData = r.mask ?? null;
+        cutData = r.cut ?? null;
         // 끄는 동안의 중간 결과도 그린다. 더 새 요청이 남았으면 아직 계산 중이다.
         useSimStore.setState((s) => ({
           status: e.latest ? "ready" : "recomputing",
@@ -479,8 +510,17 @@ export function startEngine(factory?: WorkerFactory): ComputeClient {
     // 값이 바뀌면 다시 요청한다. 값은 같고 미리보기에서 최종으로 올릴 때도 요청한다.
     const upgraded =
       s.quality === "final" && prev.quality === "preview" && !finalIsDrawn(s);
-    if (s.scenario !== prev.scenario || upgraded) {
-      c.request(s.scenario, s.quality);
+    // 표시 영역이 바뀌면 컷라인의 범위가 바뀐다. 코어가 영상을 다시 쓰므로 풀이는 없다. 멈춘
+    // 엔진은 이것으로 다시 만들지 않는다.
+    const viewChanged =
+      s.viewMode !== prev.viewMode && s.status !== "engine-crashed";
+    if (s.scenario !== prev.scenario || upgraded || viewChanged) {
+      c.request({
+        scenario: s.scenario,
+        quality: s.quality,
+        cut: s.cutline,
+        viewMode: s.viewMode,
+      });
     }
     // 커서가 움직였거나 새 결과가 왔으면 그 점을 다시 읽는다.
     if (
@@ -490,7 +530,8 @@ export function startEngine(factory?: WorkerFactory): ComputeClient {
       c.sample(s.cursor.xNm, s.cursor.yNm);
     }
   });
-  c.request(useSimStore.getState().scenario);
+  const { scenario, cutline, viewMode } = useSimStore.getState();
+  c.request({ scenario, cut: cutline, viewMode });
   return c;
 }
 
@@ -517,5 +558,6 @@ export function resetSimStore(): void {
   sliding = false;
   aerialData = null;
   maskData = null;
+  cutData = null;
   useSimStore.setState({ ...initialState });
 }

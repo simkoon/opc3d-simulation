@@ -2,8 +2,8 @@
 
 use js_sys::{Array, Float32Array, Object, Reflect};
 use litho_core::{
-    ImageSampler, Quality, Scenario, optics_catalog as core_optics, preset_catalog as core_catalog,
-    simulate_with_sampler,
+    CutOrientation, Quality, Scenario, Simulator, optics_catalog as core_optics,
+    preset_catalog as core_catalog,
 };
 use serde::Serialize;
 use serde_wasm_bindgen::Serializer;
@@ -11,8 +11,8 @@ use std::cell::RefCell;
 use wasm_bindgen::prelude::*;
 
 thread_local! {
-    /// 마지막으로 계산한 영상. 마지막 계산이 입력 위반으로 끝났으면 `None`이다.
-    static LAST_IMAGE: RefCell<Option<ImageSampler>> = const { RefCell::new(None) };
+    /// 마지막으로 푼 영상과 그 재사용(C-14). 점과 줄 읽기도 여기서 한다.
+    static SIMULATOR: RefCell<Simulator> = RefCell::new(Simulator::new());
 }
 
 /// 엔진(`litho-core`)의 버전 문자열.
@@ -69,11 +69,8 @@ pub fn compute(scenario: JsValue, options: Option<Object>) -> Result<JsValue, Js
     let quality = quality_of(options)?;
     let ser = serializer();
     let result = Object::new();
-    let computed = simulate_with_sampler(&scenario, quality);
-    LAST_IMAGE.set(None);
-    match computed {
-        Ok((out, sampler)) => {
-            LAST_IMAGE.set(Some(sampler));
+    match SIMULATOR.with_borrow_mut(|sim| sim.compute(&scenario, quality)) {
+        Ok(out) => {
             set(&result, "ok", &JsValue::TRUE)?;
             set(
                 &result,
@@ -98,7 +95,25 @@ pub fn compute(scenario: JsValue, options: Option<Object>) -> Result<JsValue, Js
 /// `undefined`를 돌려준다.
 #[wasm_bindgen]
 pub fn sample_aerial(x_nm: f64, y_nm: f64) -> Option<f32> {
-    LAST_IMAGE.with_borrow(|image| image.as_ref()?.sample(x_nm, y_nm))
+    SIMULATOR.with_borrow(|sim| sim.sample(x_nm, y_nm))
+}
+
+/// 마지막으로 계산한 영상의 한 줄. `orientation`은 `"horizontal"`(y가 `position_nm`) 또는
+/// `"vertical"`(x가 `position_nm`)이고, `from_nm`부터 `to_nm`까지 양 끝을 포함해 513점이다.
+///
+/// [`sample_aerial`]과 같은 영상이다(C-13). 영상이 없거나 줄이 타일 밖이면 `undefined`이고,
+/// 모르는 방향은 JS 예외다.
+#[wasm_bindgen]
+pub fn cutline(
+    orientation: JsValue,
+    position_nm: f64,
+    from_nm: f64,
+    to_nm: f64,
+) -> Result<Option<Float32Array>, JsValue> {
+    let orientation: CutOrientation = serde_wasm_bindgen::from_value(orientation)?;
+    Ok(SIMULATOR
+        .with_borrow(|sim| sim.line(orientation, position_nm, from_nm, to_nm))
+        .map(|line| Float32Array::from(line.as_slice())))
 }
 
 /// 프리셋 카탈로그: 프리셋마다 컨트롤 목록(`field`, `default`, `min`, `max`), 톤, 경계, 기준점.

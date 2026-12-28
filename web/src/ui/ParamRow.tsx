@@ -111,6 +111,8 @@ interface ParamRowProps {
   onChange: (value: number, mode: ValueMode) => void;
   /** 이 컨트롤의 위반 문장과, 입력이 가리킬 그 요소의 id. */
   error?: { id: string; node: ReactNode };
+  /** 줄 바로 아래의 설명 한 줄. 입력의 설명으로도 읽힌다. */
+  hint?: { testId: string; text: string };
 }
 
 /** 치수와 광학이 함께 쓰는 컨트롤 한 줄: 라벨, 허용 범위, 슬라이더, 숫자 칸, 단위, 위반 문장. */
@@ -120,9 +122,13 @@ export function ParamRow({
   value,
   onChange,
   error,
+  hint,
 }: ParamRowProps) {
   const { field, unit, digits } = spec;
   const inputId = `control-${field}-field`;
+  const hintId = hint ? `control-${field}-hint` : undefined;
+  // 오류가 있으면 오류를 먼저 읽는다.
+  const describedBy = [error?.id, hintId].filter(Boolean).join(" ");
   const range = {
     min: formatField(spec.min, digits),
     max: formatField(spec.max, digits),
@@ -191,13 +197,22 @@ export function ParamRow({
           signed={spec.min < 0}
           onCommit={(v) => onChange(v, "final")}
           invalid={error !== undefined}
-          describedBy={error?.id}
+          describedBy={describedBy || undefined}
         />
         {/* 단위가 없어도 칸을 비워 두어 줄이 맞는다. */}
         <span className="w-5 shrink-0 text-label whitespace-nowrap text-ink-secondary">
           {keys.unit && t(keys.unit)}
         </span>
       </div>
+      {hint && (
+        <p
+          id={hintId}
+          data-testid={hint.testId}
+          className="m-0 text-label text-ink-secondary"
+        >
+          {hint.text}
+        </p>
+      )}
       {error?.node}
     </div>
   );

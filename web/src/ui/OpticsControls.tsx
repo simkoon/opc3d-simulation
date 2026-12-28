@@ -65,8 +65,11 @@ export function OpticsControls({ fieldErrors = {} }: OpticsControlsProps) {
       />
       <IlluminationPicker />
       {!info ? (
-        // 기본 형태(환형)의 줄 수와 같아 카탈로그가 와도 아래가 밀리지 않는다.
-        <ParamRowSkeleton testId="optics-skeleton" rows={4} />
+        // 기본 형태(환형)의 줄 수와 도즈 설명 자리만큼이라 카탈로그가 와도 아래가 밀리지 않는다.
+        <>
+          <ParamRowSkeleton testId="optics-skeleton" rows={5} />
+          <div aria-hidden="true" className="h-4" />
+        </>
       ) : (
         <div className="flex flex-col">
           {controls.map((spec) => (
@@ -77,6 +80,11 @@ export function OpticsControls({ fieldErrors = {} }: OpticsControlsProps) {
               value={scenarioOptic(scenario, spec.field) ?? spec.default}
               onChange={(v, mode) => setOptic(spec.field, v, mode)}
               error={fieldErrors[spec.field]}
+              hint={
+                spec.field === "dose"
+                  ? { testId: "dose-hint", text: t("dose.hint") }
+                  : undefined
+              }
             />
           ))}
         </div>

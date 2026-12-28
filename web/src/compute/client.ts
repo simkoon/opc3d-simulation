@@ -1,7 +1,9 @@
+import type { ViewMode } from "../render/view";
 import type {
   AerialSample,
   ComputeRequest,
   ComputeResult,
+  CutPosition,
   OpticsInfo,
   PresetInfo,
   Quality,
@@ -9,6 +11,14 @@ import type {
   WorkerRequest,
   WorkerResponse,
 } from "./types";
+
+/** 계산 요청 하나에 담는 것. 빠진 것은 최종, 프리셋의 처음 컷라인, 관심 영역이다. */
+export interface ComputeInput {
+  scenario: Scenario;
+  quality?: Quality;
+  cut?: CutPosition | null;
+  viewMode?: ViewMode;
+}
 
 // 워커 한 개를 감싸는 클라이언트. 워커에는 늘 요청 하나만 나가 있다.
 // - 기다리는 자리는 종류(계산, 한 점 읽기)마다 하나이고 새 요청이 덮어쓴다. 사용자가 아무리 빨리
@@ -91,10 +101,22 @@ export class ComputeClient {
     };
   }
 
-  /** 등급도 요청에 담긴다. 워커를 다시 만들거나 retry()할 때는 마지막 요청의 등급으로 계산한다. */
-  request(scenario: Scenario, quality: Quality = "final"): void {
+  /** 워커를 다시 만들거나 retry()할 때는 마지막 요청을 등급, 컷라인, 표시 영역까지 그대로 쓴다. */
+  request({
+    scenario,
+    quality = "final",
+    cut = null,
+    viewMode = "roi",
+  }: ComputeInput): void {
     this.seq += 1;
-    this.last = { type: "compute", seq: this.seq, scenario, quality };
+    this.last = {
+      type: "compute",
+      seq: this.seq,
+      scenario,
+      quality,
+      cut,
+      viewMode,
+    };
     // 엔진을 못 불러온 상태(failed)에서는 retry()가 올 때까지 여기에 남는다.
     this.waiting.compute = this.last;
 

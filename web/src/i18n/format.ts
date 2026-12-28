@@ -13,6 +13,8 @@ function fixed(v: number, digits: number): string {
 
 /** 강도: 소수 4자리 */
 export const formatIntensity = (v: number): string => fixed(v, 4);
+/** 레지스트 임계값: 소수 3자리. 임계선(임계값 ÷ 도즈)은 강도이므로 formatIntensity를 쓴다. */
+export const formatThreshold = (v: number): string => fixed(v, 3);
 /** 투과율: 소수 2자리 */
 export const formatTransmission = (v: number): string => fixed(v, 2);
 /** 좌표: 소수 1자리 */

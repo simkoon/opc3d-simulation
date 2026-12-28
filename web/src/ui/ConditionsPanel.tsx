@@ -2,9 +2,9 @@ import type { ReactNode } from "react";
 import type { CutoffPitch, Meta } from "../compute/types";
 import {
   formatDim,
-  formatFactor,
   formatField,
   formatLength,
+  formatThreshold,
 } from "../i18n/format";
 import { t } from "../i18n/t";
 import { useSimStore } from "../store/simStore";
@@ -94,7 +94,14 @@ function OpticalConditions({ meta }: { meta: Meta | null }) {
         <Row label={t("conditions.illum")}>{o ? illumination(o) : none}</Row>
         <Row label={t("conditions.defocus")}>{o ? nm(o.defocus_nm) : none}</Row>
         <Row label={t("conditions.dose")}>
-          {o ? formatFactor(o.dose) : none}
+          {o ? formatField(o.dose, 2) : none}
+        </Row>
+        <Row label={t("conditions.threshold")}>
+          {meta
+            ? t("conditions.threshold.value", {
+                t: formatThreshold(meta.threshold),
+              })
+            : none}
         </Row>
         <Row label={t("conditions.mag")}>
           {o

@@ -69,7 +69,7 @@ export const ko = {
     `세로 팔 ${p.v} nm · 가로 팔 ${p.h} nm`,
   "conditions.title": "광학 조건",
   "conditions.fixed_note":
-    '마지막으로 계산한 조건입니다. 파장과 굴절률은 고정이고, 조명, NA, 디포커스는 "광학"에서 바꿀 수 있습니다.',
+    '마지막으로 계산한 조건입니다. 파장과 굴절률은 고정이고, 조명, NA, 디포커스, 도즈는 "광학"에서 바꿀 수 있습니다.',
   "conditions.lambda": "파장 λ",
   "conditions.n": "액침 굴절률 n",
   "conditions.n.value": (p: { n: string }) => `${p.n} (고정)`,
@@ -88,6 +88,9 @@ export const ko = {
   }) => `${p.shape} · σ_in ${p.sin} / σ_out ${p.sout} · 열림각 ${p.angle}°`,
   "conditions.defocus": "디포커스",
   "conditions.dose": "도즈",
+  "conditions.threshold": "레지스트 임계값",
+  "conditions.threshold.value": (p: { t: string }) =>
+    `${p.t} (임시 값. 레지스트 모델을 넣으면 바뀝니다)`,
   "conditions.mag": "배율",
   "conditions.mag.value": (p: { m: string }) =>
     `${p.m}x 축소 — 화면의 모든 치수는 웨이퍼 기준입니다`,
@@ -179,6 +182,8 @@ export const ko = {
   "field.sigma_in": "안쪽 시그마",
   "field.pole_angle": "극 열림각",
   "field.defocus": "디포커스",
+  "field.dose": "도즈",
+  "dose.hint": "도즈는 그래프의 임계선만 옮깁니다.",
   "illum.group": "조명 형태",
   "illum.conventional": "원형",
   "illum.conventional.desc": "렌즈 가운데를 채운 광원 (conventional)",

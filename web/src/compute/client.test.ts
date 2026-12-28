@@ -344,6 +344,8 @@ describe("ComputeClient: ready 이벤트 안의 요청", () => {
         seq: 2,
         scenario: { preset: "dense_ls", pitch_nm: 150 },
         quality: "final",
+        cut: null,
+        viewMode: "roi",
       },
     ]);
   });
@@ -809,6 +811,8 @@ describe("ComputeClient: 한 점 읽기", () => {
         seq: 1,
         scenario: { preset: "dense_ls" },
         quality: "final",
+        cut: null,
+        viewMode: "roi",
       },
     ]);
     w.emit({ type: "result", seq: 1, result: okResult(0.2) });
