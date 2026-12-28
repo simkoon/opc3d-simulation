@@ -78,6 +78,86 @@ fn rect_factor(k: i64, centre: f64, width: f64, cell: f64) -> Complex64 {
     Complex64::from_polar(width / cell * sinc, -std::f64::consts::TAU * turns)
 }
 
+/// Fourier coefficient of the cell harmonic `(kx, ky)` of the periodic extension of `mask`.
+/// The pupil view reads it too: it shows orders that the pupil blocks, which a
+/// [`Spectrum`] does not hold.
+pub(crate) fn cell_coefficient(mask: &Mask, kx: i64, ky: i64) -> Complex64 {
+    let (cx, cy) = mask.cell_nm();
+    let bg = mask.background();
+    let mut a = Complex64::new(0.0, 0.0);
+    if kx == 0 && ky == 0 {
+        a += bg;
+    }
+    for r in mask.rects() {
+        let x = rect_factor(kx, (r.x0 + r.x1) / 2.0, r.x1 - r.x0, cx);
+        let y = rect_factor(ky, (r.y0 + r.y1) / 2.0, r.y1 - r.y0, cy);
+        a += (r.value - bg) * x * y;
+    }
+    a
+}
+
+/// Fourier transform of an interval of width `width` at `centre`, at the real
+/// frequency `f` in cycles/nm: `w sinc(f w) exp(-2 pi i f c)`, in nm. Unlike
+/// [`rect_factor`] there is no period to divide by.
+fn rect_transform(f: f64, centre: f64, width: f64) -> Complex64 {
+    let z = f * width;
+    let sinc = if z == 0.0 {
+        1.0
+    } else {
+        (std::f64::consts::PI * z).sin() / (std::f64::consts::PI * z)
+    };
+    let t = f * centre;
+    let turns = t - t.floor();
+    Complex64::from_polar(width * sinc, -std::f64::consts::TAU * turns)
+}
+
+/// Whether every rectangle runs from the bottom edge of the cell to the top one. The
+/// periodic extension of such a mask does not vary along y.
+pub(crate) fn spans_cell_height(mask: &Mask) -> bool {
+    let half = mask.cell_nm().1 / 2.0 * (1.0 - 1e-9);
+    mask.rects().iter().all(|r| r.y0 <= -half && r.y1 >= half)
+}
+
+/// Fourier transform of the rectangles of one `mask` cell, each with its transmission
+/// minus the background, at real frequencies in cycles/nm: the continuous spectrum of a
+/// pattern that stands alone. The background itself is a delta function at the origin
+/// and is left out.
+///
+/// With `fy` the result is row-major `[iy][ix]` in nm^2. Without it the mask must be
+/// made of lines that span the cell height, whose light stays on the x axis, and the
+/// result is the transform along x alone, in nm.
+///
+/// # Panics
+///
+/// Panics if `fy` is `None` and a rectangle does not span the cell height.
+pub fn mask_transform(mask: &Mask, fx: &[f64], fy: Option<&[f64]>) -> Vec<Complex64> {
+    assert!(
+        fy.is_some() || spans_cell_height(mask),
+        "a transform along x alone needs lines that span the cell"
+    );
+    let bg = mask.background();
+    let mut out = vec![Complex64::new(0.0, 0.0); fx.len() * fy.map_or(1, <[f64]>::len)];
+    for r in mask.rects() {
+        let xs: Vec<Complex64> = fx
+            .iter()
+            .map(|&f| (r.value - bg) * rect_transform(f, (r.x0 + r.x1) / 2.0, r.x1 - r.x0))
+            .collect();
+        let ys: Vec<Complex64> = match fy {
+            Some(fy) => fy
+                .iter()
+                .map(|&f| rect_transform(f, (r.y0 + r.y1) / 2.0, r.y1 - r.y0))
+                .collect(),
+            None => vec![Complex64::new(1.0, 0.0)],
+        };
+        for (row, &y) in out.chunks_exact_mut(fx.len()).zip(&ys) {
+            for (v, &x) in row.iter_mut().zip(&xs) {
+                *v += x * y;
+            }
+        }
+    }
+    out
+}
+
 /// Largest signed frequency index `(x, y)` the pupil can ever see, plus one index of
 /// margin, but never the Nyquist index (the largest signed index is `(N - 1) / 2`).
 pub(super) fn band_limit(grid: &GridSpec, optics: &OpticalConditions) -> (i64, i64) {
@@ -108,7 +188,6 @@ pub fn mask_spectrum(mask: &Mask, grid: &GridSpec, optics: &OpticalConditions) -
 
     let (bx, by) = band_limit(grid, optics);
 
-    let bg = mask.background();
     for my in -by..=by {
         if my % ry as i64 != 0 {
             continue;
@@ -119,15 +198,7 @@ pub fn mask_spectrum(mask: &Mask, grid: &GridSpec, optics: &OpticalConditions) -
                 continue;
             }
             let kx = mx / rx as i64;
-            let mut a = Complex64::new(0.0, 0.0);
-            if kx == 0 && ky == 0 {
-                a += bg;
-            }
-            for r in mask.rects() {
-                let x = rect_factor(kx, (r.x0 + r.x1) / 2.0, r.x1 - r.x0, cx);
-                let y = rect_factor(ky, (r.y0 + r.y1) / 2.0, r.y1 - r.y0, cy);
-                a += (r.value - bg) * x * y;
-            }
+            let a = cell_coefficient(mask, kx, ky);
             let ix = mx.rem_euclid(nx as i64) as usize;
             let iy = my.rem_euclid(ny as i64) as usize;
             coeffs[iy * nx + ix] = Complex32::new(a.re as f32, a.im as f32);

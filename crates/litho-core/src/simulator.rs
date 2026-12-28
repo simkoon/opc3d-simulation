@@ -197,6 +197,23 @@ mod tests {
     }
 
     #[test]
+    fn dose_alone_keeps_the_pupil_data_of_the_held_image_c15() {
+        let contact = |dose: f64| Scenario {
+            pitch_nm: Some(1000.0),
+            cd_nm: Some(600.0),
+            ..dosed(PresetId::ContactArray, dose)
+        };
+        let mut held = Simulator::new();
+        let low = held.compute(&contact(1.0), Quality::Preview).unwrap();
+        let again = held.compute(&contact(1.2), Quality::Preview).unwrap();
+        assert_eq!(held.solves, 1);
+        assert_eq!(again.pupil, low.pupil);
+        let full = held.compute(&contact(1.2), Quality::Final).unwrap();
+        assert_eq!(held.solves, 2);
+        assert_ne!(full.pupil, low.pupil);
+    }
+
+    #[test]
     fn dose_preview_takes_a_held_final_image_and_a_final_does_not_take_a_preview() {
         let preset = PresetId::LShape;
         let mut held = Simulator::new();

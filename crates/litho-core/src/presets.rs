@@ -16,9 +16,9 @@ use crate::grid::{DISPLAY_UPSAMPLE, GridSpec};
 use crate::imaging::{BandLimited, Extrema, abbe_aerial, abbe_unit_cell};
 use crate::mask::{Mask, Rect, mask_spectrum, rasterize};
 use crate::optics::{
-    CONTACT_FINE_PITCH_MAX_NM, OpticalConditions, SOURCES_2D, SOURCES_2D_PREVIEW,
+    CONTACT_FINE_PITCH_MAX_NM, OpticalConditions, PupilData, SOURCES_2D, SOURCES_2D_PREVIEW,
     SOURCES_CONTACT_COARSE, SOURCES_CONTACT_FINE, SOURCES_CONTACT_PREVIEW, SOURCES_LINE,
-    SourcePoint, SourceShape, source_points,
+    SourcePoint, SourceShape, pupil_data, source_points,
 };
 use rustfft::num_complex::Complex64;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -346,6 +346,8 @@ pub struct SimOutput {
     pub stats: Stats,
     /// Labelling and placement data.
     pub meta: Meta,
+    /// Source outline and diffraction orders (or spectrum) of this image (C-15).
+    pub pupil: PupilData,
 }
 
 /// Physical unit of a control's value.
@@ -1104,7 +1106,10 @@ fn compute(s: &Scenario, quality: Quality) -> Result<Computed, Vec<Violation>> {
     let (px, _) = grid.pixel_nm();
     let (dnx, dny) = (nx * DISPLAY_UPSAMPLE, ny * DISPLAY_UPSAMPLE);
     let mask_raster = rasterize(&mask, grid.lx_nm(), grid.ly_nm(), dnx, dny);
+    // 영상을 푼 바로 그 광원점으로 차수의 통과 비율을 센다(C-15).
+    let pupil = pupil_data(&mask, &sources, &optics, is_periodic(s.preset));
     let out = SimOutput {
+        pupil,
         aerial: display,
         mask: mask_raster,
         stats: Stats { min, max, center },

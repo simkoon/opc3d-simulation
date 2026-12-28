@@ -3,9 +3,14 @@
 //! In Phase 1 every optical value originates from [`OpticalConditions::ICCAD13`]
 //! (D-10): 193 nm immersion (n = 1.44), NA 1.35, annular 0.7/0.9, in focus, 4x reduction.
 
+pub mod orders;
 pub mod pupil;
 pub mod source;
 
+pub use orders::{
+    ORDER_WINDOW, Order, PupilContent, PupilData, SPECTRUM_NX, SPECTRUM_NY, SPECTRUM_STEP,
+    SourceArc, pupil_data,
+};
 pub(crate) use pupil::PhaseTable;
 pub use pupil::{defocus_phase, pupil_contains};
 pub use source::{

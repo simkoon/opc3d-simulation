@@ -162,6 +162,17 @@
 - 코드 위치: `presets.rs`(`RESIST_THRESHOLD`, `DOSE_RANGE`, `Meta::set_dose`), `simulator.rs`.
 - 테스트: `presets::dose::the_dose_moves_the_threshold_line_and_nothing_else_c14`, `presets::dose::a_dose_outside_its_range_is_rejected_on_the_dose_field`, 단위 테스트(`simulator::tests`: 다시 푼 횟수, 새 계산기와 비트까지 같음, 등급, 위반 뒤의 읽기).
 
+### C-15 퓨필 뷰의 좌표와 통과 비율
+
+- **좌표:** 퓨필 뷰의 모든 좌표는 방향 사인 `λf`(= n·sinθ)다. `f`는 cycles/nm 주파수다. 그래서 NA 원의 반지름이 NA이고, 광원점의 상은 반지름 `σ·NA` 안에 있다. 화면은 피치나 파장으로 차수의 자리를 다시 계산하지 않고 코어가 준 값을 그린다.
+- **광원 윤곽:** 연속 영역의 윤곽을 고리 조각(안쪽·바깥쪽 반지름, 시작 각, 열린 각)으로 준다. 원형은 안쪽 반지름 0인 원 하나, 환형은 고리 하나, 다이폴은 둘, 쿼드러폴은 넷이다. 구적점은 넘기지 않는다.
+- **차수:** 반복되는 패턴(밀집 L/S, 콘택)의 차수 `(m, n)`은 `(mλ/P, nλ/P)`에 있다. `|x|`와 `|y|`가 각각 3.3(`ORDER_WINDOW`) 안인 차수를 모두 준다. 가장 작은 피치 60 nm의 1차가 3.22에 있다. 창은 NA를 따라 줄이지 않는다. 줄이면 렌즈에 막힌 차수가 보이지 않는다. 계수의 크기가 0인 차수는 뺀다. 선폭이 피치의 절반인 라인의 짝수 차수, 셀 높이를 채운 라인의 y 차수가 그렇다. 반올림 찌꺼기가 남으므로 1e-12 이하를 0으로 본다. 계수는 `Spectrum`이 아니라 셀 조화 하나의 식(`cell_coefficient`, `mask_spectrum`과 같은 함수)에서 읽는다. `Spectrum`은 퓨필이 볼 수 없는 주파수를 채우지 않는다.
+- **통과 비율:** 차수 하나는 그 자리로 옮겨진 광원의 상이다. 통과 비율은 영상을 푼 바로 그 광원점 가운데 `|f_m + s| ≤ NA/λ`(C-05, `pupil_contains`)인 점의 무게 합을, 같은 순서로 더한 전체 무게 합으로 나눈 값이다. 그래서 전부 통과하면 정확히 1, 하나도 통과하지 않으면 정확히 0이다. 미리보기 영상은 광원점이 적어 최종과 비율이 조금 다르다. 중심이 `NA(1 − σ_out)` 안이면 1, `NA(1 + σ_out)` 밖이면 0으로 세지 않고 적는다. 판정은 비율로 한다. 중심이 NA 원 밖이어도 일부가 들어온다(피치 120 nm의 1차는 중심이 1.61이고 31%가 들어온다).
+- **반복하지 않는 패턴(고립 라인, 라인 엔드, L):** 스펙트럼이 이어져 있어 차수를 말하지 않는다. 계산은 4096 nm 타일을 주기 확장해서 하지만 그 타일 격자의 계수(간격 `λ/4096 nm`)는 계산이 만든 것이고 마스크의 것이 아니다. 차수처럼 그리면 없는 주기를 보이게 된다. 대신 직사각형(투과율 − 바탕)의 푸리에 변환을 실수 주파수에서 구한다(`mask_transform`). 간격 1/48, 가로 317점, 세로 197점이고 가운데 표본이 원점, 행 0이 −y다. 셀 높이를 채운 라인만 있으면 빛이 가로축에만 있어 한 줄을 준다. 바탕의 델타 함수는 배열에 넣지 않고 `background`로 알린다. 크기는 자기 최댓값으로 나눈다.
+- **영상과의 관계:** 퓨필 데이터는 영상을 풀 때 함께 만들어 결과에 담는다. `Simulator`가 영상과 함께 들고 있어 도즈만 바뀌면 다시 만들지 않는다(C-14). 위상(디포커스)은 통과 비율을 바꾸지 않는다.
+- 코드 위치: `optics/orders.rs`(`pupil_data`), `mask/spectrum.rs`(`cell_coefficient`, `mask_transform`), `optics/pupil.rs`(`pupil_contains`), 화면은 `web/src/ui/PupilView.tsx`.
+- 테스트(`tests/optics.rs`의 `orders` 모듈): `pass_fractions_follow_the_overlap_of_two_discs_c15`(원 두 개의 겹침 넓이로 구한 닫힌 식과 `QUADRATURE_ABS` 안), 음성 대조 `a_rule_on_the_order_centre_fails_the_same_check_c15`, `orders_without_light_are_left_out_c15`, `the_zero_order_passes_whole_and_dark_orders_get_zero_c15`, `contact_dipoles_swap_the_two_axes_c15`, `the_source_outline_is_the_continuous_region_c15`, `patterns_that_do_not_repeat_give_a_spectrum_c15`, `the_spectrum_matches_the_mask_coefficients_c15`, `a_preview_counts_the_points_it_solved_c15`.
+
 ## 불일치 처리 순서
 
 값이 어긋나면 다음 순서로 믿는다(D-17).

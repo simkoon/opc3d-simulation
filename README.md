@@ -85,7 +85,7 @@ node scripts/update-readme-validation.mjs --check                               
 
 표는 `scripts/update-readme-validation.mjs`가 `target/validation/summary.json`에서 만든다. 손으로 고치지 않는다. 실측값은 유효숫자 2자리이고 기계마다 끝자리가 다를 수 있어서, CI는 항목 id와 허용오차만 요약과 비교한다.
 
-#### 통과 기준 (120개)
+#### 통과 기준 (127개)
 
 | 항목 | 요구사항 | 측정량 | 허용오차 | 실측값 | 근거 |
 |---|---|---|---|---|---|
@@ -126,7 +126,7 @@ node scripts/update-readme-validation.mjs --check                               
 | `invariances_direction_mirror_about_centre` | PHYS-05 | max \|I(c + u, c + v) - I(c - u, c + v)\| and the y analogue, c = (300, 150) | ≤ 1e-5 | 2.4e-7 | O-4(a) about the rectangle's own centre; f32 rounding |
 | `invariances_symmetry_contact` | PHYS-05 | max asymmetry of the contact image (x flip, y flip, transpose) | ≤ 1e-6 | 2.3e-10 | O-4(a): D4-closed source and pixel-centre sampling make the image symmetric |
 | `invariances_symmetry_line` | PHYS-05 | max asymmetry of the line image (x flip, y flip) | ≤ 1e-6 | 1.2e-7 | O-4(a): D4-closed source and pixel-centre sampling make the image symmetric |
-| `invariances_translation` | PHYS-05 | max \|I_shifted(x + d) - I_base(x)\| over 32 random shifts, off-grid d in +-20 nm | ≤ 1e-5 | 1.8e-7 | O-4(b): a spectrum phase moves the image by exactly the shift |
+| `invariances_translation` | PHYS-05 | max \|I_shifted(x + d) - I_base(x)\| over 32 random shifts, off-grid d in +-20 nm | ≤ 1e-5 | 3e-7 | O-4(b): a spectrum phase moves the image by exactly the shift |
 | `invariances_translation_control` | PHYS-05 | max \|I_shifted(x) - I_base(x)\| for a 7.3 nm shift (the image must move) | ≥ 1e-2 | 0.11 | negative control of O-4(b) |
 | `mask_tone_complement` | PHYS-05 | max \|a_bright(k) + a_dark(k)\| over five non-DC harmonics | ≤ 1e-6 | 0 | C-07: the two tones are complements, so non-DC coefficients differ by sign |
 | `mask_tone_dc` | PHYS-05 | max \|DC - area fraction\| of a bright (1 - f) and a dark (f) mask, f = 2800/14400 | ≤ 1e-6 | 2.6e-8 | C-07: bright field is background 1 with chrome 0, dark field background 0 with holes 1 |
@@ -155,6 +155,13 @@ node scripts/update-readme-validation.mjs --check                               
 | `optics_cutoff_pole_values` | IMG-01 | max \|limit - expected\| in nm, dipole X/Y and Quasar at 0.7/0.9, 35 deg, NA 1.35 | ≤ 1e-2 | 3.7e-3 | C-08: the limit comes from the point of the source that reaches furthest |
 | `optics_cutoff_quasar_x_blocked` | IMG-01 | max - min, L/S pitch 0.5% under the Quasar limit | ≤ 1e-6 | 0 | C-05: no first order reaches the pupil |
 | `optics_cutoff_quasar_x_open` | IMG-01 | max - min, L/S pitch 3% over the Quasar limit | ≥ 1e-3 | 0.013 | C-05: the outermost source points pass a first order |
+| `optics_orders_centre_rule` | IMG-05 | negative control: \|rule on the order centre - disc overlap\|, L/S 120 nm | ≥ 4e-3 | 0.31 | C-15: an order passes in part; its centre does not decide it |
+| `optics_orders_continuous_vs_tile_spectrum` | IMG-05 | max \|continuous transform - tile coefficient x tile area\| / peak, origin excluded, 3 patterns | ≤ 1e-6 | 4.3e-8 | C-15: the background delta is left out; the rectangles have the same transform |
+| `optics_orders_pass_p120_first` | IMG-05 | \|pass fraction of the order +-1 - disc overlap 31.18%\|, L/S 120 nm, NA 1.35 | ≤ 4e-3 | 1.5e-4 | C-15: weight of the solved source points whose shifted frequency is in the pupil |
+| `optics_orders_pass_p120_na080_first` | IMG-05 | \|pass fraction of the order +-1 - disc overlap 0%\|, L/S 120 nm, NA 0.8 | ≤ 4e-3 | 0 | C-15: weight of the solved source points whose shifted frequency is in the pupil |
+| `optics_orders_pass_p200_first` | IMG-05 | \|pass fraction of the order +-1 - disc overlap 45.68%\|, L/S 200 nm, NA 1.35 | ≤ 4e-3 | 2.1e-4 | C-15: weight of the solved source points whose shifted frequency is in the pupil |
+| `optics_orders_pass_p200_second` | IMG-05 | \|pass fraction of the order +-2 - disc overlap 23.59%\|, L/S 200 nm, NA 1.35 | ≤ 4e-3 | 1.1e-4 | C-15: weight of the solved source points whose shifted frequency is in the pupil |
+| `optics_orders_pass_p80_first` | IMG-05 | \|pass fraction of the order +-1 - disc overlap 4.86%\|, L/S 80 nm, NA 1.35 | ≤ 4e-3 | 5.3e-4 | C-15: weight of the solved source points whose shifted frequency is in the pupil |
 | `optics_source_cquad90_vs_annular` | IMG-01 | max \|I - annular I\|, Cquad at 90 deg, S 6144, L/S and holes | ≤ 4e-3 | 6.1e-4 | C-08: poles that cover the whole ring are the annulus |
 | `optics_source_dipole_x180_vs_annular` | IMG-01 | max \|I - annular I\|, DipoleX at 180 deg, S 6144, L/S and holes | ≤ 4e-3 | 4.5e-4 | C-08: poles that cover the whole ring are the annulus |
 | `optics_source_dipole_y180_vs_annular` | IMG-01 | max \|I - annular I\|, DipoleY at 180 deg, S 6144, L/S and holes | ≤ 4e-3 | 4.5e-4 | C-08: poles that cover the whole ring are the annulus |
@@ -260,9 +267,9 @@ node scripts/update-readme-validation.mjs --check                               
 
 | 프리셋 | 광원점 수 | 중앙값(ms) |
 |---|---|---|
-| `dense_ls` | 6120 | 3 |
-| `iso_line` | 6120 | 9 |
-| `line_end` | 1140 | 104 |
+| `dense_ls` | 6120 | 4 |
+| `iso_line` | 6120 | 12 |
+| `line_end` | 1140 | 146 |
 | `contact_array` | 12288 | 3 |
-| `l_shape` | 1140 | 102 |
+| `l_shape` | 1140 | 145 |
 <!-- validation:end -->

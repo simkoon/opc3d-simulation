@@ -23,7 +23,13 @@ pub use imaging::{
     abbe_unit_cell, fft2_forward, fft2_inverse, fourier_upsample, sample_bandlimited, sample_phase,
     socs_aerial,
 };
-pub use mask::{MAX_RECTS, Mask, Rect, Spectrum, mask_spectrum, rasterize, spectrum_from_raster};
+pub use mask::{
+    MAX_RECTS, Mask, Rect, Spectrum, mask_spectrum, mask_transform, rasterize, spectrum_from_raster,
+};
+pub use optics::{
+    ORDER_WINDOW, Order, PupilContent, PupilData, SPECTRUM_NX, SPECTRUM_NY, SPECTRUM_STEP,
+    SourceArc, pupil_data,
+};
 pub use optics::{OpticalConditions, SourcePoint, SourceShape, annular_points, source_points};
 pub use optics::{defocus_phase, pupil_contains};
 pub use presets::{

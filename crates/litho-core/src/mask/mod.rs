@@ -11,7 +11,8 @@ mod spectrum;
 
 pub use raster::{rasterize, spectrum_from_raster};
 pub use rect::Rect;
-pub use spectrum::{Spectrum, mask_spectrum};
+pub use spectrum::{Spectrum, mask_spectrum, mask_transform};
+pub(crate) use spectrum::{cell_coefficient, spans_cell_height};
 
 use crate::error::LithoError;
 use rustfft::num_complex::Complex64;
