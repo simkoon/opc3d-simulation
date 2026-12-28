@@ -54,7 +54,7 @@ export function Controls({ fieldErrors = {} }: ControlsProps) {
               spec={spec}
               label={t(fieldKey(spec.field))}
               value={scenarioDim(scenario, spec.field) ?? spec.default}
-              onChange={(v) => setDim(spec.field, v)}
+              onChange={(v, mode) => setDim(spec.field, v, mode)}
               error={fieldErrors[spec.field]}
             />
           ))}

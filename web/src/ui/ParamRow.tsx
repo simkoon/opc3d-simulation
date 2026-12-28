@@ -1,8 +1,9 @@
 import { Label, Slider } from "radix-ui";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import type { ControlSpec } from "../compute/types";
 import { formatField } from "../i18n/format";
 import { t } from "../i18n/t";
+import { useSimStore, type ValueMode } from "../store/simStore";
 import { NumberField } from "./NumberField.tsx";
 import { sliderValue } from "./numberField";
 
@@ -104,8 +105,10 @@ interface ParamRowProps {
   spec: ControlSpec;
   label: string;
   value: number;
-  /** 범위 밖 값과 NaN도 그대로 넘긴다. 거부는 코어가 한다. */
-  onChange: (value: number) => void;
+  /**
+   * 범위 밖 값과 NaN도 그대로 넘긴다. 거부는 코어가 한다. 슬라이더는 live, 숫자 칸은 final이다.
+   */
+  onChange: (value: number, mode: ValueMode) => void;
   /** 이 컨트롤의 위반 문장과, 입력이 가리킬 그 요소의 id. */
   error?: { id: string; node: ReactNode };
 }
@@ -125,6 +128,22 @@ export function ParamRow({
     max: formatField(spec.max, digits),
   };
   const keys = UNIT_KEYS[unit];
+  const beginSlide = useSimStore((s) => s.beginSlide);
+  const settle = useSimStore((s) => s.settle);
+  // radix의 onValueCommit은 끌기 전과 값이 같으면 불리지 않고 취소에도 불리지 않는다. 포인터를
+  // 붙잡고 놓치는 것으로 끌기의 처음과 끝을 안다.
+  const held = useRef(false);
+  const release = () => {
+    held.current = false;
+    settle();
+  };
+  // 잡은 채로 줄이 사라지면(형태가 바뀌어 컨트롤이 없어지면) 놓침 이벤트가 오지 않는다.
+  useEffect(
+    () => () => {
+      if (held.current) settle();
+    },
+    [settle],
+  );
   return (
     <div className="flex flex-col gap-1">
       <div className="flex h-4 items-baseline justify-between gap-2">
@@ -146,7 +165,13 @@ export function ParamRow({
           max={spec.max}
           step={spec.step}
           value={[sliderValue(value, spec.min, spec.max)]}
-          onValueChange={([v]) => onChange(v)}
+          onValueChange={([v]) => onChange(v, "live")}
+          onPointerDown={() => {
+            held.current = true;
+            beginSlide();
+          }}
+          onLostPointerCapture={release}
+          onPointerCancel={release}
         >
           <Slider.Track className="relative h-1 grow rounded-full bg-line-control forced-colors:bg-[CanvasText]">
             <Slider.Range className="absolute h-full rounded-full bg-accent forced-colors:bg-[Highlight]" />
@@ -164,7 +189,7 @@ export function ParamRow({
           step={spec.step}
           digits={digits}
           signed={spec.min < 0}
-          onCommit={onChange}
+          onCommit={(v) => onChange(v, "final")}
           invalid={error !== undefined}
           describedBy={error?.id}
         />

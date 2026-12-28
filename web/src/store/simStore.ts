@@ -15,6 +15,7 @@ import type {
   ParamField,
   PresetId,
   PresetInfo,
+  Quality,
   Scenario,
   ShapeGroup,
   SourceShape,
@@ -33,6 +34,9 @@ export type SimStatus =
   | "engine-failed"
   | "engine-crashed";
 
+/** 값을 바꾸는 방식. 슬라이더를 끌거나 방향키로 옮기면 live, 그 밖은 final이다. */
+export type ValueMode = "live" | "final";
+
 // 큰 배열은 React/zustand 상태에 넣지 않는다. 모듈 변수에 두고 resultVersion으로 갱신을 알린다.
 let aerialData: Float32Array | null = null;
 let maskData: Float32Array | null = null;
@@ -42,6 +46,9 @@ export const getMask = (): Float32Array | null => maskData;
 
 /** 응답이 이 시간 안에 오면 "계산 중" 표시를 깜빡이지 않는다(UI-SPEC). */
 export const COMPUTING_INDICATOR_DELAY_MS = 150;
+
+/** 키보드로 옮긴 값은 마지막 변경 뒤 이만큼 지나면 최종을 청한다(02-UI-SPEC "미리보기와 최종"). */
+export const FINAL_AFTER_KEY_MS = 200;
 
 interface SimState {
   status: SimStatus;
@@ -57,6 +64,10 @@ interface SimState {
   lastEditedField: ParamField | null;
   // 마지막 요청이나 중간 결과 뒤 150ms가 지나도 응답이 없을 때만 true. 이전 결과는 흐리게 하지 않는다.
   showComputing: boolean;
+  // 다음 요청(이미 보냈으면 마지막 요청)에 담는 등급.
+  quality: Quality;
+  // 지금 그려진 결과의 등급(코어의 meta.quality). 결과가 아직 없으면 null.
+  resultQuality: Quality | null;
   meta: Meta | null;
   stats: Stats | null;
   violations: Violation[];
@@ -77,9 +88,13 @@ interface SimState {
   /** 프리셋을 바꾸고 바로 계산한다. 치수는 새 프리셋의 기본값이고 광학은 유지한다(UI-SPEC). */
   setPreset: (preset: PresetId) => void;
   /** 값을 그대로 시나리오에 넣어 요청한다. NaN과 범위 밖 값도 걸러지지 않는다(D-07). */
-  setDim: (field: DimField, value: number) => void;
+  setDim: (field: DimField, value: number, mode?: ValueMode) => void;
   /** setDim과 같은 규칙으로 광학 값을 넣는다. */
-  setOptic: (field: OpticsField, value: number) => void;
+  setOptic: (field: OpticsField, value: number, mode?: ValueMode) => void;
+  /** 슬라이더를 포인터로 잡았다. 놓기 전에는 최종을 청하지 않는다. */
+  beginSlide: () => void;
+  /** 포인터를 놓았거나 취소됐다. 마지막 요청이 미리보기였으면 최종을 청한다. 여러 번 불러도 된다. */
+  settle: () => void;
   /** 조명 형태만 바꾼다. 시그마와 열림각은 남는다. */
   setShape: (shape: SourceShape) => void;
   /** 시나리오에서 치수를 지워 코어의 기본값으로 돌아간다. 광학은 남는다. */
@@ -93,6 +108,8 @@ const initialState = {
   catalog: null as PresetInfo[] | null,
   opticsInfo: null as OpticsInfo | null,
   showComputing: false,
+  quality: "final" as Quality,
+  resultQuality: null as Quality | null,
   scenario: { preset: "dense_ls" } as Scenario,
   shapeMemory: {} as Partial<Record<ShapeGroup, SourceShape>>,
   lastEditedField: null as ParamField | null,
@@ -133,6 +150,56 @@ function statusAfterRequest(status: SimStatus): SimStatus {
     status === "engine-failed"
     ? status
     : "recomputing";
+}
+
+// 미리보기에서 최종으로 가는 규칙. 지켜야 할 것은 하나다: 기다리는 요청도 타이머도 눌린 포인터도
+// 없는데 화면이 미리보기인 상태를 남기지 않는다.
+// 눌린 포인터가 있는가. 화면에 그릴 값이 아니라서 상태에 넣지 않는다.
+let sliding = false;
+let finalTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearFinalTimer(): void {
+  if (finalTimer !== null) clearTimeout(finalTimer);
+  finalTimer = null;
+}
+
+/** 값을 바꾸는 액션의 등급. live인데 포인터가 눌려 있지 않으면(키보드) 최종의 시간을 다시 잰다. */
+function qualityFor(mode: ValueMode): Quality {
+  clearFinalTimer();
+  if (mode === "final") return "final";
+  if (!sliding) {
+    finalTimer = setTimeout(() => {
+      finalTimer = null;
+      requestFinal();
+    }, FINAL_AFTER_KEY_MS);
+  }
+  return "preview";
+}
+
+/** 화면의 그림이 마지막 값의 최종인가. 밀집 L/S처럼 미리보기가 최종과 같은 패턴에서 생긴다. */
+function finalIsDrawn(
+  state: Pick<SimState, "status" | "resultQuality">,
+): boolean {
+  return state.status === "ready" && state.resultQuality === "final";
+}
+
+/** 마지막 요청이 미리보기였으면 최종으로 올린다. 요청은 startEngine의 구독이 보낸다. */
+function requestFinal(): void {
+  clearFinalTimer();
+  const s = useSimStore.getState();
+  if (s.quality !== "preview") return;
+  // 멈춘 엔진의 오류 화면은 놓는 것으로 걷지 않는다. 다시 불러온 엔진이 미리보기를 내면
+  // 결과를 받을 때 최종을 청한다.
+  if (s.status === "engine-failed" || s.status === "engine-crashed") return;
+  if (finalIsDrawn(s)) {
+    useSimStore.setState({ quality: "final" });
+    return;
+  }
+  useSimStore.setState({
+    quality: "final",
+    status: statusAfterRequest(s.status),
+  });
+  armComputingTimer();
 }
 
 function dimKey(field: DimField): "pitch_nm" | "cd_nm" | "gap_nm" {
@@ -199,38 +266,56 @@ export const useSimStore = create<SimState>()((set) => ({
     set(cursor ? { cursor } : { cursor, aerialSample: null }),
   setFocusedPlot: (focusedPlot) => set({ focusedPlot }),
   setScenario: (scenario) => {
-    set((s) => ({ scenario, status: statusAfterRequest(s.status) }));
+    const quality = qualityFor("final");
+    set((s) => ({ scenario, quality, status: statusAfterRequest(s.status) }));
     armComputingTimer();
   },
   setPreset: (preset) => {
+    const quality = qualityFor("final");
     set((s) => ({
       scenario: withoutDims(s.scenario, preset),
+      quality,
       cursor: null,
       aerialSample: null,
       status: statusAfterRequest(s.status),
     }));
     armComputingTimer();
   },
-  setDim: (field, value) => {
+  setDim: (field, value, mode = "final") => {
+    const quality = qualityFor(mode);
     set((s) => ({
       scenario: { ...s.scenario, [dimKey(field)]: value },
+      quality,
       lastEditedField: field,
       status: statusAfterRequest(s.status),
     }));
     armComputingTimer();
   },
-  setOptic: (field, value) => {
+  setOptic: (field, value, mode = "final") => {
+    const quality = qualityFor(mode);
     set((s) => ({
       scenario: {
         ...s.scenario,
         optics: { ...s.scenario.optics, [field]: value },
       },
+      quality,
       lastEditedField: field,
       status: statusAfterRequest(s.status),
     }));
     armComputingTimer();
   },
+  beginSlide: () => {
+    sliding = true;
+    clearFinalTimer();
+  },
+  settle: () => {
+    // lostpointercapture와 pointercancel이 이어 와도 한 번만 한다.
+    if (!sliding) return;
+    sliding = false;
+    requestFinal();
+  },
   setShape: (shape) => {
+    const quality = qualityFor("final");
     set((s) => {
       // 떠나는 형태도 적는다. 링크처럼 setScenario로 들어온 형태는 고른 기록이 없다.
       const shapeMemory = { ...s.shapeMemory };
@@ -244,25 +329,30 @@ export const useSimStore = create<SimState>()((set) => ({
           optics: { ...s.scenario.optics, shape },
         },
         shapeMemory,
+        quality,
         status: statusAfterRequest(s.status),
       };
     });
     armComputingTimer();
   },
   resetDims: () => {
+    const quality = qualityFor("final");
     set((s) => ({
       scenario: withoutDims(s.scenario, s.scenario.preset),
+      quality,
       status: statusAfterRequest(s.status),
     }));
     armComputingTimer();
   },
   resetOptics: () => {
+    const quality = qualityFor("final");
     set((s) => {
       const { optics: _, ...rest } = s.scenario;
       return {
         scenario: rest,
         shapeMemory: {},
         lastEditedField: null,
+        quality,
         status: statusAfterRequest(s.status),
       };
     });
@@ -329,10 +419,20 @@ function onClientEvent(e: ClientEvent): void {
           showComputing: false,
           stats: r.stats,
           meta: r.meta,
+          resultQuality: r.meta.quality,
           violations: [],
           resultVersion: s.resultVersion + 1,
         }));
         if (!e.latest) armComputingTimer();
+        // 마지막 요청의 답이 미리보기인데 눌린 포인터도 키 타이머도 없으면 여기서 최종을 청한다.
+        // 끄는 중에 죽은 엔진을 다시 불러온 경우가 그렇다.
+        else if (
+          r.meta.quality === "preview" &&
+          !sliding &&
+          finalTimer === null
+        ) {
+          requestFinal();
+        }
       } else {
         // 직전의 유효한 배열과 stats는 지우지 않는다.
         useSimStore.setState({
@@ -376,7 +476,12 @@ export function startEngine(factory?: WorkerFactory): ComputeClient {
   client = c;
   c.subscribe(onClientEvent);
   unsubscribeStore = useSimStore.subscribe((s, prev) => {
-    if (s.scenario !== prev.scenario) c.request(s.scenario);
+    // 값이 바뀌면 다시 요청한다. 값은 같고 미리보기에서 최종으로 올릴 때도 요청한다.
+    const upgraded =
+      s.quality === "final" && prev.quality === "preview" && !finalIsDrawn(s);
+    if (s.scenario !== prev.scenario || upgraded) {
+      c.request(s.scenario, s.quality);
+    }
     // 커서가 움직였거나 새 결과가 왔으면 그 점을 다시 읽는다.
     if (
       s.cursor &&
@@ -398,6 +503,8 @@ export function retryEngine(): void {
 
 export function stopEngine(): void {
   clearComputingTimer();
+  clearFinalTimer();
+  sliding = false;
   unsubscribeStore?.();
   unsubscribeStore = null;
   client?.dispose();
@@ -406,6 +513,8 @@ export function stopEngine(): void {
 
 export function resetSimStore(): void {
   clearComputingTimer();
+  clearFinalTimer();
+  sliding = false;
   aerialData = null;
   maskData = null;
   useSimStore.setState({ ...initialState });

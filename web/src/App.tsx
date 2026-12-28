@@ -16,18 +16,18 @@ import {
   useViolationMessage,
 } from "./ui/ErrorText";
 import { Heatmap } from "./ui/Heatmap";
-import { Spinner } from "./ui/icons";
 import { OpticsControls } from "./ui/OpticsControls";
 import { PlotInteraction, PlotMarks } from "./ui/PlotInteraction";
 import { MaskFacts, PlotPanel, TileBoundary } from "./ui/PlotPanel";
 import { PresetPicker } from "./ui/PresetPicker";
 import { Stats } from "./ui/Stats";
+import { StatusChip } from "./ui/StatusChip";
 import { VerifiedBadge } from "./ui/VerifiedBadge";
 import { ViewToolbar } from "./ui/ViewToolbar";
 
 export function App() {
   const status = useSimStore((s) => s.status);
-  const showComputing = useSimStore((s) => s.showComputing);
+  const resultQuality = useSimStore((s) => s.resultQuality);
   const stats = useSimStore((s) => s.stats);
   const meta = useSimStore((s) => s.meta);
   const violations = useSimStore((s) => s.violations);
@@ -57,18 +57,6 @@ export function App() {
   const hasData = resultVersion > 0;
   const reason = notComputed ? message(violations[0]) : "";
 
-  // 상태 슬롯: 재계산은 150ms 뒤에만, 첫 계산 전의 상태는 바로 보인다.
-  const slot =
-    showComputing || status === "computing-first" ? (
-      <span
-        data-testid="status-computing"
-        className="flex items-center gap-1 text-label text-ink-secondary"
-      >
-        <Spinner />
-        {t("status.computing")}
-      </span>
-    ) : null;
-
   // 엔진을 불러오는 동안에는 두 플롯 안에 그 사실을 적는다. 상태 슬롯에는 들어가지 않는 길이다.
   const loading =
     status === "engine-loading" ? (
@@ -77,10 +65,10 @@ export function App() {
 
   const fieldErrors = buildFieldErrors(violations, lastEditedField);
 
-  // 스크린 리더에는 계산 완료와 계산되지 않음만 알린다.
+  // 스크린 리더에는 최종 결과와 계산되지 않음만 알린다. 미리보기는 알리지 않는다.
   const announcement = notComputed
     ? t("status.not_computed_sr", { reason })
-    : status === "ready"
+    : status === "ready" && resultQuality === "final"
       ? t("status.done_sr")
       : "";
 
@@ -172,7 +160,7 @@ export function App() {
                 view={view}
                 title={t("panel.aerial.title")}
                 subtitle={t("panel.aerial.subtitle")}
-                slot={slot}
+                slot={<StatusChip />}
                 plot={
                   <Heatmap
                     testId="plot-aerial"
@@ -212,6 +200,7 @@ export function App() {
                   <Stats
                     stats={stats}
                     stale={notComputed}
+                    preview={resultQuality === "preview"}
                     preset={meta?.preset ?? null}
                   />
                 }

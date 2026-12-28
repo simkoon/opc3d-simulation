@@ -27,6 +27,7 @@ import {
 class FakeWorker implements WorkerLike {
   posted: WorkerRequest[] = [];
   answered = 0;
+  readied = false;
   onmessage: ((e: { data: WorkerResponse }) => void) | null = null;
   onerror: ((e: { message?: string }) => void) | null = null;
   postMessage(msg: WorkerRequest): void {
@@ -34,6 +35,7 @@ class FakeWorker implements WorkerLike {
   }
   terminate(): void {}
   emit(data: WorkerResponse): void {
+    if (data.type === "ready") this.readied = true;
     this.onmessage?.({ data });
   }
   computes(): ComputeRequest[] {
@@ -96,10 +98,17 @@ function boot() {
     return w;
   });
   const current = () => workers[workers.length - 1];
-  const pending = () => current().computes().length - current().answered;
+  // 진짜 워커는 뜨면 스스로 ready를 보낸다. ready 전의 새 워커는 남은 일이 있는 것으로 세고, 다음
+  // answer가 ready를 전한다(engine-crashed 뒤의 새 요청이 워커를 다시 만드는 경우).
+  const pending = () =>
+    current().readied ? current().computes().length - current().answered : 1;
   const answer = () => {
-    if (pending() === 0) return;
     const w = current();
+    if (!w.readied) {
+      w.emit(ready);
+      return;
+    }
+    if (pending() === 0) return;
     const req = w.computes()[w.answered];
     w.answered += 1;
     w.emit({ type: "result", seq: req.seq, result: fakeCore(req) });
@@ -112,7 +121,10 @@ function boot() {
     if (!req) throw new Error("계산 요청이 없다");
     return req;
   };
-  const qualities = () => current().computes().map((m) => m.quality);
+  const qualities = () =>
+    current()
+      .computes()
+      .map((m) => m.quality);
   current().emit(ready);
   answer();
   return { workers, current, pending, answer, answerAll, last, qualities };
@@ -408,8 +420,6 @@ function run(ops: Op[]) {
   vi.clearAllTimers();
   const ctx = boot();
   let down = false;
-  // 누른 뒤에 final을 청하는 조작(숫자, 프리셋, 되돌리기, 다시 불러오기)이 있었는가
-  let finalAsked = false;
 
   const check = () => {
     if (down || broken() || ctx.pending() > 0 || vi.getTimerCount() > 0) return;
@@ -425,7 +435,6 @@ function run(ops: Op[]) {
     switch (o.kind) {
       case "down":
         down = true;
-        finalAsked = false;
         state().beginSlide();
         return;
       case "up":
@@ -435,17 +444,14 @@ function run(ops: Op[]) {
       case "live":
       case "number": {
         const mode = o.kind === "live" ? "live" : "final";
-        if (mode === "final") finalAsked = true;
         if (o.field === "cd") state().setDim("cd", o.value, mode);
         else state().setOptic("na", o.value / 100, mode);
         return;
       }
       case "preset":
-        finalAsked = true;
         state().setPreset(o.preset);
         return;
       case "resetDims":
-        finalAsked = true;
         state().resetDims();
         return;
       case "answer":
@@ -472,11 +478,16 @@ function run(ops: Op[]) {
     const worker = ctx.current();
     const wasDown = down;
     const quiet = o.kind === "time" || o.kind === "answer";
+    const asked = state().quality;
     apply(o);
-    // 누른 채 시간이 가거나 답이 오는 것만으로는 final이 나가지 않는다.
-    if (wasDown && quiet && !finalAsked && worker === ctx.current()) {
-      const fresh = worker.computes().slice(sent);
-      expect(fresh.map((m) => m.quality)).not.toContain("final");
+    // 누른 채 시간이 가거나 답이 오는 것만으로는 청하는 등급이 오르지 않는다. 마지막으로 청한 것이
+    // 미리보기면 final은 나가지 않는다. 누르기 전에 청해 둔 final은 누른 뒤에 나갈 수 있다.
+    if (wasDown && quiet) {
+      expect(state().quality).toBe(asked);
+      if (asked === "preview" && worker === ctx.current()) {
+        const fresh = worker.computes().slice(sent);
+        expect(fresh.map((m) => m.quality)).not.toContain("final");
+      }
     }
     check();
   }

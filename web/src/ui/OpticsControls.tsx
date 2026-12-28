@@ -75,7 +75,7 @@ export function OpticsControls({ fieldErrors = {} }: OpticsControlsProps) {
               spec={spec}
               label={t(fieldKey(spec.field, shape))}
               value={scenarioOptic(scenario, spec.field) ?? spec.default}
-              onChange={(v) => setOptic(spec.field, v)}
+              onChange={(v, mode) => setOptic(spec.field, v, mode)}
               error={fieldErrors[spec.field]}
             />
           ))}

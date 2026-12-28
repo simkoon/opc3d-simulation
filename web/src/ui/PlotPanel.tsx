@@ -21,7 +21,7 @@ interface PlotPanelProps {
   panel: PanelId;
   title: string;
   subtitle: string;
-  /** 제목 줄 오른쪽 끝의 상태 슬롯("계산 중…"). 너비가 고정이라 제목이 밀리지 않는다. */
+  /** 제목 줄 오른쪽 끝의 상태 칩. 너비가 고정이라 제목이 밀리지 않는다. */
   slot?: ReactNode;
   /** 두 패널이 공유하는 표시 영역. 결과가 아직 없으면 null이고 축과 범례를 그리지 않는다. */
   view: View | null;

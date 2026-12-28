@@ -7,6 +7,8 @@ interface StatsProps {
   stats: StatsValues | null;
   /** 계산되지 않음 상태: 마지막 유효 값을 흐린 글자색으로 남기고 캡션을 붙인다. */
   stale: boolean;
+  /** 지금 값이 미리보기 영상의 것이다. 흐리게 하지 않고 기준 줄에 적는다. */
+  preview: boolean;
   /** 결과의 프리셋. 기준점(+)이 어느 점인지 문장으로 적는 데 쓴다. */
   preset: PresetId | null;
 }
@@ -18,7 +20,7 @@ const tiles = [
 ] as const;
 
 /** 바탕 없이 1px 세로선으로 나눈 세 칸과 그 아래의 기준 줄 하나. */
-export function Stats({ stats, stale, preset }: StatsProps) {
+export function Stats({ stats, stale, preview, preset }: StatsProps) {
   return (
     <div className="flex flex-col gap-1">
       <div className="grid grid-cols-3 divide-x divide-line">
@@ -40,7 +42,16 @@ export function Stats({ stats, stale, preset }: StatsProps) {
       </div>
       {/* 넓을 때는 한 줄이고 좁으면 줄을 바꾼다. */}
       <div className="flex min-h-4 flex-wrap items-center justify-between gap-x-2 text-label text-ink-secondary">
-        <span>{t("stats.scope")}</span>
+        <span className="flex gap-x-2">
+          <span>{t("stats.scope")}</span>
+          {/* 최종일 때도 자리를 잡아 둔다. 좁은 화면에서 글자가 붙고 떨어질 때 줄 수가 바뀌지 않는다. */}
+          <span
+            data-testid="stats-preview"
+            className={preview ? "" : "invisible"}
+          >
+            {t("stats.preview")}
+          </span>
+        </span>
         {stale && stats && (
           <span data-testid="stats-stale">{t("stats.stale")}</span>
         )}

@@ -115,7 +115,10 @@ async function settled(page: Page) {
   await expect.poll(async () => (await traffic(page)).pending).toBe(0);
 }
 
-async function selectPreset(page: Page, id: "l_shape" | "dense_ls") {
+async function selectPreset(
+  page: Page,
+  id: "l_shape" | "line_end" | "dense_ls",
+) {
   const before = await page.getByTestId("stats-anchor").innerText();
   await page.getByTestId(`preset-radio-${id}`).click();
   await expect(page.getByTestId("stats-anchor")).not.toHaveText(before);
@@ -288,9 +291,12 @@ test("(3) L/T에서 NA를 끄는 동안은 미리보기이고 놓으면 최종 �
 }) => {
   await expect(chip(page)).toHaveAttribute("data-quality", "final");
   await expect(chip(page)).toHaveText(ko["status.final"]);
-  await expect(page.getByTestId("stats-preview")).toHaveCount(0);
+  await expect(page.getByTestId("stats-preview")).toBeHidden();
   const final = await places(page);
   expect(final.chip[2]).toBe(112);
+  // 스크린 리더에 알리는 문단. 최종만 알리고 미리보기는 알리지 않는다.
+  const live = page.locator('p[aria-live="polite"].sr-only');
+  await expect(live).toHaveText(ko["status.done_sr"]);
 
   const drag = await grabNa(page);
   await drag(8);
@@ -299,17 +305,20 @@ test("(3) L/T에서 NA를 끄는 동안은 미리보기이고 놓으면 최종 �
   await expect(chip(page)).toHaveAttribute("data-quality", "preview");
   await expect(chip(page)).toHaveText(ko["status.preview"]);
   await expect(chip(page)).toHaveCSS("border-top-style", "dashed");
+  await expect(page.getByTestId("stats-preview")).toBeVisible();
   await expect(page.getByTestId("stats-preview")).toHaveText(
     ko["stats.preview"],
   );
   expect(await places(page)).toEqual(final);
+  await expect(live).toHaveText("");
   const preview = await stats(page);
 
   await page.mouse.up();
   await expect(chip(page)).toHaveAttribute("data-quality", "final");
   await expect(chip(page)).toHaveText(ko["status.final"]);
   await expect(chip(page)).toHaveCSS("border-top-style", "solid");
-  await expect(page.getByTestId("stats-preview")).toHaveCount(0);
+  await expect(page.getByTestId("stats-preview")).toBeHidden();
+  await expect(live).toHaveText(ko["status.done_sr"]);
   // 같은 NA의 최종 영상은 미리보기와 다른 값이다.
   expect(await stats(page)).not.toBe(preview);
   expect(await places(page)).toEqual(final);
@@ -324,7 +333,9 @@ test("(4) 끌었다가 처음 자리로 되돌려 놓아도 최종 결과가 남
   const drag = await grabNa(page);
   await drag(6);
   await expect(chip(page)).toHaveAttribute("data-quality", "preview");
-  await drag(-6);
+  // 처음 값 1.35는 슬라이더의 끝이다. radix는 손잡이 가운데가 아니라 포인터 자리를 값으로 바꾸므로,
+  // 잡은 자리보다 더 오른쪽으로 가야 끝값이 된다.
+  await drag(-10);
   await expect(input).toHaveValue(na);
   await page.mouse.up();
   await expect(chip(page)).toHaveAttribute("data-quality", "final");
@@ -358,30 +369,39 @@ test("(6) 밀집 L/S는 끄는 동안 미리보기가 한 번도 나오지 않�
   expect((await traffic(page)).computes).toBeGreaterThan(start.computes + 2);
   expect(await seen()).not.toContain("preview");
   await expect(chip(page)).toHaveAttribute("data-quality", "final");
-  await expect(page.getByTestId("stats-preview")).toHaveCount(0);
+  await expect(page.getByTestId("stats-preview")).toBeHidden();
 });
 
-test("(7) 390 px에서도 미리보기와 최종이 배치를 밀지 않는다", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const final = await places(page);
-  const drag = await grabNa(page);
-  await drag(8);
-  await settled(page);
-  await expect(chip(page)).toHaveAttribute("data-quality", "preview");
-  // 손잡이를 잡느라 화면이 스크롤되므로 페이지 안의 좌표로 견준다.
-  const scrolled = async () => {
-    const p = await places(page);
-    const y = await page.evaluate(() => Math.round(window.scrollY));
-    return {
-      chip: [p.chip[0], p.chip[1] + y, p.chip[2], p.chip[3]],
-      title: [p.title[0], p.title[1] + y, p.title[2], p.title[3]],
-      conditions: p.conditions + y,
+// 선 끝은 기준점 문장이 가장 길어, 기준 줄에 글자가 붙으면 좁은 화면에서 먼저 줄이 바뀐다.
+for (const { width, preset } of [
+  { width: 390, preset: "l_shape" },
+  { width: 390, preset: "line_end" },
+  { width: 360, preset: "line_end" },
+] as const) {
+  test(`(7) ${width} px ${preset}에서도 미리보기와 최종이 배치를 밀지 않는다`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    if (preset !== "l_shape") await selectPreset(page, preset);
+    await expect(chip(page)).toHaveAttribute("data-quality", "final");
+    // 손잡이를 잡느라 화면이 스크롤되므로 페이지 안의 좌표로 견준다.
+    const placed = async () => {
+      const p = await places(page);
+      const y = await page.evaluate(() => Math.round(window.scrollY));
+      return {
+        chip: [p.chip[0], p.chip[1] + y, p.chip[2], p.chip[3]],
+        title: [p.title[0], p.title[1] + y, p.title[2], p.title[3]],
+        conditions: p.conditions + y,
+      };
     };
-  };
-  expect(await scrolled()).toEqual(final);
-  await page.mouse.up();
-  await expect(chip(page)).toHaveAttribute("data-quality", "final");
-  expect(await scrolled()).toEqual(final);
-});
+    const final = await placed();
+    const drag = await grabNa(page);
+    await drag(8);
+    await settled(page);
+    await expect(chip(page)).toHaveAttribute("data-quality", "preview");
+    expect(await placed()).toEqual(final);
+    await page.mouse.up();
+    await expect(chip(page)).toHaveAttribute("data-quality", "final");
+    expect(await placed()).toEqual(final);
+  });
+}
