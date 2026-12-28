@@ -93,7 +93,7 @@ export type LithoError =
   | { code: "not_finite"; params: { field: ParamField } }
   | {
       code: "sigma_in_not_less_than_sigma_out";
-      params: { sigma_in: number; sigma_out: number };
+      params: { sigma_in: number; sigma_out: number; min_difference: number };
     }
   | {
       code: "pixel_too_coarse";

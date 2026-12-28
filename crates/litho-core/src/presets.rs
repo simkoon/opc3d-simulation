@@ -63,6 +63,13 @@ pub const SIGMA_OUT_RANGE: (f64, f64) = (0.30, 0.95);
 pub const SIGMA_IN_DEFAULT: f64 = OpticalConditions::ICCAD13.sigma_in;
 /// Allowed inner sigma interval. It must also stay below the outer sigma.
 pub const SIGMA_IN_RANGE: (f64, f64) = (0.00, 0.90);
+/// Smallest accepted `sigma_out - sigma_in`, one step of the sliders (C-08).
+///
+/// The thinner the ring, the further away chrome still interferes. The isolated line is
+/// solved on a tile of 32768 nm ([`solve_of`]), which is long enough for rings of this
+/// width but not for thinner ones: the error was 1.7e-3 at most with 0.01 and up to 7.7e-3
+/// with rings of any width.
+pub const SIGMA_DIFFERENCE_MIN: f64 = 0.01;
 /// Default opening angle of one pole in degrees. 35 is an assumption of the research (A1)
 /// that was not confirmed against a source.
 pub const POLE_ANGLE_DEFAULT_DEG: f64 = OpticalConditions::ICCAD13.pole_angle_deg;
@@ -756,8 +763,8 @@ pub fn validate(s: &Scenario) -> Vec<Violation> {
     out
 }
 
-/// The inner sigma must be below the outer one. Checked only when the shape has both and
-/// each is valid on its own, so one mistake is reported once.
+/// The outer sigma must exceed the inner one by [`SIGMA_DIFFERENCE_MIN`]. Checked only when
+/// the shape has both and each is valid on its own, so one mistake is reported once.
 fn check_sigma_order(s: &Scenario, controls: &[ControlSpec], out: &mut Vec<Violation>) {
     let valid = |field: ParamField| {
         let spec = controls.iter().find(|c| c.field == field)?;
@@ -767,12 +774,15 @@ fn check_sigma_order(s: &Scenario, controls: &[ControlSpec], out: &mut Vec<Viola
     if let (Some(sigma_in), Some(sigma_out)) =
         (valid(ParamField::SigmaIn), valid(ParamField::SigmaOut))
     {
-        if sigma_in >= sigma_out {
+        // 0.90 - 0.89 is a little less than 0.01 in f64.
+        const ROUNDING: f64 = 1e-9;
+        if sigma_out - sigma_in < SIGMA_DIFFERENCE_MIN - ROUNDING {
             out.push(Violation {
                 field: Some(ParamField::SigmaIn),
                 error: LithoError::SigmaInNotLessThanSigmaOut {
                     sigma_in,
                     sigma_out,
+                    min_difference: SIGMA_DIFFERENCE_MIN,
                 },
             });
         }

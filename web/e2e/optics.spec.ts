@@ -232,7 +232,9 @@ test("(8a) 두 시그마의 차는 한 칸(0.01)까지 받아들이고, 링크�
   await expect(page.getByTestId("control-sigma_in-error")).toContainText(
     "안쪽 시그마 0.89, 바깥쪽 시그마 0.895: 안쪽이 바깥쪽보다 0.01 이상 작아야 합니다.",
   );
-  await expect(page.getByTestId("badge-not-computed")).toBeVisible();
+  await expect(page.getByTestId("link-notice")).toContainText(
+    ko["link.invalid"],
+  );
 });
 
 test("(9) 해상 한계는 두 방향이 다를 때만 가로와 세로를 따로 보인다", async ({

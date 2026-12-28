@@ -179,6 +179,11 @@ function ComputeInfo({
                 ty: formatLength(meta.tile_nm[1]),
               })
             : none}
+          {meta?.boundary === "window" && (
+            <span className="block text-label text-ink-secondary">
+              {t("compute.tile.isolated")}
+            </span>
+          )}
         </Row>
         <Row label={t("compute.sources")} stale={old}>
           {meta

@@ -1069,7 +1069,8 @@ mod illumination {
                 v[0].error,
                 LithoError::SigmaInNotLessThanSigmaOut {
                     sigma_in,
-                    sigma_out
+                    sigma_out,
+                    min_difference: 0.01,
                 }
             );
             let json = serde_json::to_value(&v[0]).unwrap();

@@ -92,6 +92,7 @@ export function violationMessage(
       return t("error.sigma_in_not_less_than_sigma_out", {
         in: formatField(e.params.sigma_in, find("sigma_in")?.digits ?? null),
         out: formatField(e.params.sigma_out, find("sigma_out")?.digits ?? null),
+        min: formatDim(e.params.min_difference),
       });
     case "pixel_too_coarse":
       return t("error.pixel_too_coarse", {

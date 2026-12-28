@@ -187,6 +187,8 @@ export const ko = {
   "compute.tile": "물리 타일",
   "compute.tile.value": (p: { tx: string; ty: string }) =>
     `${p.tx} × ${p.ty} nm`,
+  "compute.tile.isolated":
+    "고립 패턴은 옆 타일이 간섭하지 않게 따로 풉니다. 그리드와 타일은 결과 영상의 것입니다.",
   "compute.sources": "Abbe 광원점",
   "compute.sources.value": (p: { n: string }) => `${p.n}개`,
   "compute.none": "—",
@@ -232,8 +234,12 @@ export const ko = {
     `${p.field} ${p.value}${p.unit}: 허용 범위(${p.min}~${p.max}${p.unit}) 밖입니다. 범위 안의 값으로 바꾸세요.`,
   "error.not_finite": (p: { field: string }) =>
     `${p.field}: 숫자를 입력해 주세요.`,
-  "error.sigma_in_not_less_than_sigma_out": (p: { in: string; out: string }) =>
-    `안쪽 시그마 ${p.in}, 바깥쪽 시그마 ${p.out}: 안쪽이 바깥쪽보다 작아야 합니다. 안쪽을 줄이거나 바깥쪽을 늘리세요.`,
+  "error.sigma_in_not_less_than_sigma_out": (p: {
+    in: string;
+    out: string;
+    min: string;
+  }) =>
+    `안쪽 시그마 ${p.in}, 바깥쪽 시그마 ${p.out}: 안쪽이 바깥쪽보다 ${p.min} 이상 작아야 합니다. 안쪽을 줄이거나 바깥쪽을 늘리세요.`,
   "error.pixel_too_coarse": (p: { pixel_nm: string; max_pixel_nm: string }) =>
     `계산 픽셀 ${p.pixel_nm} nm: λ/(4·NA) = ${p.max_pixel_nm} nm 이하여야 합니다. 그리드를 더 촘촘하게 잡아야 합니다.`,
   "error.isolated_tile_too_small": (p: {

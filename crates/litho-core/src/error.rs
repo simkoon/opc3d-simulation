@@ -53,13 +53,15 @@ pub enum LithoError {
         /// Entered pitch in nm.
         pitch_nm: f64,
     },
-    /// The inner radius of the source must be below the outer one.
-    #[error("sigma_in {sigma_in} must be smaller than sigma_out {sigma_out}")]
+    /// The inner radius of the source must be below the outer one, by a margin.
+    #[error("sigma_in {sigma_in} must be at least {min_difference} below sigma_out {sigma_out}")]
     SigmaInNotLessThanSigmaOut {
         /// Inner sigma.
         sigma_in: f64,
         /// Outer sigma.
         sigma_out: f64,
+        /// Smallest accepted `sigma_out - sigma_in`.
+        min_difference: f64,
     },
     /// A value is outside its allowed interval.
     #[error("{field:?} = {value} is outside [{min}, {max}]")]
