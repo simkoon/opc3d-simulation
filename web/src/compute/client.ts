@@ -143,7 +143,7 @@ export class ComputeClient {
       if (this.worker !== w) return;
       const message = e.message ?? "worker error";
       // ready를 보낸 적 없는 워커가 한 번 다시 만든 뒤에도 죽으면 엔진을 못 불러온 것이다.
-      const replaced = this.crashes.compute + this.crashes.sample > 0;
+      const replaced = Object.values(this.crashes).some((n) => n > 0);
       if (!this.ready && replaced) this.fail(message);
       else this.crash(message);
     };
@@ -164,17 +164,19 @@ export class ComputeClient {
   /** 워커에 요청을 보내는 유일한 곳. 준비됐고 나가 있는 것이 없을 때만 하나를 보낸다. */
   private pump(): void {
     if (!this.worker || !this.ready || this.inFlight) return;
-    // 유휴 중에 죽어 다시 만든 워커에는 영상이 없다. 한 점 읽기보다 마지막 계산이 먼저다.
+    // 유휴 중에 죽어 다시 만든 워커에는 영상이 없다. 영상을 읽는 요청보다 마지막 계산이 먼저다.
     // 호출 측은 그 결과를 받고 다시 읽는다.
-    if (this.waiting.sample && this.imageSeq === 0 && this.last) {
+    const wanted = SEND_ORDER.some((kind) => this.waiting[kind]);
+    if (wanted && this.imageSeq === 0 && this.last) {
       this.waiting.compute = this.last;
     }
     for (const kind of SEND_ORDER) {
       const next = this.waiting[kind];
       if (!next) continue;
       delete this.waiting[kind];
+      // 계산이 아닌 요청은 지금 워커의 영상을 읽는다.
       this.inFlight =
-        next.type === "sample" ? { ...next, seq: this.imageSeq } : next;
+        next.type === "compute" ? next : { ...next, seq: this.imageSeq };
       this.worker.postMessage(this.inFlight);
       return;
     }
