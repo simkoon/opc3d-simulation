@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef } from "react";
-import type { PupilData } from "../compute/types";
+import type { PupilData, SourceArc } from "../compute/types";
 import { formatDim, formatField, formatPercent } from "../i18n/format";
 import { t } from "../i18n/t";
 import {
@@ -9,11 +9,13 @@ import {
   imagedOrders,
   imagesOverlap,
   isGrid,
+  minStrokePx,
   nearestGroups,
   ORIGIN,
   type OrderMark,
   onlyZero,
   outerRadius,
+  outlinesFit,
   type PassState,
   PICTURE,
   PX_PER_UNIT,
@@ -146,10 +148,27 @@ function Orders({
   );
 }
 
+/** 광원 조각들의 채움. 너무 좁은 조각은 같은 색 선을 더해 최소 두께로 보인다. */
+function SourceFill({ arcs, testId }: { arcs: SourceArc[]; testId?: string }) {
+  return arcs.map((arc) => {
+    const d = sectorPath(arc);
+    return (
+      <path
+        key={d}
+        d={d}
+        data-testid={testId}
+        strokeWidth={minStrokePx(arc)}
+        className="fill-accent stroke-accent"
+      />
+    );
+  });
+}
+
 /**
  * 광원의 상: 전체는 1px 윤곽이고 NA 원 안에 든 부분만 채운다. 어느 차수에 그리는지는
  * `imagedOrders`가 고른다. 겹친 상이 여럿이면 채움이 이어져 보이므로 윤곽을 바탕색 테두리와 함께
- * 채움 위에 다시 긋는다. 0차의 윤곽은 `ink`이고 맨 위다.
+ * 채움 위에 다시 긋는다. 0차의 윤곽은 `ink`이고 맨 위다. 얇은 광원은 그 윤곽이 채움을 다 덮고 서로
+ * 이어져 보이지도 않아 다시 긋지 않는다.
  */
 function SourceImages({
   pupil,
@@ -185,19 +204,16 @@ function SourceImages({
             data-testid={`pupil-image-${image.m}-${image.n}`}
             transform={place(image)}
           >
-            {paths.map((d) => (
-              <path
-                key={d}
-                d={d}
-                data-testid={isZero(image) ? "pupil-source" : undefined}
-                className="fill-accent"
-              />
-            ))}
+            <SourceFill
+              arcs={pupil.source}
+              testId={isZero(image) ? "pupil-source" : undefined}
+            />
           </g>
         ))}
       </g>
       {/* 0차가 목록의 맨 앞이라 뒤집으면 맨 위에 그려진다. */}
       {overlaid &&
+        outlinesFit(pupil.source) &&
         [...images].reverse().map((image) => (
           <g
             key={`${image.m},${image.n}`}
@@ -290,15 +306,17 @@ function Picture({ pupil, label }: { pupil: PupilData; label: string }) {
           />
         ) : (
           <g transform={`translate(${ORIGIN.x},${ORIGIN.y})`}>
-            {pupil.source.map(sectorPath).map((d) => (
+            {/* 바탕색 테두리는 채움 밑에 깔아 바깥쪽 1px만 보인다. 위에 그으면 얇은 광원이 사라진다. */}
+            {pupil.source.map((arc) => (
               <path
-                key={d}
-                d={d}
-                data-testid="pupil-source"
-                strokeWidth={2}
-                className="fill-accent stroke-panel"
+                key={sectorPath(arc)}
+                d={sectorPath(arc)}
+                fill="none"
+                strokeWidth={2 + minStrokePx(arc)}
+                className="stroke-panel"
               />
             ))}
+            <SourceFill arcs={pupil.source} testId="pupil-source" />
           </g>
         )}
         <circle

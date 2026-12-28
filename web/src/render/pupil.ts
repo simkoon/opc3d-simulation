@@ -15,6 +15,10 @@ const SMALL_DOT_SPACING_PX = 12;
 const LABEL_SPACING_PX = 32;
 /** orders 줄에 적는 묶음의 수 */
 const GROUPS = 4;
+/** 광원 조각을 화면에 그리는 최소 두께(px). 그림의 하한일 뿐이고 통과 비율은 코어가 센 값이다. */
+export const MIN_SOURCE_PX = 1.5;
+/** 겹친 상의 윤곽을 채움 위에 다시 긋는 조각의 최소 폭(px). 바탕색 테두리 3px이 양쪽 1.5px을 덮는다. */
+const OUTLINE_SOURCE_PX = 4.5;
 /** `orders` 배열의 한 차수: [m, n, x, y, amplitude, pass] */
 const STRIDE = 6;
 
@@ -330,6 +334,23 @@ export function sectorPath({
       ? `L${at(r_in, end)}${arcTo(r_in, end, -span_deg)}`
       : `L${at(0, 0)}`;
   return `M${at(r_out, start_deg)}${arcTo(r_out, start_deg, span_deg)}${inner}Z`;
+}
+
+/** 조각에서 가장 좁은 폭(px). 고리의 두께이고, 극이면 가운데 반지름의 호 길이와 견주어 좁은 쪽이다. */
+export function sectorWidthPx({ r_in, r_out, span_deg }: SourceArc): number {
+  const radial = (r_out - r_in) * PX_PER_UNIT;
+  if (span_deg >= 360) return radial;
+  const rad = (span_deg * Math.PI) / 180;
+  return Math.min(radial, ((r_in + r_out) / 2) * rad * PX_PER_UNIT);
+}
+
+/** 좁은 조각의 채움에 더하는 같은 색 선의 굵기(px). 선은 경계의 양쪽으로 반씩 늘린다. */
+export function minStrokePx(arc: SourceArc): number {
+  return Math.max(0, MIN_SOURCE_PX - sectorWidthPx(arc));
+}
+
+export function outlinesFit(arcs: SourceArc[]): boolean {
+  return arcs.every((a) => sectorWidthPx(a) >= OUTLINE_SOURCE_PX);
 }
 
 /**
