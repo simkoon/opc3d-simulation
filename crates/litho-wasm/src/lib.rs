@@ -1,8 +1,8 @@
 //! `litho-core`를 브라우저 워커에 노출하는 wasm-bindgen 바인딩.
 
-use js_sys::{Float32Array, Object, Reflect};
+use js_sys::{Array, Float32Array, Object, Reflect};
 use litho_core::{
-    ImageSampler, Scenario, optics_catalog as core_optics, preset_catalog as core_catalog,
+    ImageSampler, Quality, Scenario, optics_catalog as core_optics, preset_catalog as core_catalog,
     simulate_with_sampler,
 };
 use serde::Serialize;
@@ -32,18 +32,44 @@ fn set(obj: &Object, key: &str, value: &JsValue) -> Result<(), JsValue> {
     Reflect::set(obj, &JsValue::from_str(key), value).map(|_| ())
 }
 
-/// 시나리오를 계산한다.
+/// `compute`의 둘째 인자에서 등급을 읽는다. 없으면 `final`이다.
+///
+/// 받는 항목은 `quality` 하나다. 모르는 항목이나 모르는 등급은 예외다. 점 수 같은 계산량은
+/// 밖에서 정하지 못한다. serde-wasm-bindgen은 구조체의 모르는 항목을 건너뛰므로 키를 직접 본다.
+fn quality_of(options: Option<Object>) -> Result<Quality, JsValue> {
+    let Some(options) = options else {
+        return Ok(Quality::default());
+    };
+    if !options.is_object() || Array::is_array(&options) {
+        return Err(js_sys::Error::new("options must be an object").into());
+    }
+    if let Some(key) = Object::keys(&options)
+        .iter()
+        .find(|key| key.as_string().as_deref() != Some("quality"))
+    {
+        let name = key.as_string().unwrap_or_default();
+        return Err(js_sys::Error::new(&format!("unknown option: {name}")).into());
+    }
+    let value = Reflect::get(&options, &JsValue::from_str("quality"))?;
+    if value.is_undefined() {
+        return Ok(Quality::default());
+    }
+    Ok(serde_wasm_bindgen::from_value(value)?)
+}
+
+/// 시나리오를 계산한다. `options`는 `{ quality: "preview" | "final" }`이고 생략할 수 있다.
 ///
 /// 성공하면 `{ ok: true, aerial: Float32Array, mask: Float32Array, stats, meta }`(마스크는
 /// aerial과 같은 표시 격자의 면적 커버리지 래스터), 입력 위반이면
 /// `{ ok: false, violations }`를 돌려준다. 시나리오의 형식이 틀리면(알 수 없는 프리셋,
 /// 객체가 아님) JS 예외를 던진다.
 #[wasm_bindgen]
-pub fn compute(scenario: JsValue) -> Result<JsValue, JsValue> {
+pub fn compute(scenario: JsValue, options: Option<Object>) -> Result<JsValue, JsValue> {
     let scenario: Scenario = serde_wasm_bindgen::from_value(scenario)?;
+    let quality = quality_of(options)?;
     let ser = serializer();
     let result = Object::new();
-    let computed = simulate_with_sampler(&scenario);
+    let computed = simulate_with_sampler(&scenario, quality);
     LAST_IMAGE.set(None);
     match computed {
         Ok((out, sampler)) => {

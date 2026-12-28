@@ -16,8 +16,9 @@ use crate::grid::{DISPLAY_UPSAMPLE, GridSpec};
 use crate::imaging::{BandLimited, Extrema, abbe_aerial, abbe_unit_cell};
 use crate::mask::{Mask, Rect, mask_spectrum, rasterize};
 use crate::optics::{
-    CONTACT_FINE_PITCH_MAX_NM, OpticalConditions, SOURCES_2D, SOURCES_CONTACT_COARSE,
-    SOURCES_CONTACT_FINE, SOURCES_LINE, SourcePoint, SourceShape, source_points,
+    CONTACT_FINE_PITCH_MAX_NM, OpticalConditions, SOURCES_2D, SOURCES_2D_PREVIEW,
+    SOURCES_CONTACT_COARSE, SOURCES_CONTACT_FINE, SOURCES_CONTACT_PREVIEW, SOURCES_LINE,
+    SourcePoint, SourceShape, source_points,
 };
 use rustfft::num_complex::Complex64;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -150,6 +151,21 @@ pub struct OpticsInput {
     pub defocus: Option<f64>,
 }
 
+/// 계산의 등급(P-02). 물리 입력이 아니라 요청의 성질이라 [`Scenario`]에 넣지 않는다.
+/// 링크로 나누는 것은 시나리오다.
+///
+/// 결과의 [`Meta::quality`]는 요청이 아니라 영상이 어떻게 계산됐는지를 말한다. 미리보기를
+/// 요청해도 줄일 광원점이 없으면 [`Quality::Final`]이다.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Quality {
+    /// 끄는 동안 따라오는 영상. 광원점이 적다.
+    Preview,
+    /// 화면에 남는 영상.
+    #[default]
+    Final,
+}
+
 /// 화면의 요약 수치 세 개. 정의는 docs/CONVENTIONS.md C-13에 있다.
 ///
 /// 셋 다 같은 대역 제한 영상의 값이고 `min <= center <= max`다. 표시 격자의 모든
@@ -253,6 +269,9 @@ pub struct Meta {
     pub display_pixel_nm: f64,
     /// Number of source points.
     pub source_points: usize,
+    /// How the image was computed: [`Quality::Preview`] only if it took fewer source points
+    /// than the final image of the same scenario does.
+    pub quality: Quality,
     /// Boundary treatment.
     pub boundary: Boundary,
     /// Mask polarity.
@@ -716,6 +735,7 @@ struct Layout {
     sources: Vec<SourcePoint>,
     dims: Dims,
     cutoff_pitch_nm: Option<CutoffPitch>,
+    quality: Quality,
 }
 
 /// Source points asked for the final image of a preset. `pitch_nm` is read for the contact
@@ -740,8 +760,45 @@ fn final_source_count(preset: PresetId, pitch_nm: Option<f64>) -> usize {
     }
 }
 
+/// Source points asked for the preview of a preset.
+///
+/// A preview gives up source points, not grid points: the compute grid already samples the
+/// band limit `lambda / (4 NA)` of the image (C-10), so a coarser one would alias. What does
+/// not vary along y is fast enough at the final count, and its preview asks for the same.
+fn preview_source_count(preset: PresetId, pitch_nm: Option<f64>) -> usize {
+    match preset {
+        PresetId::DenseLs | PresetId::IsoLine => final_source_count(preset, pitch_nm),
+        PresetId::ContactArray => SOURCES_CONTACT_PREVIEW,
+        PresetId::LineEnd | PresetId::LShape => SOURCES_2D_PREVIEW,
+    }
+}
+
+/// The source points to ask for, and the grade of the image they give.
+///
+/// The grade is decided by the counts that are asked for, not by the counts
+/// [`source_points`] returns, which differ a little from shape to shape.
+fn sampling(preset: PresetId, pitch_nm: Option<f64>, quality: Quality) -> (usize, Quality) {
+    let full = final_source_count(preset, pitch_nm);
+    match quality {
+        Quality::Final => (full, Quality::Final),
+        Quality::Preview => {
+            let count = preview_source_count(preset, pitch_nm);
+            let grade = if count == full {
+                Quality::Final
+            } else {
+                Quality::Preview
+            };
+            (count, grade)
+        }
+    }
+}
+
 /// Build the grid, mask and source of a validated scenario.
-fn layout(s: &Scenario, optics: &OpticalConditions) -> Result<Layout, Vec<Violation>> {
+fn layout(
+    s: &Scenario,
+    optics: &OpticalConditions,
+    quality: Quality,
+) -> Result<Layout, Vec<Violation>> {
     let control = |f: ParamField| {
         controls_of(s.preset)
             .iter()
@@ -809,7 +866,7 @@ fn layout(s: &Scenario, optics: &OpticalConditions) -> Result<Layout, Vec<Violat
             (grid, mask, dims)
         }
     };
-    let count = final_source_count(s.preset, dims.pitch_nm);
+    let (count, quality) = sampling(s.preset, dims.pitch_nm, quality);
     let cutoff_pitch_nm = is_periodic(s.preset).then(|| {
         let [x, y] = optics.cutoff_pitches_nm();
         // Dense lines repeat along x only.
@@ -824,6 +881,7 @@ fn layout(s: &Scenario, optics: &OpticalConditions) -> Result<Layout, Vec<Violat
         sources: source_points(optics, count),
         dims,
         cutoff_pitch_nm,
+        quality,
     })
 }
 
@@ -835,7 +893,7 @@ pub fn mask_of(s: &Scenario) -> Result<Mask, Vec<Violation>> {
     if !violations.is_empty() {
         return Err(violations);
     }
-    layout(s, &optics_of(s)).map(|l| l.mask)
+    layout(s, &optics_of(s), Quality::Final).map(|l| l.mask)
 }
 
 /// Compute the aerial image of a scenario, or return its violations.
@@ -859,16 +917,22 @@ impl ImageSampler {
     }
 }
 
-/// [`simulate`]의 결과와 같은 영상을 읽는 [`ImageSampler`].
-pub fn simulate_with_sampler(s: &Scenario) -> Result<(SimOutput, ImageSampler), Vec<Violation>> {
-    let Computed { out, band, .. } = compute(s)?;
+/// 등급을 받는 [`simulate`]. 결과의 영상을 읽는 [`ImageSampler`]를 함께 돌려준다.
+/// [`Quality::Final`]이면 결과는 [`simulate`]의 것과 같다.
+///
+/// 등급은 광원점 수만 바꾼다. 격자, 업샘플, 극값 다듬기(C-13), 마스크 래스터는 같다.
+pub fn simulate_with_sampler(
+    s: &Scenario,
+    quality: Quality,
+) -> Result<(SimOutput, ImageSampler), Vec<Violation>> {
+    let Computed { out, band, .. } = compute(s, quality)?;
     let tile_nm = out.meta.tile_nm;
     Ok((out, ImageSampler { band, tile_nm }))
 }
 
 /// [`simulate`]의 결과와 극값을 구한 과정의 진단(C-13). 테스트가 진단을 읽는다.
 pub fn simulate_with_extrema(s: &Scenario) -> Result<(SimOutput, Extrema), Vec<Violation>> {
-    compute(s).map(|c| (c.out, c.extrema))
+    compute(s, Quality::Final).map(|c| (c.out, c.extrema))
 }
 
 /// 검사용이다. 운영 경로와 전수 다듬기를 같은 영상에서 비교한다.
@@ -880,7 +944,7 @@ pub fn simulate_with_extrema(s: &Scenario) -> Result<(SimOutput, Extrema), Vec<V
 pub fn simulate_with_extrema_audit(
     s: &Scenario,
 ) -> Result<(SimOutput, Extrema, Extrema), Vec<Violation>> {
-    let c = compute(s)?;
+    let c = compute(s, Quality::Final)?;
     let exhaustive = c.band.extrema_exhaustive(&c.out.aerial, DISPLAY_UPSAMPLE);
     Ok((c.out, c.extrema, exhaustive))
 }
@@ -893,7 +957,7 @@ struct Computed {
 }
 
 /// 세 `simulate` 함수가 함께 쓰는 계산.
-fn compute(s: &Scenario) -> Result<Computed, Vec<Violation>> {
+fn compute(s: &Scenario, quality: Quality) -> Result<Computed, Vec<Violation>> {
     let violations = validate(s);
     if !violations.is_empty() {
         return Err(violations);
@@ -905,7 +969,8 @@ fn compute(s: &Scenario) -> Result<Computed, Vec<Violation>> {
         sources,
         dims,
         cutoff_pitch_nm,
-    } = layout(s, &optics)?;
+        quality,
+    } = layout(s, &optics, quality)?;
     let (nx, ny) = (grid.nx(), grid.ny());
     // 표시 격자, 기준점 값, 극값은 모두 이 객체 하나에서 나온다(C-13).
     let band = if s.preset == PresetId::ContactArray {
@@ -940,6 +1005,7 @@ fn compute(s: &Scenario) -> Result<Computed, Vec<Violation>> {
             pixel_nm: px,
             display_pixel_nm: px / DISPLAY_UPSAMPLE as f64,
             source_points: sources.len(),
+            quality,
             boundary: boundary_of(s.preset),
             tone: tone_of(s.preset),
             anchor_nm: [0.0, 0.0],
@@ -979,7 +1045,7 @@ mod tests {
     fn the_sampler_reads_the_same_image_as_the_stats_and_the_display_grid_c13() {
         for info in preset_catalog() {
             let s = Scenario::of(info.id);
-            let (out, sampler) = simulate_with_sampler(&s).unwrap();
+            let (out, sampler) = simulate_with_sampler(&s, Quality::Final).unwrap();
             assert_eq!(sampler.sample(0.0, 0.0), Some(out.stats.center));
 
             // 비대칭인 점들: 행과 열, 부호가 뒤바뀌면 L 형상에서 값이 다르다.

@@ -101,7 +101,12 @@ describe("worker 초기화", () => {
     await expect(
       Promise.resolve(
         scope.onmessage?.({
-          data: { type: "compute", seq: 1, scenario: { preset: "dense_ls" } },
+          data: {
+            type: "compute",
+            seq: 1,
+            scenario: { preset: "dense_ls" },
+            quality: "final",
+          },
         } as MessageEvent<WorkerRequest>),
       ),
     ).resolves.toBeUndefined();
@@ -121,6 +126,7 @@ describe("worker의 한 점 읽기", () => {
       type: "compute",
       seq: 3,
       scenario: { preset: "dense_ls" },
+      quality: "final",
     });
     wasm.sample_aerial.mockReturnValueOnce(0.25).mockReturnValueOnce(undefined);
     await send(scope, { type: "sample", seq: 3, xNm: 1, yNm: -2 });

@@ -50,7 +50,9 @@ ctx.onmessage = async (e) => {
       ctx.postMessage({ type: "sample", seq, sample: { xNm, yNm, value } });
       return;
     }
-    const result = compute(msg.scenario) as ComputeResult;
+    const result = compute(msg.scenario, {
+      quality: msg.quality,
+    }) as ComputeResult;
     imageSeq = msg.seq;
     const transfer: Transferable[] = [];
     if (result.ok) {

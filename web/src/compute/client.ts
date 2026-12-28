@@ -4,6 +4,7 @@ import type {
   ComputeResult,
   OpticsInfo,
   PresetInfo,
+  Quality,
   Scenario,
   WorkerRequest,
   WorkerResponse,
@@ -90,9 +91,10 @@ export class ComputeClient {
     };
   }
 
-  request(scenario: Scenario): void {
+  /** 등급도 요청에 담긴다. 워커를 다시 만들거나 retry()할 때는 마지막 요청의 등급으로 계산한다. */
+  request(scenario: Scenario, quality: Quality = "final"): void {
     this.seq += 1;
-    this.last = { type: "compute", seq: this.seq, scenario };
+    this.last = { type: "compute", seq: this.seq, scenario, quality };
     // 엔진을 못 불러온 상태(failed)에서는 retry()가 올 때까지 여기에 남는다.
     this.waiting.compute = this.last;
 

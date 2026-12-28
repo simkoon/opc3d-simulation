@@ -65,6 +65,7 @@ GitHub Actions의 `verify` job과 같은 순서(`cargo fmt`, `clippy`, `cargo te
 - **통계 칸의 최소·최대 강도는 타일 전체 극값을 구한 값이다.** 표시 격자 표본의 극값이 아니라, 패턴 중심 강도와 같은 대역 제한 영상의 계산 타일 전체 극값이다. 정의의 정본은 [docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-13이다. 최소 <= 중심 <= 최대는 구성상 성립하고, 거친 스캔점(다섯 프리셋의 컨트롤마다 로그 간격 8개 값의 조합, 프리셋마다 많아야 60개)과 색 범위 항목의 패턴 탐색이 계산한 점에서의 확인이 `preset_scan.stats_order`에 있다. 정확도는 오라클 시나리오 11개에서 잰 것이다(`stats_extrema.*`). 접점 배열의 네 치수에서는 f64 기준 구현의 극값과도 비교한다(`contact_hard_points_*`). 극값을 구할 때 쓰는 건너뛰기와 주기 축소는 추정과 근사이며, 거친 스캔점 전부에서 전수 다듬기와 비교한 가장 큰 차가 `preset_scan.pruned_vs_exhaustive_max`에 있다. 다듬는 후보 수에는 상한이 있고, 오라클 시나리오 11개와 색 범위 스캔이 계산하는 점에서 거기에 닿지 않음을 테스트가 매번 확인한다. 허용 범위에는 상한에 닿는 치수도 있다(예: 접점 배열 피치 880 nm, CD 10 nm). 앱 화면은 상한에 닿았는지를 보이지 않고, 그런 두 치수에서 값이 전수 다듬기와 같은지는 `preset_scan.capped_points_vs_exhaustive_max`에 있다. 위에 적은 점들 밖의 치수에서 정확도, 건너뛰기·주기 축소의 영향, 상한은 테스트가 확인하지 않는다.
 - **읽기값의 강도는 통계 칸과 같은 영상에서 읽는다.** 포인터나 방향키로 고른 점의 강도를 코어가 대역 제한 보간으로 계산한다. 그래서 기준점의 읽기값은 "패턴 중심 강도"와 같다. 마스크의 투과율 읽기값은 표시 격자 래스터의 양선형 보간이다.
 - **광원 구적 오차는 조건에 따라 허용오차에 가깝다.** 광원은 점으로 나눠 더한다. 점 수는 y 방향으로 변하지 않는 마스크가 약 6120개, 접점 배열이 약 6120개(피치 480 nm 초과) 또는 12288개, 라인 엔드와 L 형상이 약 1140개다. 132개 시험 조건에서 조밀한 풀이와의 가장 큰 차는 3.8e-3이고 허용오차는 4e-3이다(`quadrature_*`, [docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-12). 시험점 사이의 조건은 재지 않았다. 조밀한 기준도 완전히 수렴하지 않아서, 기준의 점 수를 바꾸면 이 차가 조건에 따라 1e-3 넘게 달라진다(한 번 잰 값). 산술 오차가 아니라 구적 자체의 오차다.
+- **값을 끄는 동안의 영상은 광원점을 줄인 미리보기다.** 콘택 어레이는 768개, 라인 엔드와 L 형상은 192개의 광원점을 요청한다(밀집 L/S와 고립 라인은 최종이 충분히 빨라 미리보기가 없다). 시험한 210개 조건에서 최종 영상과의 가장 큰 차는 1.9e-2이고, 한도는 색 다섯 칸(5 × 1.2 / 255)이다(`preview_vs_final_*`, C-12). 시험점 사이의 조건은 재지 않았다. 화면은 미리보기를 "미리보기"로 표시하고, 손을 놓으면 최종 결과로 바꾼다. 아래의 계산 시간 표는 최종 계산의 것이다.
 - **허용오차는 느슨한 것이 있다.** 골든 비교의 상대 허용오차 1e-4는 실측 최대 차의 약 87배다. 이 허용오차로도 틀린 규약을 걸러내는지는 `golden_mutation.*`가 따로 보인다. x 방향 거울 뒤집기만은 이 뱅크가 x 대칭이라 골든으로 구별되지 않고, x 방향은 `invariances_direction`이 지킨다. 각 허용오차를 정한 근거는 [docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-12에 있다.
 
 ### 다시 돌리기
@@ -84,7 +85,7 @@ node scripts/update-readme-validation.mjs --check                               
 
 표는 `scripts/update-readme-validation.mjs`가 `target/validation/summary.json`에서 만든다. 손으로 고치지 않는다. 실측값은 유효숫자 2자리이고 기계마다 끝자리가 다를 수 있어서, CI는 항목 id와 허용오차만 요약과 비교한다.
 
-#### 통과 기준 (118개)
+#### 통과 기준 (120개)
 
 | 항목 | 요구사항 | 측정량 | 허용오차 | 실측값 | 근거 |
 |---|---|---|---|---|---|
@@ -125,7 +126,7 @@ node scripts/update-readme-validation.mjs --check                               
 | `invariances_direction_mirror_about_centre` | PHYS-05 | max \|I(c + u, c + v) - I(c - u, c + v)\| and the y analogue, c = (300, 150) | ≤ 1e-5 | 2.4e-7 | O-4(a) about the rectangle's own centre; f32 rounding |
 | `invariances_symmetry_contact` | PHYS-05 | max asymmetry of the contact image (x flip, y flip, transpose) | ≤ 1e-6 | 2.3e-10 | O-4(a): D4-closed source and pixel-centre sampling make the image symmetric |
 | `invariances_symmetry_line` | PHYS-05 | max asymmetry of the line image (x flip, y flip) | ≤ 1e-6 | 1.2e-7 | O-4(a): D4-closed source and pixel-centre sampling make the image symmetric |
-| `invariances_translation` | PHYS-05 | max \|I_shifted(x + d) - I_base(x)\| over 32 random shifts, off-grid d in +-20 nm | ≤ 1e-5 | 3e-7 | O-4(b): a spectrum phase moves the image by exactly the shift |
+| `invariances_translation` | PHYS-05 | max \|I_shifted(x + d) - I_base(x)\| over 32 random shifts, off-grid d in +-20 nm | ≤ 1e-5 | 1.8e-7 | O-4(b): a spectrum phase moves the image by exactly the shift |
 | `invariances_translation_control` | PHYS-05 | max \|I_shifted(x) - I_base(x)\| for a 7.3 nm shift (the image must move) | ≥ 1e-2 | 0.11 | negative control of O-4(b) |
 | `mask_tone_complement` | PHYS-05 | max \|a_bright(k) + a_dark(k)\| over five non-DC harmonics | ≤ 1e-6 | 0 | C-07: the two tones are complements, so non-DC coefficients differ by sign |
 | `mask_tone_dc` | PHYS-05 | max \|DC - area fraction\| of a bright (1 - f) and a dark (f) mask, f = 2800/14400 | ≤ 1e-6 | 2.6e-8 | C-07: bright field is background 1 with chrome 0, dark field background 0 with holes 1 |
@@ -166,6 +167,8 @@ node scripts/update-readme-validation.mjs --check                               
 | `preset_scan.pruned_vs_exhaustive_max` | IMG-03 | largest \|operating - exhaustive\| of stats.min and stats.max over 164 coarse scan points (clear field = 1); worst at DenseLs, pitch 200 nm, CD 35 nm | ≤ 1e-5 | 6e-8 | 거친 스캔점 전부에서 운영 경로(주기 축소, 건너뛰기, 후보 상한)의 극값을 전수 다듬기(타일 전체의 모든 후보를 다듬는다. 건너뛰기와 상한이 없고 축 불변만 쓴다)와 비교했다. 스캔점 사이의 치수는 비교하지 않았다 |
 | `preset_scan.search_reaches_known_peak` | IMG-03 | largest stats.max where the pattern searches from the three brightest coarse contact-array points stopped (1.115065 at ContactArray, pitch 984 nm, CD 593 nm) minus stats.max at the known point of the code review (1.113822 at ContactArray, pitch 1000 nm, CD 590 nm) | ≥ -1e-6 | 1.2e-3 | 다섯 프리셋의 허용 치수 범위를 로그 간격 8값(컨트롤마다)으로 훑고, 프리셋마다 가장 밝은 세 점에서 1 nm까지 좌표 패턴 탐색으로 좁힌 결정적 스캔. 그 사이의 모든 치수를 계산한 것은 아니다. 탐색 최댓값은 거친 스캔점에서 출발한 탐색이 멈춘 점들의 최댓값이고, 알려진 점은 탐색의 시작점으로도 탐색 최댓값에도 넣지 않았다 |
 | `preset_scan.stats_order` | IMG-03 | largest max(min - center, center - max) over 164 coarse scan points, 292 pattern-search points and 1 known point; worst at DenseLs, pitch 60 nm, CD 10 nm | ≤ 1e-6 | 0 | 다섯 프리셋의 허용 치수 범위를 로그 간격 8값(컨트롤마다)으로 훑고, 프리셋마다 가장 밝은 세 점에서 1 nm까지 좌표 패턴 탐색으로 좁힌 결정적 스캔. 그 사이의 모든 치수를 계산한 것은 아니다 |
+| `preview_vs_final_2d` | APP-02 | max \|preview - final\| over 105 conditions; worst at L 90, annular 0.00/0.95, NA 1.35, z 200 (S 192) | ≤ 2.352941176470588e-2 | 0.016 | C-12: five colour steps of the 0 to 1.2 scale, whole display image |
+| `preview_vs_final_contact` | APP-02 | max \|preview - final\| over 105 conditions; worst at contact 414/311, annular 0.00/0.95, NA 1.35, z 200 (S 768) | ≤ 2.352941176470588e-2 | 0.019 | C-12: five colour steps of the 0 to 1.2 scale, whole display image |
 | `quadrature_convergence_contact_120_60_dark` | PHYS-05 | max \|engine (S = 12288) - f64 reference (S = 34560)\| at 9 points, contact_120_60_dark | ≤ 4e-3 | 1.3e-4 | C-12: the engine's source count for this mask against a reference with far more points |
 | `quadrature_convergence_dense_ls_120_60` | PHYS-05 | max \|engine (S = 6120) - f64 reference (S = 34560)\| at 54 points, dense_ls_120_60 | ≤ 4e-3 | 1.2e-4 | C-12: the engine's source count for this mask against a reference with far more points |
 | `quadrature_convergence_isolated_line_60` | PHYS-05 | max \|engine (S = 6120) - f64 reference (S = 34560)\| at 64 points, isolated_line_60 | ≤ 4e-3 | 2.8e-4 | C-12: the engine's source count for this mask against a reference with far more points |
@@ -258,8 +261,8 @@ node scripts/update-readme-validation.mjs --check                               
 | 프리셋 | 광원점 수 | 중앙값(ms) |
 |---|---|---|
 | `dense_ls` | 6120 | 3 |
-| `iso_line` | 6120 | 10 |
-| `line_end` | 1140 | 123 |
-| `contact_array` | 12288 | 2 |
-| `l_shape` | 1140 | 124 |
+| `iso_line` | 6120 | 9 |
+| `line_end` | 1140 | 104 |
+| `contact_array` | 12288 | 3 |
+| `l_shape` | 1140 | 102 |
 <!-- validation:end -->

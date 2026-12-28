@@ -143,7 +143,7 @@ describe("compute의 계산 등급", () => {
   it("느린 패턴의 미리보기는 광원점이 적고 스스로 preview라고 말한다", () => {
     const low = mustBeOk(compute(l, { quality: "preview" }));
     expect(low.meta.quality).toBe("preview");
-    expect(low.meta.source_points).toBe(140);
+    expect(low.meta.source_points).toBe(192);
     expect(low.aerial.length).toBe(mustBeOk(compute(l)).aerial.length);
   });
 

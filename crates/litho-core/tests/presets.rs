@@ -1184,8 +1184,8 @@ mod quality {
             (PresetId::DenseLs, 6120, Quality::Final),
             (PresetId::IsoLine, 6120, Quality::Final),
             (PresetId::ContactArray, 768, Quality::Preview),
-            (PresetId::LineEnd, 140, Quality::Preview),
-            (PresetId::LShape, 140, Quality::Preview),
+            (PresetId::LineEnd, 192, Quality::Preview),
+            (PresetId::LShape, 192, Quality::Preview),
         ] {
             let m = preview(&default_of(p)).meta;
             assert_eq!((m.source_points, m.quality), (count, grade), "{p:?}");

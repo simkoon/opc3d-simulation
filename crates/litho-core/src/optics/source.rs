@@ -82,6 +82,21 @@ pub const CONTACT_FINE_PITCH_MAX_NM: f64 = 480.0;
 /// Largest error 3.5e-3: L width 90, conventional 0.95, NA 1.35, defocus 200 nm.
 pub const SOURCES_2D: usize = 1152;
 
+// Source points of the preview, the image shown while a setting is being dragged (P-02).
+// Only the masks whose final image is too slow to follow a drag have one. The error is
+// measured against the final image, not against a dense solve (C-12, `PREVIEW_ABS`).
+
+/// Preview of a contact array, at any pitch.
+///
+/// Largest error against the final image 1.9e-2: pitch 414 CD 311, ring 0/0.95, NA 1.35,
+/// defocus 200 nm.
+pub const SOURCES_CONTACT_PREVIEW: usize = 768;
+/// Preview of the line end and the L shape.
+///
+/// Largest error against the final image 1.6e-2: L width 90, conventional 0.95, NA 1.35,
+/// defocus 200 nm. 144 points missed the limit of `PREVIEW_ABS` there (2.4e-2).
+pub const SOURCES_2D_PREVIEW: usize = 192;
+
 /// Equal-area ring midpoint quadrature of an annulus `[sigma_in, sigma_out]`.
 ///
 /// Ring `j` has radius `sqrt(sin^2 + (j + 1/2)/n_r (sout^2 - sin^2))` and its

@@ -1376,28 +1376,46 @@ mod quadrature {
 /// 점 수는 C-08이다.
 mod preview {
     use super::*;
-    use litho_core::{
-        OpticsInput, PresetId, Quality, Scenario, simulate, simulate_with_sampler,
-    };
+    use litho_core::{OpticsInput, PresetId, Quality, Scenario, simulate, simulate_with_sampler};
 
     /// (이름, 프리셋, 피치, CD)
     type Case = (&'static str, PresetId, Option<f64>, f64);
 
-    const CONTACTS: [Case; 4] = [
+    const CONTACTS: [Case; 5] = [
         ("contact 172/95", PresetId::ContactArray, Some(172.0), 95.0),
-        ("contact 955/525", PresetId::ContactArray, Some(955.0), 525.0),
-        ("contact 955/480", PresetId::ContactArray, Some(955.0), 480.0),
+        (
+            "contact 955/525",
+            PresetId::ContactArray,
+            Some(955.0),
+            525.0,
+        ),
+        (
+            "contact 955/480",
+            PresetId::ContactArray,
+            Some(955.0),
+            480.0,
+        ),
         ("contact 120/60", PresetId::ContactArray, Some(120.0), 60.0),
+        // 넓게 훑었을 때 미리보기 오차가 가장 컸던 콘택.
+        (
+            "contact 414/311",
+            PresetId::ContactArray,
+            Some(414.0),
+            311.0,
+        ),
     ];
-    const PLANES: [Case; 4] = [
+    const PLANES: [Case; 5] = [
         ("L 90", PresetId::LShape, None, 90.0),
         ("L 60", PresetId::LShape, None, 60.0),
         ("line end 60/100", PresetId::LineEnd, None, 60.0),
         ("line end 90/100", PresetId::LineEnd, None, 90.0),
+        // 넓게 훑었을 때 미리보기 오차가 가장 컸던 라인 엔드.
+        ("line end 400/100", PresetId::LineEnd, None, 400.0),
     ];
     /// (이름, 형태, 안쪽 시그마, 바깥쪽 시그마)
-    const LIGHTS: [(&str, SourceShape, f64, f64); 6] = [
+    const LIGHTS: [(&str, SourceShape, f64, f64); 7] = [
         ("annular 0.70/0.90", SourceShape::Annular, 0.7, 0.9),
+        ("annular 0.00/0.95", SourceShape::Annular, 0.0, 0.95),
         ("disc 0.95", SourceShape::Conventional, 0.0, 0.95),
         ("disc 0.30", SourceShape::Conventional, 0.0, 0.30),
         ("dipole X", SourceShape::DipoleX, 0.7, 0.9),
@@ -1442,7 +1460,10 @@ mod preview {
                     assert_eq!(low.meta.quality, Quality::Preview, "{name} {light}");
                     let error = max_diff(&low.aerial, &full.aerial);
                     let label = format!("{name}, {light}, NA {na}, z {z}");
-                    println!("{id} | {label} | S {} | {error:.3e}", low.meta.source_points);
+                    println!(
+                        "{id} | {label} | S {} | {error:.3e}",
+                        low.meta.source_points
+                    );
                     conditions += 1;
                     if error > tol::PREVIEW_ABS {
                         over.push(format!("{label}: {error:.3e}"));

@@ -82,6 +82,13 @@ pub const SPECTRUM_VS_RASTER_REL: f64 = 5e-4;
 /// 44 times the measurement, so it is tightened to 2e-4 (8.7 times); C-12.
 pub const RASTER_PATH_AERIAL_ABS: f64 = 2e-4;
 
+/// Preview image against the final image of the same scenario, absolute, over the whole
+/// display image. Five steps of the 256-colour scale that spans 0 to 1.2
+/// (`web/src/render/lut.ts`): a limit the preview was given, not a multiple of a
+/// measurement. A condition over it is met by more preview points in
+/// `optics/source.rs`, not by widening it; C-12.
+pub const PREVIEW_ABS: f64 = 5.0 * 1.2 / 255.0;
+
 /// 보고한 `stats.min`/`stats.max` 대 조밀 재표본 오라클의 절대 차(clear field = 1),
 /// 오라클 시나리오 11개에서 잰다. 값의 근거: 화면에 보이는 소수 넷째 자리 단위
 /// 1e-4의 10분의 1이고 C-12의 f32 대 f64 상한 1e-5와 같다. 실측값은 요약의

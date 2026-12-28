@@ -27,8 +27,8 @@ pub use optics::{OpticalConditions, SourcePoint, SourceShape, annular_points, so
 pub use optics::{defocus_phase, pupil_contains};
 pub use presets::{
     Boundary, ControlSpec, CutoffPitch, Dims, ImageSampler, Meta, MetaOptics, OpticsInfo,
-    OpticsInput, PresetId, PresetInfo, Scenario, ShapeGroup, ShapeInfo, SimOutput, Stats, Tone,
-    Unit, mask_of, optics_catalog, preset_catalog, simulate, simulate_with_extrema,
+    OpticsInput, PresetId, PresetInfo, Quality, Scenario, ShapeGroup, ShapeInfo, SimOutput, Stats,
+    Tone, Unit, mask_of, optics_catalog, preset_catalog, simulate, simulate_with_extrema,
     simulate_with_extrema_audit, simulate_with_sampler, validate,
 };
 pub use rustfft::num_complex::{Complex32, Complex64};

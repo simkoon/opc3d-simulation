@@ -22,9 +22,10 @@ opt-level = 3
 [profile.test]
 opt-level = 3
 
-# WASM 번들 전용. 크기 예산(.wasm <= 1.5MB)을 위해 opt-level "s".
+# WASM 번들 전용. 계산 시간을 위해 opt-level 3. 크기 예산(.wasm <= 1.5MB)은
+# web/src/compute/wasm.size.test.ts가 지킨다.
 [profile.wasm-release]
 inherits = "release"
-opt-level = "s"
+opt-level = 3
 lto = true
 codegen-units = 1

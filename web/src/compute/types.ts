@@ -102,6 +102,12 @@ export interface CutoffPitch {
   y: number | null;
 }
 
+/**
+ * 계산의 등급. 요청에서는 바라는 것이고, 결과의 `meta.quality`는 실제로 계산한 것이다. 줄일
+ * 광원점이 없는 패턴은 preview를 요청해도 final이 온다.
+ */
+export type Quality = "preview" | "final";
+
 export interface Meta {
   preset: PresetId;
   dims: {
@@ -115,6 +121,7 @@ export interface Meta {
   pixel_nm: number;
   display_pixel_nm: number;
   source_points: number;
+  quality: Quality;
   boundary: "periodic" | "window";
   tone: "bright_field" | "dark_field";
   anchor_nm: [number, number];
@@ -166,6 +173,7 @@ export type ComputeRequest = {
   type: "compute";
   seq: number;
   scenario: Scenario;
+  quality: Quality;
 };
 
 /** 계산된 영상의 한 점(웨이퍼 nm)을 읽는 요청. seq는 그 영상을 만든 compute의 번호다. */
