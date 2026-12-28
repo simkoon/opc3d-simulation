@@ -113,6 +113,8 @@ export const ko = {
   "view.caption.full": (p: { tx: string; ty: string }) =>
     `계산 타일 ${p.tx} × ${p.ty} nm 전체 표시`,
   "view.boundary.window": "점선 = 계산 윈도 경계",
+  "view.caption.verified": (p: { half: string }) =>
+    `가운데 ±${p.half}\u00a0nm까지만 검증했습니다.`,
   "view.boundary.periodic": "점선 = 주기 경계(바깥은 같은 패턴이 반복됩니다)",
   "view.minimap_aria": "계산 타일 안에서 지금 표시 중인 영역",
   "preset.group": "패턴 선택",

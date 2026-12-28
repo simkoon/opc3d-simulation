@@ -10,9 +10,16 @@ import { focusRing } from "./ParamRow";
 export const toggleItemClass = `press h-11 min-w-11 cursor-pointer border border-line-control bg-panel px-4 py-0 text-body font-semibold text-ink hover:bg-raised data-[state=on]:border-accent data-[state=on]:bg-accent data-[state=on]:text-on-accent data-[state=on]:hover:bg-accent compact:h-7 ${focusRing}`;
 
 /**
+ * 고립 패턴에서 검증한 가운데 영역의 반폭(nm). 코어의 `ISOLATED_HALF_WINDOW_NM`(C-10)이고
+ * presets.spec이 화면의 문장을 그 값과 견준다.
+ */
+const VERIFIED_HALF_NM = 600;
+
+/**
  * 본문 맨 위의 한 줄. 두 패널이 공유하는 표시 영역을 바꾼다(관심 영역 또는 계산 타일 전체).
  * 타일 크기와 표시 크기는 결과 메타와 표시 영역에서만 온다. 휠, 드래그, 핀치 확대는 없다(D-03).
- * 계산되지 않음 상태에서 캡션의 크기는 마지막 유효 결과의 것이라고 글자로 덧붙인다.
+ * 계산되지 않음 상태에서 캡션의 크기는 마지막 유효 결과의 것이라고 글자로 덧붙인다. 고립 패턴의
+ * 타일 전체를 볼 때는 검증한 범위를 함께 적는다.
  */
 export function ViewToolbar() {
   const viewMode = useSimStore((s) => s.viewMode);
@@ -75,6 +82,13 @@ export function ViewToolbar() {
       <div className="flex min-w-0 flex-wrap gap-x-4 text-label text-ink-secondary">
         <span data-testid="tile-caption">{caption}</span>
         <span data-testid="boundary-caption">{boundary}</span>
+        {viewMode === "full" && meta?.boundary === "window" && (
+          <span data-testid="verified-caption">
+            {t("view.caption.verified", {
+              half: formatLength(VERIFIED_HALF_NM),
+            })}
+          </span>
+        )}
         {stale && meta && (
           <span data-testid="tile-caption-stale">{t("stats.stale")}</span>
         )}

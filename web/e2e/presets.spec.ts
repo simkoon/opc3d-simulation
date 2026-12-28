@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { ko } from "../src/i18n/ko";
 
@@ -286,5 +287,77 @@ test("화면 배율이 바뀌면 크기가 그대로여도 히트맵을 새 배�
       (window as unknown as { __scaleChanged: () => void }).__scaleChanged(),
     );
     await expect.poll(ratio).toBeCloseTo(scale, 1);
+  }
+});
+
+/** 코어가 보장하는 가운데 영역의 반폭(C-10). 화면의 문장이 이 값과 어긋나면 안 된다. */
+const VERIFIED_HALF_NM = Number(
+  /ISOLATED_HALF_WINDOW_NM: f64 = ([\d.]+);/.exec(
+    readFileSync(
+      new URL("../../crates/litho-core/src/grid.rs", import.meta.url),
+      "utf8",
+    ),
+  )?.[1],
+);
+const ISOLATED: PresetId[] = ["iso_line", "line_end", "l_shape"];
+
+test("고립 패턴을 계산 타일 전체로 보면 검증한 범위를 말한다", async ({
+  page,
+}) => {
+  const sentence = ko["view.caption.verified"]({
+    half: String(VERIFIED_HALF_NM),
+  });
+  const caption = page.getByTestId("verified-caption");
+  for (const id of PRESETS) {
+    if (id !== "dense_ls") await selectPreset(page, id);
+    await page.getByTestId("view-roi").click();
+    await expect(caption, `${id} roi`).toHaveCount(0);
+    await page.getByTestId("view-full").click();
+    if (ISOLATED.includes(id)) {
+      await expect(caption, id).toHaveText(sentence);
+      await expect(caption, id).toBeVisible();
+    } else {
+      await expect(caption, id).toHaveCount(0);
+    }
+  }
+});
+
+test("검증 범위의 문장은 1280 x 720의 배치를 밀지 않고 좁은 화면에서 넘치지 않는다", async ({
+  page,
+}) => {
+  await selectPreset(page, "line_end");
+  const top = async () =>
+    (await page.getByTestId("plot-mask").boundingBox())?.y;
+  const roi = await top();
+  await page.getByTestId("view-full").click();
+  await expect(page.getByTestId("verified-caption")).toBeVisible();
+  expect(await top()).toBe(roi);
+  // 계산되지 않음의 "마지막 유효 결과"까지 붙어 글자가 가장 길 때도 같다.
+  const gap = page.getByTestId("control-gap-input");
+  await gap.fill("1");
+  await gap.press("Enter");
+  await expect(page.getByTestId("tile-caption-stale")).toBeVisible();
+  await expect(page.getByTestId("verified-caption")).toBeVisible();
+  expect(await top()).toBe(roi);
+
+  for (const size of [
+    { width: 360, height: 800 },
+    { width: 640, height: 360 },
+  ]) {
+    await page.setViewportSize(size);
+    const box = await page.getByTestId("verified-caption").boundingBox();
+    const at = `${size.width} x ${size.height}`;
+    expect(box, at).not.toBeNull();
+    expect((box?.x ?? 0) + (box?.width ?? 0), at).toBeLessThanOrEqual(
+      size.width,
+    );
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+      ),
+      at,
+    ).toBeLessThanOrEqual(0);
   }
 });
