@@ -66,7 +66,12 @@ test("(2) 프리셋을 바꾸고 치수를 되돌려도 NA는 남고 광학 되�
   await expect.poll(async () => (await stats(page)).join("|")).not.toBe(before);
   await expect(na).toHaveValue("1.20");
 
+  // 치수가 기본값이면 되돌리기는 aria-disabled라 누를 수 없다. 치수를 하나 바꾼 뒤에 되돌린다.
+  const cd = page.getByTestId("control-cd-input");
+  await cd.fill("61");
+  await cd.press("Enter");
   await page.getByTestId("controls-reset").click();
+  await expect(cd).toHaveValue("60");
   await expect(na).toHaveValue("1.20");
 
   await page.getByTestId("optics-reset").click();

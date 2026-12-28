@@ -14,31 +14,14 @@ import { Controls } from "./ui/Controls";
 import { EngineError } from "./ui/EngineError";
 import { buildFieldErrors, NotComputedBadge } from "./ui/ErrorText";
 import { Heatmap } from "./ui/Heatmap";
+import { Spinner } from "./ui/icons";
 import { OpticsControls } from "./ui/OpticsControls";
 import { PlotInteraction, PlotMarks } from "./ui/PlotInteraction";
-import { PlotPanel, TileBoundary, ToneTile } from "./ui/PlotPanel";
+import { MaskFacts, PlotPanel, TileBoundary } from "./ui/PlotPanel";
 import { PresetPicker } from "./ui/PresetPicker";
 import { Stats } from "./ui/Stats";
 import { VerifiedBadge } from "./ui/VerifiedBadge";
 import { ViewToolbar } from "./ui/ViewToolbar";
-
-function Spinner() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 16 16"
-      width="16"
-      height="16"
-      className="shrink-0 motion-safe:animate-spin"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-    >
-      <path d="M8 1.5a6.5 6.5 0 1 1-6.5 6.5" />
-    </svg>
-  );
-}
 
 export function App() {
   const status = useSimStore((s) => s.status);
@@ -173,7 +156,7 @@ export function App() {
                     }
                   />
                 }
-                below={<ToneTile tone={meta?.tone ?? null} />}
+                below={<MaskFacts tone={meta?.tone ?? null} />}
               />
               <PlotPanel
                 panel="aerial"

@@ -1,4 +1,5 @@
 import { t } from "../i18n/t";
+import { focusRing } from "./ParamRow";
 
 interface EngineErrorProps {
   kind: "failed" | "crashed";
@@ -25,7 +26,7 @@ export function EngineError({ kind, details, onRetry }: EngineErrorProps) {
         type="button"
         data-testid="engine-retry"
         onClick={onRetry}
-        className="h-10 self-start border border-accent bg-accent px-4 text-body font-semibold text-on-accent focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
+        className={`press h-11 cursor-pointer self-start rounded-sm border border-accent bg-accent px-4 text-body font-semibold text-on-accent motion-reduce:active:text-ink compact:h-7 ${focusRing}`}
       >
         {t("engine.failed.retry")}
       </button>

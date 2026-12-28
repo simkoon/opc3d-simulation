@@ -3,30 +3,9 @@ import { violationMessage } from "../i18n/errors";
 import { t } from "../i18n/t";
 import { useControlSpecs } from "../store/simStore";
 import type { FieldErrors } from "./Controls";
+import { WarningIcon } from "./icons";
 
 // 문장은 사전 템플릿과 코어가 준 숫자 params로만 만들고 React 텍스트 노드로 그린다(T-01-14).
-
-/** 색만으로 전달하지 않도록 오류 문장 앞에 붙는 경고 아이콘 */
-export function WarningIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 16 16"
-      width="16"
-      height="16"
-      className="shrink-0"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M8 1.5 15 14H1L8 1.5Z" />
-      <path d="M8 6v4" />
-      <circle cx="8" cy="11.9" r="0.4" fill="currentColor" />
-    </svg>
-  );
-}
 
 /** 입력의 aria-describedby가 가리키는 오류 문장의 id */
 export const errorTextId = (field: ParamField): string =>
@@ -45,13 +24,16 @@ export function ErrorText({
     <div
       id={errorTextId(field)}
       data-testid={`control-${field}-error`}
-      className="flex flex-col gap-1 text-body text-error"
+      className="flex flex-col gap-1 pb-1 text-body text-error"
     >
       {violations.map((v, i) => (
         // 코어가 준 순서가 곧 순서이고 목록이 바뀌면 통째로 다시 그린다.
         // biome-ignore lint/suspicious/noArrayIndexKey: 위반에는 안정 id가 없다
         <p key={i} className="m-0 flex gap-1">
-          <WarningIcon />
+          {/* 첫 줄의 글자 높이에 아이콘을 맞춘다. */}
+          <span className="flex h-5 shrink-0 items-center">
+            <WarningIcon />
+          </span>
           <span>{violationMessage(v, specs)}</span>
         </p>
       ))}

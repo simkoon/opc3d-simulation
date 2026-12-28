@@ -7,7 +7,7 @@ import {
 } from "../render/view";
 
 /** 미니맵 SVG의 한 변(px) */
-export const MINIMAP_SIZE_PX = 32;
+export const MINIMAP_SIZE_PX = 28;
 const MARGIN_PX = 2;
 
 interface MinimapProps {
@@ -16,7 +16,7 @@ interface MinimapProps {
 }
 
 /**
- * 계산 타일 안에서 지금 표시 중인 영역을 보여 주는 32px 지도. 타일 사각형은 1px 테두리,
+ * 계산 타일 안에서 지금 표시 중인 영역을 보여 주는 28px 지도. 타일 사각형은 1px 테두리,
  * 표시 영역은 accent 테두리다. 전체 보기에서는 두 사각형이 겹친다. 위치는 보기 전환으로 움직이지 않는다.
  */
 export function Minimap({ view, meta }: MinimapProps) {

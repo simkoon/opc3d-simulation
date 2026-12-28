@@ -1,0 +1,88 @@
+import type { ReactNode } from "react";
+import type { PresetId } from "../compute/types";
+
+// 인라인 SVG 아이콘(24 x 24, currentColor). 이름은 늘 옆 글자나 aria-label이 주므로 보조 기술에서
+// 뺀다. 아이콘 라이브러리를 쓰지 않는다.
+
+/** 프리셋 아이콘의 모양. 16 x 16 격자에 그린 채운 도형이고 가운데로 옮겨 쓴다(시안 001). */
+const PRESET_PATHS: Record<PresetId, string> = {
+  // 세로 막대 셋
+  dense_ls: "M1 0h3v16H1zM7 0h3v16H7zM13 0h3v16h-3z",
+  // 세로 막대 하나
+  iso_line: "M6 0h4v16H6z",
+  // 끝을 마주 본 세로 막대 둘
+  line_end: "M6 0h4v6H6zM6 10h4v6H6z",
+  // 사각형 2 x 2
+  contact_array: "M1 1h5v5H1zM10 1h5v5h-5zM1 10h5v5H1zM10 10h5v5h-5z",
+  // L자
+  l_shape: "M3 0h4v12h9v4H3z",
+};
+
+export function PresetIcon({ id }: { id: PresetId }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      width="24"
+      height="24"
+      className="shrink-0"
+      fill="currentColor"
+    >
+      <path transform="translate(4 4)" d={PRESET_PATHS[id]} />
+    </svg>
+  );
+}
+
+/** 선 아이콘. 16px로 보이고 선 두께도 2px다. 안의 좌표는 16 x 16이다. */
+function LineIcon({
+  className,
+  children,
+}: {
+  className: string;
+  children: ReactNode;
+}) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      width="16"
+      height="16"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <g transform="scale(1.5)">{children}</g>
+    </svg>
+  );
+}
+
+export function CheckIcon() {
+  return (
+    <LineIcon className="shrink-0 text-accent">
+      <path d="M3 8.5l3.2 3.2L13 4.8" />
+    </LineIcon>
+  );
+}
+
+/** 색만으로 전달하지 않도록 오류 문장 앞에 붙는 경고 아이콘 */
+export function WarningIcon() {
+  return (
+    <LineIcon className="shrink-0">
+      <path d="M8 1.5 15 14H1L8 1.5Z" />
+      <path d="M8 6v4" />
+      <circle cx="8" cy="11.9" r="0.4" fill="currentColor" />
+    </LineIcon>
+  );
+}
+
+/** 계산 중 표시. 움직임 줄이기에서는 멈추고 옆 글자가 남는다. */
+export function Spinner() {
+  return (
+    <LineIcon className="shrink-0 motion-safe:animate-spin">
+      <path d="M8 1.5a6.5 6.5 0 1 1-6.5 6.5" />
+    </LineIcon>
+  );
+}

@@ -2,7 +2,7 @@ import { fieldKey } from "../i18n/fields";
 import { t } from "../i18n/t";
 import { scenarioOptic, useSimStore } from "../store/simStore";
 import type { FieldErrors } from "./Controls";
-import { focusRing, ParamRow, ParamRowSkeleton } from "./ParamRow";
+import { ParamRow, ParamRowSkeleton, SectionHeading } from "./ParamRow";
 
 interface OpticsControlsProps {
   fieldErrors?: FieldErrors;
@@ -15,15 +15,32 @@ export function OpticsControls({ fieldErrors = {} }: OpticsControlsProps) {
   const setOptic = useSimStore((s) => s.setOptic);
   const resetOptics = useSimStore((s) => s.resetOptics);
 
+  const atDefault =
+    info?.controls.every(
+      (spec) =>
+        (scenarioOptic(scenario, spec.field) ?? spec.default) === spec.default,
+    ) ?? true;
+
   return (
-    <section aria-labelledby="optics-title" className="flex flex-col gap-4">
-      <h2 id="optics-title" className="m-0 text-body font-semibold">
-        {t("optics.title")}
-      </h2>
+    <section aria-labelledby="optics-title" className="flex flex-col gap-1">
+      <SectionHeading
+        id="optics-title"
+        title={t("optics.title")}
+        reset={
+          info
+            ? {
+                testId: "optics-reset",
+                label: t("optics.reset"),
+                atDefault,
+                onReset: resetOptics,
+              }
+            : undefined
+        }
+      />
       {!info ? (
         <ParamRowSkeleton testId="optics-skeleton" rows={1} />
       ) : (
-        <>
+        <div className="flex flex-col">
           {info.controls.map((spec) => (
             <ParamRow
               key={spec.field}
@@ -34,15 +51,7 @@ export function OpticsControls({ fieldErrors = {} }: OpticsControlsProps) {
               error={fieldErrors[spec.field]}
             />
           ))}
-          <button
-            type="button"
-            data-testid="optics-reset"
-            onClick={resetOptics}
-            className={`min-h-10 border border-line-control bg-page px-4 py-2 text-left text-body text-ink ${focusRing}`}
-          >
-            {t("optics.reset")}
-          </button>
-        </>
+        </div>
       )}
     </section>
   );

@@ -1,10 +1,9 @@
 import type { ReactNode } from "react";
 import type { ParamField } from "../compute/types";
 import { fieldKey } from "../i18n/fields";
-import { fixedText } from "../i18n/presets";
 import { t } from "../i18n/t";
 import { scenarioDim, useSimStore } from "../store/simStore";
-import { focusRing, ParamRow, ParamRowSkeleton } from "./ParamRow";
+import { ParamRow, ParamRowSkeleton, SectionHeading } from "./ParamRow";
 
 /** 위반이 난 컨트롤 바로 아래에 그릴 오류 요소와, 입력이 가리킬 그 요소의 id. */
 export type FieldErrors = Partial<
@@ -24,16 +23,31 @@ export function Controls({ fieldErrors = {} }: ControlsProps) {
   const resetDims = useSimStore((s) => s.resetDims);
 
   const preset = catalog?.find((p) => p.id === scenario.preset);
+  // 기본값은 코어의 카탈로그에서 온다(D-07).
+  const atDefault =
+    preset?.controls.every(
+      (spec) =>
+        (scenarioDim(scenario, spec.field) ?? spec.default) === spec.default,
+    ) ?? true;
 
   return (
-    <section aria-labelledby="controls-title" className="flex flex-col gap-4">
-      <h2 id="controls-title" className="m-0 text-body font-semibold">
-        {t("controls.title")}
-      </h2>
+    <section aria-labelledby="controls-title" className="flex flex-col gap-1">
+      <SectionHeading
+        id="controls-title"
+        title={t("controls.title")}
+        reset={
+          preset && {
+            testId: "controls-reset",
+            label: t("controls.reset"),
+            atDefault,
+            onReset: resetDims,
+          }
+        }
+      />
       {!preset ? (
         <ParamRowSkeleton testId="controls-skeleton" rows={2} />
       ) : (
-        <>
+        <div className="flex flex-col">
           {preset.controls.map((spec) => (
             <ParamRow
               key={spec.field}
@@ -44,30 +58,7 @@ export function Controls({ fieldErrors = {} }: ControlsProps) {
               error={fieldErrors[spec.field]}
             />
           ))}
-          <button
-            type="button"
-            data-testid="controls-reset"
-            onClick={resetDims}
-            className={`min-h-10 border border-line-control bg-page px-4 py-2 text-left text-body text-ink ${focusRing}`}
-          >
-            {t("controls.reset")}
-          </button>
-          <section
-            aria-labelledby="fixed-title"
-            data-testid="fixed-dims"
-            className="flex flex-col gap-1"
-          >
-            <h3 id="fixed-title" className="m-0 text-body font-semibold">
-              {t("fixed.title")}
-            </h3>
-            <p
-              data-testid="fixed-dims-text"
-              className="m-0 text-body text-ink-secondary"
-            >
-              {fixedText(preset)}
-            </p>
-          </section>
-        </>
+        </div>
       )}
     </section>
   );

@@ -6,8 +6,49 @@ import { t } from "../i18n/t";
 import { NumberField } from "./NumberField.tsx";
 import { sliderValue } from "./numberField";
 
+/** 2px accent 링, 오프셋 2px. 모든 컨트롤이 같은 링을 쓴다. */
 export const focusRing =
-  "focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent";
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+
+/**
+ * 묶음 제목 줄의 오른쪽 끝에 놓는 "기본값으로 되돌리기" 글자 버튼. 이미 기본값이면
+ * `aria-disabled`라 포커스는 받지만 아무것도 하지 않는다. 제목 줄 20px를 늘리지 않는다.
+ */
+export function SectionHeading({
+  id,
+  title,
+  reset,
+}: {
+  id: string;
+  title: string;
+  reset?: {
+    testId: string;
+    label: string;
+    atDefault: boolean;
+    onReset: () => void;
+  };
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2 compact:h-5">
+      <h2 id={id} className="m-0 text-body font-semibold">
+        {title}
+      </h2>
+      {reset && (
+        <button
+          type="button"
+          data-testid={reset.testId}
+          aria-disabled={reset.atDefault ? "true" : undefined}
+          onClick={() => {
+            if (!reset.atDefault) reset.onReset();
+          }}
+          className={`press h-11 cursor-pointer rounded-sm border border-line-control bg-panel px-2 py-0 text-body text-ink hover:bg-raised aria-disabled:cursor-default aria-disabled:border-dashed aria-disabled:text-ink-secondary aria-disabled:hover:bg-panel compact:h-6 ${focusRing}`}
+        >
+          {reset.label}
+        </button>
+      )}
+    </div>
+  );
+}
 
 /** 카탈로그가 오기 전의 자리 막대. */
 export function ParamRowSkeleton({
@@ -18,17 +59,13 @@ export function ParamRowSkeleton({
   rows: number;
 }) {
   return (
-    <div
-      data-testid={testId}
-      aria-hidden="true"
-      className="flex flex-col gap-4"
-    >
+    <div data-testid={testId} aria-hidden="true" className="flex flex-col">
       {Array.from({ length: rows }, (_, i) => (
         // 자리 막대는 순서가 바뀌지 않고 상태가 없다.
         // biome-ignore lint/suspicious/noArrayIndexKey: 막대에는 id가 없다
-        <div key={i} className="flex flex-col gap-2">
-          <div className="h-5 w-24 bg-panel" />
-          <div className="h-10 w-full bg-panel" />
+        <div key={i} className="flex flex-col gap-1">
+          <div className="h-4 w-24 rounded-sm bg-panel" />
+          <div className="h-11 w-full rounded-sm bg-panel compact:h-6" />
         </div>
       ))}
     </div>
@@ -62,9 +99,9 @@ export function ParamRow({
   };
   const plain = unit === "none";
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-baseline justify-between gap-2">
-        <Label.Root htmlFor={inputId} className="text-body font-semibold">
+    <div className="flex flex-col gap-1">
+      <div className="flex h-4 items-baseline justify-between gap-2">
+        <Label.Root htmlFor={inputId} className="text-label font-semibold">
           {label}
         </Label.Root>
         <span
@@ -77,15 +114,15 @@ export function ParamRow({
       <div className="flex items-center gap-2">
         <Slider.Root
           data-testid={`control-${field}-slider`}
-          className="relative flex h-11 flex-1 touch-none items-center select-none"
+          className="relative flex h-11 min-w-0 flex-1 touch-none items-center select-none compact:h-6"
           min={spec.min}
           max={spec.max}
           step={spec.step}
           value={[sliderValue(value, spec.min, spec.max)]}
           onValueChange={([v]) => onChange(v)}
         >
-          <Slider.Track className="relative h-1 grow bg-line-control">
-            <Slider.Range className="absolute h-full bg-accent" />
+          <Slider.Track className="relative h-1 grow rounded-full bg-line-control">
+            <Slider.Range className="absolute h-full rounded-full bg-accent" />
           </Slider.Track>
           <Slider.Thumb
             aria-label={
@@ -93,7 +130,7 @@ export function ParamRow({
                 ? t("control.slider_aria_plain", { field: label })
                 : t("control.slider_aria", { field: label })
             }
-            className={`relative block size-5 rounded-full border-2 border-accent bg-page after:absolute after:-inset-3 after:content-[''] ${focusRing}`}
+            className={`relative block size-5 rounded-full border-2 border-accent bg-page after:absolute after:-inset-3 after:content-[''] compact:size-4 compact:after:-inset-1 ${focusRing}`}
           />
         </Slider.Root>
         <NumberField
@@ -112,7 +149,7 @@ export function ParamRow({
           describedBy={error?.id}
         />
         {/* 단위가 없어도 칸을 비워 두어 줄이 맞는다. */}
-        <span className="w-5 shrink-0 text-body text-ink-secondary">
+        <span className="w-5 shrink-0 text-label whitespace-nowrap text-ink-secondary">
           {plain ? null : t("control.unit")}
         </span>
       </div>

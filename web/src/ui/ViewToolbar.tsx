@@ -4,11 +4,9 @@ import { t } from "../i18n/t";
 import type { ViewMode } from "../render/view";
 import { useSimStore, useView } from "../store/simStore";
 import { Minimap } from "./Minimap";
+import { focusRing } from "./ParamRow";
 
-const focusRing =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
-
-const itemClass = `min-h-11 min-w-11 border border-line-control px-4 text-body font-semibold text-ink data-[state=on]:border-accent data-[state=on]:bg-accent data-[state=on]:text-on-accent ${focusRing}`;
+const itemClass = `press h-11 min-w-11 cursor-pointer border border-line-control bg-panel px-4 py-0 text-body font-semibold text-ink hover:bg-raised data-[state=on]:border-accent data-[state=on]:bg-accent data-[state=on]:text-on-accent data-[state=on]:hover:bg-accent motion-reduce:data-[state=on]:active:text-ink compact:h-7 ${focusRing}`;
 
 /**
  * 본문 맨 위의 한 줄. 두 패널이 공유하는 표시 영역을 바꾼다(관심 영역 또는 계산 타일 전체).
@@ -58,19 +56,19 @@ export function ViewToolbar() {
         <ToggleGroup.Item
           value="roi"
           data-testid="view-roi"
-          className={`${itemClass} border-r-0`}
+          className={`${itemClass} rounded-l-sm border-r-0`}
         >
           {t("view.roi")}
         </ToggleGroup.Item>
         <ToggleGroup.Item
           value="full"
           data-testid="view-full"
-          className={itemClass}
+          className={`${itemClass} rounded-r-sm`}
         >
           {t("view.full")}
         </ToggleGroup.Item>
       </ToggleGroup.Root>
-      <div className="flex h-8 w-8 shrink-0 items-center justify-center">
+      <div className="flex size-7 shrink-0 items-center justify-center">
         {meta && view && <Minimap view={view} meta={meta} />}
       </div>
       <div className="flex min-w-0 flex-wrap gap-x-4 text-label text-ink-secondary">

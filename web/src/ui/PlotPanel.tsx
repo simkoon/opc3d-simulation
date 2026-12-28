@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 import type { Meta } from "../compute/types";
 import { formatLegendTick } from "../i18n/format";
-import { toneText } from "../i18n/presets";
+import { fixedText, toneText } from "../i18n/presets";
 import { t } from "../i18n/t";
 import { AERIAL_DISPLAY_MAX } from "../render/lut";
 import { tileRectInPlot, type View, type ViewMeta } from "../render/view";
+import { useSimStore } from "../store/simStore";
 import { AxisX, AxisY, type PanelId, X_AXIS_HEIGHT_PX } from "./Axes";
 import { Legend } from "./Legend";
 import { OVERLAY_WIDTHS, OverlayRect } from "./PlotInteraction";
@@ -79,16 +80,41 @@ export function PlotPanel({
   );
 }
 
-/** 마스크 패널 아래의 톤 타일. 톤은 프리셋마다 고정이라 글자로만 보인다(D-08). */
-export function ToneTile({ tone }: { tone: Meta["tone"] | null }) {
+/**
+ * 마스크 패널 아래의 두 칸: 마스크 톤과 이 패턴의 고정 치수. 둘 다 프리셋마다 고정이라 글자로만
+ * 보인다(D-08). 고정 치수는 코어의 카탈로그에서 온다.
+ */
+export function MaskFacts({ tone }: { tone: Meta["tone"] | null }) {
+  const preset = useSimStore((s) =>
+    s.catalog?.find((p) => p.id === s.scenario.preset),
+  );
   return (
-    <div data-testid="mask-tone" className="bg-panel px-4 py-2">
-      <div className="text-label font-semibold text-ink-secondary">
-        {t("tone.label")}
+    <div className="grid grid-cols-2 gap-4">
+      <div data-testid="mask-tone" className="min-w-0">
+        <div className="text-label font-semibold text-ink-secondary">
+          {t("tone.label")}
+        </div>
+        <div className="text-body font-semibold text-ink">
+          {tone ? toneText(tone) : ""}
+        </div>
       </div>
-      <div className="text-body font-semibold text-ink">
-        {tone ? toneText(tone) : ""}
-      </div>
+      {preset && (
+        <section
+          aria-labelledby="fixed-title"
+          data-testid="fixed-dims"
+          className="min-w-0 border-l border-line pl-2"
+        >
+          <h3
+            id="fixed-title"
+            className="m-0 text-label font-semibold text-ink-secondary"
+          >
+            {t("fixed.title")}
+          </h3>
+          <p data-testid="fixed-dims-text" className="m-0 text-body text-ink">
+            {fixedText(preset)}
+          </p>
+        </section>
+      )}
     </div>
   );
 }

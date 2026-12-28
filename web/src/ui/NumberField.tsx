@@ -71,7 +71,7 @@ export function NumberField({
           apply({ type: "escape" });
         }
       }}
-      className={`h-10 w-20 border bg-page px-2 text-right text-body text-ink outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent ${
+      className={`h-11 w-16 rounded-sm border bg-page px-2 py-0 text-right text-body text-ink outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent compact:h-6 ${
         invalid ? "border-error" : "border-line-control"
       }`}
     />
