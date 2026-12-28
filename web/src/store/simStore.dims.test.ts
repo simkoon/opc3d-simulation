@@ -21,6 +21,7 @@ import {
   resetSimStore,
   scenarioOptic,
   selectControlSpecs,
+  selectDoneAnnounced,
   selectShape,
   startEngine,
   stopEngine,
@@ -124,7 +125,7 @@ const ok = (center: number): ComputeResult => ({
   ok: true,
   aerial: new Float32Array([center]),
   stats: { min: 0, max: center, center },
-  meta: { preset: "dense_ls" } as unknown as Meta,
+  meta: { preset: "dense_ls", quality: "final" } as unknown as Meta,
 });
 
 function boot() {
@@ -595,6 +596,37 @@ describe("simStore 도즈", () => {
     vi.advanceTimersByTime(FINAL_AFTER_KEY_MS * 2);
     expect(state().quality).toBe("final");
     expect(w.posted).toHaveLength(sent + 1);
+  });
+
+  it("도즈만 바꾸면 계산 완료 알림이 요청 중에도 답 뒤에도 그대로다", () => {
+    const w = boot();
+    expect(selectDoneAnnounced(state())).toBe(true);
+    const dose = [
+      () => state().setOptic("dose", 1.01, "live"),
+      () => state().setOptic("dose", 1.02, "live"),
+      () => state().resetOptics(),
+    ];
+    for (const act of dose) {
+      act();
+      expect(state().status).toBe("recomputing");
+      expect(selectDoneAnnounced(state())).toBe(true);
+      answer(w);
+      expect(selectDoneAnnounced(state())).toBe(true);
+    }
+  });
+
+  it("영상이 바뀌는 값은 답이 올 때까지 완료가 아니다", () => {
+    const w = boot();
+    state().setDim("cd", 61);
+    expect(selectDoneAnnounced(state())).toBe(false);
+    // 그 사이에 도즈를 바꿔도 새 영상의 완료를 앞당기지 않는다.
+    state().setOptic("dose", 1.2);
+    expect(selectDoneAnnounced(state())).toBe(false);
+    answer(w);
+    answer(w);
+    expect(selectDoneAnnounced(state())).toBe(true);
+    state().setOptic("na", 1.2);
+    expect(selectDoneAnnounced(state())).toBe(false);
   });
 
   it("다른 값의 최종을 기다리는 중에 도즈를 바꿔도 그 최종은 나간다", () => {

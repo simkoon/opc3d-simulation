@@ -4,6 +4,7 @@ import {
   getAerial,
   getMask,
   retryEngine,
+  selectDoneAnnounced,
   useSimStore,
   useView,
 } from "./store/simStore";
@@ -28,6 +29,7 @@ import { ViewToolbar } from "./ui/ViewToolbar";
 
 export function App() {
   const status = useSimStore((s) => s.status);
+  const done = useSimStore(selectDoneAnnounced);
   const resultQuality = useSimStore((s) => s.resultQuality);
   const stats = useSimStore((s) => s.stats);
   const meta = useSimStore((s) => s.meta);
@@ -66,10 +68,11 @@ export function App() {
 
   const fieldErrors = buildFieldErrors(violations, lastEditedField);
 
-  // 스크린 리더에는 최종 결과와 계산되지 않음만 알린다. 미리보기는 알리지 않는다.
+  // 스크린 리더에는 최종 결과와 계산되지 않음만 알린다. 미리보기는 알리지 않는다. 도즈만 바꾸면
+  // 영상이 같으므로 글자를 그대로 두어 완료를 다시 알리지 않는다.
   const announcement = notComputed
     ? t("status.not_computed_sr", { reason })
-    : status === "ready" && resultQuality === "final"
+    : done
       ? t("status.done_sr")
       : "";
 

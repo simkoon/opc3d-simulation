@@ -74,6 +74,8 @@ interface SimState {
   quality: Quality;
   // 지금 그려진 결과의 등급(코어의 meta.quality). 결과가 아직 없으면 null.
   resultQuality: Quality | null;
+  // 마지막 요청의 답으로 그려진 영상(imageKey). 그 뒤에 도즈만 바꿨으면 영상은 여전히 같다.
+  drawnImage: string | null;
   meta: Meta | null;
   stats: Stats | null;
   violations: Violation[];
@@ -119,6 +121,7 @@ const initialState = {
   showComputing: false,
   quality: "final" as Quality,
   resultQuality: null as Quality | null,
+  drawnImage: null as string | null,
   scenario: { preset: "dense_ls" } as Scenario,
   shapeMemory: {} as Partial<Record<ShapeGroup, SourceShape>>,
   lastEditedField: null as ParamField | null,
@@ -230,6 +233,33 @@ export function scenarioOptic(
   field: OpticsField,
 ): number | undefined {
   return scenario.optics?.[field];
+}
+
+/** 영상을 정하는 값만 담은 열쇠. 도즈는 결상에 들어가지 않는다(C-14). */
+function imageKey(scenario: Scenario): string {
+  const { preset, pitch_nm, cd_nm, gap_nm, optics } = scenario;
+  const { dose: _, ...imaging } = optics ?? {};
+  return JSON.stringify([
+    preset,
+    pitch_nm,
+    cd_nm,
+    gap_nm,
+    Object.entries(imaging).sort(),
+  ]);
+}
+
+/**
+ * 화면의 영상이 지금 값의 최종인가. 스크린 리더의 완료 문장이 이 값을 따른다. 도즈만 바꾸는 동안에도
+ * 참이라 live 영역의 글자가 지워졌다 다시 쓰이지 않고, 걸음마다 다시 읽히지 않는다.
+ */
+export function selectDoneAnnounced(
+  state: Pick<SimState, "status" | "resultQuality" | "drawnImage" | "scenario">,
+): boolean {
+  return (
+    (state.status === "ready" || state.status === "recomputing") &&
+    state.resultQuality === "final" &&
+    state.drawnImage === imageKey(state.scenario)
+  );
 }
 
 /** 프리셋을 바꾸거나 치수를 되돌릴 때 남기는 것: 프리셋과, 바꾼 적이 있으면 광학. */
@@ -451,6 +481,7 @@ function onClientEvent(e: ClientEvent): void {
           stats: r.stats,
           meta: r.meta,
           resultQuality: r.meta.quality,
+          drawnImage: e.latest ? imageKey(s.scenario) : s.drawnImage,
           violations: [],
           resultVersion: s.resultVersion + 1,
         }));

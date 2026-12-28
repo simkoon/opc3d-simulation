@@ -128,6 +128,41 @@ test("(3) 도즈는 임계선만 옮기고 통계, 히트맵, 곡선, 상태 칩
   );
 });
 
+/** 화면 낭독기용 live 영역의 글자가 바뀔 때마다 적는다. 돌려주는 함수는 지금까지의 기록이다. */
+async function watchAnnouncements(page: Page) {
+  await page.evaluate(() => {
+    const region = document.querySelector("p.sr-only[aria-live]");
+    if (!region) throw new Error("live 영역이 없다");
+    const log: string[] = [];
+    (window as unknown as { __announced: string[] }).__announced = log;
+    new MutationObserver(() => log.push(region.textContent ?? "")).observe(
+      region,
+      { childList: true, characterData: true, subtree: true },
+    );
+  });
+  return () =>
+    page.evaluate(
+      () => (window as unknown as { __announced: string[] }).__announced,
+    );
+}
+
+test("(3b) 도즈를 방향키로 옮겨도 계산 완료를 다시 알리지 않는다", async ({
+  page,
+}) => {
+  const announced = await watchAnnouncements(page);
+  const explain = page.getByTestId("threshold-explain");
+  const thumb = page.getByTestId("control-dose-slider").getByRole("slider");
+  await thumb.focus();
+  for (const dose of ["1.01", "1.02", "1.03"]) {
+    await thumb.press("ArrowRight");
+    await expect(explain).toContainText(`도즈 ${dose}`);
+  }
+  expect(await announced()).toEqual([]);
+  // 영상이 바뀌는 값은 지금처럼 다시 알린다.
+  await commit(page, "cd", "70");
+  await expect.poll(announced).toContain(ko["status.done_sr"]);
+});
+
 test("(4) 느린 패턴에서 도즈를 끌어도 최종 영상이 그대로다", async ({
   page,
 }) => {
