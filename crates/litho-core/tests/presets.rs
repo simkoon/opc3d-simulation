@@ -179,7 +179,7 @@ mod defaults {
         assert_eq!(m.tile_nm, [4096.0, 4096.0]);
         assert_eq!(m.grid, [120, 120]);
         assert_eq!(m.display_grid, [480, 480]);
-        assert_eq!(m.source_points, 144);
+        assert_eq!(m.source_points, 6120);
         assert_eq!(m.boundary, Boundary::Window);
         assert_eq!(m.tone, Tone::BrightField);
         assert_eq!(m.cutoff_pitch_nm, None);
@@ -194,7 +194,7 @@ mod defaults {
         let m = &out.meta;
         assert_eq!(m.tone, Tone::DarkField);
         assert_eq!(m.boundary, Boundary::Periodic);
-        assert_eq!(m.source_points, 768);
+        assert_eq!(m.source_points, 12288);
         assert_eq!(m.dims.pitch_nm, Some(120.0));
         assert_eq!(m.dims.cd_nm, Some(60.0));
         assert!(m.cutoff_pitch_nm.is_some());
@@ -212,12 +212,29 @@ mod defaults {
         );
     }
 
+    /// C-08: 점 수는 마스크 차원이 정한다. 접점 배열은 피치 480 nm에서 갈린다.
+    #[test]
+    fn source_points_follow_the_mask_c08() {
+        let count = |preset, pitch_nm| {
+            let s = Scenario {
+                pitch_nm,
+                ..default_of(preset)
+            };
+            simulate(&s).unwrap().meta.source_points
+        };
+        assert_eq!(count(PresetId::DenseLs, None), 6120);
+        assert_eq!(count(PresetId::DenseLs, Some(1000.0)), 6120);
+        assert_eq!(count(PresetId::ContactArray, Some(480.0)), 12288);
+        assert_eq!(count(PresetId::ContactArray, Some(481.0)), 6120);
+    }
+
     #[test]
     fn non_periodic_presets_have_the_isolated_tile() {
         for p in [PresetId::IsoLine, PresetId::LineEnd, PresetId::LShape] {
             let m = simulate(&default_of(p)).unwrap().meta;
             assert_eq!(m.tile_nm, [4096.0, 4096.0], "{p:?}");
-            assert_eq!(m.source_points, 144, "{p:?}");
+            let count = if p == PresetId::IsoLine { 6120 } else { 1140 };
+            assert_eq!(m.source_points, count, "{p:?}");
             assert_eq!(m.boundary, Boundary::Window, "{p:?}");
             assert_eq!(m.cutoff_pitch_nm, None, "{p:?}");
             assert_eq!(m.dims.pitch_nm, None, "{p:?}");

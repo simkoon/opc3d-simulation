@@ -1,7 +1,7 @@
-//! 광학 조건을 바꿨을 때의 검증: 조명 형태의 광원점, clear field, 방향별 해상 한계, 디포커스.
-//! 규약 C-05(주파수와 퓨필 조건)와 C-08(광원).
+//! 광학 조건을 바꿨을 때의 검증: 조명 형태의 광원점, clear field, 방향별 해상 한계, 디포커스,
+//! 광원 구적. 규약 C-05(주파수와 퓨필 조건), C-08(광원), C-12(허용오차).
 //!
-//! 뒤의 plan이 `quadrature`, `orders` 모듈을 더한다. 모든 테스트는 단언하기
+//! 뒤의 plan이 `orders` 모듈을 더한다. 모든 테스트는 단언하기
 //! 전에 `support::summary::record`로 잰 값과 통과 기준을 남긴다.
 
 mod support;
@@ -916,5 +916,451 @@ mod defocus {
             }
         }
         assert!(failures.is_empty(), "{failures:?}");
+    }
+}
+
+mod quadrature {
+    //! 광원을 점으로 나눈 데서 오는 오차. see docs/CONVENTIONS.md C-12.
+    //!
+    //! 엔진(`simulate`)의 표시 영상을 같은 엔진의 조밀한 풀이와 견준다. 점 수는 엔진이 고른
+    //! 것이라 여기에 다시 적지 않는다. 엔진과 f64 기준의 일치는 다른 테스트가 보므로 여기서는
+    //! 점 수의 효과만 본다.
+    //!
+    //! 시험점은 `table` 하나다. 그 사이의 조건은 재지 않는다. 넘는 시험점이 생기면 시험점을
+    //! 빼거나 바꾸지 않고 `optics/source.rs`의 점 수를 올린다.
+    use super::*;
+    use litho_core::{
+        BandLimited, DISPLAY_UPSAMPLE, OpticsInput, PresetId, Scenario, abbe_unit_cell, mask_of,
+        simulate,
+    };
+
+    /// 밀집 L/S, 고립 라인, 콘택의 기준 점 수.
+    const LINE_AND_CELL_REFERENCE: usize = 49_152;
+    /// 라인 엔드와 L의 기준 점 수.
+    const PLANE_REFERENCE: usize = 12_288;
+    /// 고립 패턴에서 견주는 영역의 반폭(nm). 조사와 같다.
+    const HALF_WINDOW_NM: f64 = 600.0;
+
+    #[derive(Clone, Copy)]
+    struct Target {
+        name: &'static str,
+        preset: PresetId,
+        pitch: Option<f64>,
+        cd: f64,
+        gap: Option<f64>,
+    }
+
+    const fn periodic(name: &'static str, preset: PresetId, pitch: f64, cd: f64) -> Target {
+        Target {
+            name,
+            preset,
+            pitch: Some(pitch),
+            cd,
+            gap: None,
+        }
+    }
+
+    const fn isolated(name: &'static str, preset: PresetId, cd: f64, gap: Option<f64>) -> Target {
+        Target {
+            name,
+            preset,
+            pitch: None,
+            cd,
+            gap,
+        }
+    }
+
+    const DENSE_393: Target = periodic("dense 393", PresetId::DenseLs, 393.0, 196.5);
+    const DENSE_152: Target = periodic("dense 152", PresetId::DenseLs, 152.0, 76.0);
+    const DENSE_188: Target = periodic("dense 188", PresetId::DenseLs, 188.0, 94.0);
+    const DENSE_884: Target = periodic("dense 884", PresetId::DenseLs, 884.0, 442.0);
+    const CONTACT_172: Target = periodic("contact 172/95", PresetId::ContactArray, 172.0, 95.0);
+    const CONTACT_264: Target = periodic("contact 264/198", PresetId::ContactArray, 264.0, 198.0);
+    const CONTACT_594: Target = periodic("contact 594/446", PresetId::ContactArray, 594.0, 446.0);
+    const LINE_60: Target = isolated("iso line 60", PresetId::IsoLine, 60.0, None);
+    const L_90: Target = isolated("L 90", PresetId::LShape, 90.0, None);
+    const LINE_END: Target = isolated("line end 60/100", PresetId::LineEnd, 60.0, Some(100.0));
+    /// 형태, 열림각, 작은 시그마를 보는 대표 세 마스크.
+    const REPRESENTATIVE: [Target; 3] = [DENSE_393, CONTACT_264, LINE_END];
+
+    #[derive(Clone, Copy)]
+    struct Light {
+        name: &'static str,
+        shape: SourceShape,
+        sigma_in: f64,
+        sigma_out: f64,
+        angle: f64,
+    }
+
+    const fn light(
+        name: &'static str,
+        shape: SourceShape,
+        sigma_in: f64,
+        sigma_out: f64,
+        angle: f64,
+    ) -> Light {
+        Light {
+            name,
+            shape,
+            sigma_in,
+            sigma_out,
+            angle,
+        }
+    }
+
+    const ANNULAR: Light = light("annular 0.70/0.90", SourceShape::Annular, 0.7, 0.9, 35.0);
+    const DISC_95: Light = light(
+        "conventional 0.95",
+        SourceShape::Conventional,
+        0.0,
+        0.95,
+        35.0,
+    );
+    const DISC_30: Light = light(
+        "conventional 0.30",
+        SourceShape::Conventional,
+        0.0,
+        0.30,
+        35.0,
+    );
+    const RING_30: Light = light("annular 0.10/0.30", SourceShape::Annular, 0.1, 0.3, 35.0);
+    const DIPOLE_X: Light = light("dipole x", SourceShape::DipoleX, 0.7, 0.9, 35.0);
+    const DIPOLE_Y: Light = light("dipole y", SourceShape::DipoleY, 0.7, 0.9, 35.0);
+    const CQUAD: Light = light("cquad", SourceShape::Cquad, 0.7, 0.9, 35.0);
+    const QUASAR: Light = light("quasar", SourceShape::Quasar, 0.7, 0.9, 35.0);
+    const DIPOLE_X_15: Light = light("dipole x 15 deg", SourceShape::DipoleX, 0.7, 0.9, 15.0);
+    const DIPOLE_X_90: Light = light("dipole x 90 deg", SourceShape::DipoleX, 0.7, 0.9, 90.0);
+    const DIPOLE_X_WIDE: Light = light(
+        "dipole x 0.30/0.95 15 deg",
+        SourceShape::DipoleX,
+        0.3,
+        0.95,
+        15.0,
+    );
+    const QUASAR_FULL_15: Light = light(
+        "quasar 0.00/0.95 15 deg",
+        SourceShape::Quasar,
+        0.0,
+        0.95,
+        15.0,
+    );
+    const QUASAR_FULL_90: Light = light(
+        "quasar 0.00/0.95 90 deg",
+        SourceShape::Quasar,
+        0.0,
+        0.95,
+        90.0,
+    );
+
+    #[derive(Clone, Copy)]
+    struct Point {
+        group: &'static str,
+        mask: Target,
+        light: Light,
+        na: f64,
+        z: f64,
+    }
+
+    impl Point {
+        fn label(&self) -> String {
+            format!(
+                "{}, {}, NA {:.2}, z {} nm",
+                self.mask.name, self.light.name, self.na, self.z
+            )
+        }
+
+        fn optics(&self) -> OpticalConditions {
+            OpticalConditions {
+                na: self.na,
+                defocus_nm: self.z,
+                ..lit(
+                    self.light.shape,
+                    self.light.sigma_in,
+                    self.light.sigma_out,
+                    self.light.angle,
+                )
+            }
+        }
+
+        fn scenario(&self) -> Scenario {
+            let shape = self.light.shape;
+            Scenario {
+                pitch_nm: self.mask.pitch,
+                cd_nm: Some(self.mask.cd),
+                gap_nm: self.mask.gap,
+                optics: OpticsInput {
+                    shape: Some(shape),
+                    sigma_out: Some(self.light.sigma_out),
+                    sigma_in: shape.has_sigma_in().then_some(self.light.sigma_in),
+                    pole_angle: (!shape.pole_axes_deg().is_empty()).then_some(self.light.angle),
+                    na: Some(self.na),
+                    defocus: Some(self.z),
+                },
+                ..Scenario::of(self.mask.preset)
+            }
+        }
+    }
+
+    /// 다섯 묶음의 시험점 전부.
+    fn table() -> Vec<Point> {
+        let mut out = Vec::new();
+        let mut add = |group, mask, light, na, z| {
+            out.push(Point {
+                group,
+                mask,
+                light,
+                na,
+                z,
+            })
+        };
+        // 치수: 조사에서 가장 나빴던 치수.
+        for mask in [
+            DENSE_393,
+            DENSE_152,
+            DENSE_188,
+            CONTACT_172,
+            CONTACT_264,
+            LINE_60,
+            L_90,
+            LINE_END,
+        ] {
+            for light in [ANNULAR, DISC_95, DIPOLE_X] {
+                for z in [0.0, 200.0] {
+                    add("sizes", mask, light, 1.35, z);
+                }
+            }
+        }
+        for mask in REPRESENTATIVE {
+            for light in [CQUAD, QUASAR, DIPOLE_Y] {
+                add("shapes", mask, light, 1.35, 0.0);
+            }
+            for light in [
+                DIPOLE_X_15,
+                DIPOLE_X_90,
+                DIPOLE_X_WIDE,
+                QUASAR_FULL_15,
+                QUASAR_FULL_90,
+            ] {
+                add("pole_angles", mask, light, 1.35, 0.0);
+            }
+            for light in [DISC_30, RING_30] {
+                add("small_sigma", mask, light, 1.35, 0.0);
+            }
+        }
+        // 낮은 NA. 884와 594/446은 NA 0.60에서, 393과 264/198이 NA 1.35에서 갖는 것과 같은
+        // 상대 피치다.
+        for na in [0.60, 1.00] {
+            for light in [ANNULAR, DISC_95, DIPOLE_X_WIDE] {
+                for mask in [DENSE_393, DENSE_884, CONTACT_264, CONTACT_594] {
+                    for z in [0.0, 200.0] {
+                        add("low_na", mask, light, na, z);
+                    }
+                }
+                add("low_na", LINE_END, light, na, 0.0);
+            }
+        }
+        out
+    }
+
+    /// 광원점 `count`개로 푼 같은 조건의 표시 영상.
+    fn solved(p: &Point, count: usize) -> Vec<f32> {
+        let optics = p.optics();
+        let mask = mask_of(&p.scenario()).unwrap_or_else(|v| panic!("{}: {v:?}", p.label()));
+        let sources = source_points(&optics, count);
+        let grid = match p.mask.pitch {
+            Some(pitch) => GridSpec::periodic(pitch, &O),
+            None => GridSpec::isolated(&O),
+        }
+        .expect("grid");
+        let (nx, ny) = (grid.nx(), grid.ny());
+        let band = if p.mask.preset == PresetId::ContactArray {
+            let cell = abbe_unit_cell(&mask, &sources, &optics, O.na).expect("cell");
+            BandLimited::from_unit_cell(&cell.intensity, cell.samples, grid.repeats(), nx, ny)
+        } else {
+            let spectrum = mask_spectrum(&mask, &grid, &optics);
+            BandLimited::new(&abbe_aerial(&spectrum, &grid, &sources, &optics), nx, ny)
+        };
+        band.upsample(DISPLAY_UPSAMPLE)
+    }
+
+    fn reference_count(p: &Point) -> usize {
+        match p.mask.preset {
+            PresetId::LineEnd | PresetId::LShape => PLANE_REFERENCE,
+            _ => LINE_AND_CELL_REFERENCE,
+        }
+    }
+
+    /// 견주는 영역의 최대 절대 차. 주기 마스크는 타일 전체(한 주기의 반복), 고립 패턴은 타일
+    /// 가운데 ±600 nm다.
+    fn region_error(p: &Point, a: &[f32], b: &[f32]) -> f64 {
+        assert_eq!(a.len(), b.len(), "{}: image sizes", p.label());
+        let n = (a.len() as f64).sqrt().round() as usize;
+        assert_eq!(n * n, a.len(), "{}: square display", p.label());
+        let inside = |i: usize| {
+            p.mask.pitch.is_some() || {
+                let tile = litho_core::ISOLATED_TILE_NM;
+                let at = -tile / 2.0 + (i as f64 + 0.5) * tile / n as f64;
+                at.abs() <= HALF_WINDOW_NM
+            }
+        };
+        let mut worst = 0.0f64;
+        for iy in (0..n).filter(|&i| inside(i)) {
+            for ix in (0..n).filter(|&i| inside(i)) {
+                let k = iy * n + ix;
+                worst = worst.max(f64::from((a[k] - b[k]).abs()));
+            }
+        }
+        worst
+    }
+
+    /// 엔진의 영상과 조밀한 풀이의 차, 그리고 엔진의 점 수.
+    fn engine_error(p: &Point) -> (f64, usize) {
+        let out = simulate(&p.scenario()).unwrap_or_else(|v| panic!("{}: {v:?}", p.label()));
+        let reference = solved(p, reference_count(p));
+        (
+            region_error(p, &out.aerial, &reference),
+            out.meta.source_points,
+        )
+    }
+
+    /// 한 묶음을 재고, 가장 큰 오차와 그 조건을 남긴 뒤 단언한다.
+    fn check(group: &str) {
+        let points: Vec<Point> = table().into_iter().filter(|p| p.group == group).collect();
+        assert!(!points.is_empty(), "{group}");
+        let mut worst = (0.0f64, String::new());
+        let mut over = Vec::new();
+        for p in &points {
+            let (error, count) = engine_error(p);
+            println!("{group} | {} | S {count} | {error:.3e}", p.label());
+            if error > tol::QUADRATURE_ABS {
+                over.push(format!("{} (S {count}): {error:.3e}", p.label()));
+            }
+            if error > worst.0 {
+                worst = (error, format!("{} (S {count})", p.label()));
+            }
+        }
+        summary::record(Entry::at_most(
+            &format!("quadrature_{group}"),
+            REQ,
+            &format!(
+                "max |engine - dense| over {} conditions of the {group} group; worst at {}",
+                points.len(),
+                worst.1
+            ),
+            worst.0,
+            tol::QUADRATURE_ABS,
+            "C-12: display image against the same engine with 49152 (line end, L: 12288) source points",
+        ));
+        assert!(
+            over.is_empty(),
+            "{} over the limit:\n{}",
+            over.len(),
+            over.join("\n")
+        );
+    }
+
+    #[test]
+    fn sizes_c12() {
+        check("sizes");
+    }
+
+    #[test]
+    fn shapes_c12() {
+        check("shapes");
+    }
+
+    #[test]
+    fn pole_angles_c12() {
+        check("pole_angles");
+    }
+
+    #[test]
+    fn small_sigma_c12() {
+        check("small_sigma");
+    }
+
+    #[test]
+    fn low_na_c12() {
+        check("low_na");
+    }
+
+    #[test]
+    fn the_table_holds_the_five_groups_c12() {
+        let t = table();
+        let of = |g: &str| t.iter().filter(|p| p.group == g).count();
+        assert_eq!(
+            ["sizes", "shapes", "pole_angles", "small_sigma", "low_na"].map(of),
+            [48, 9, 15, 6, 54]
+        );
+        assert_eq!(t.len(), 132);
+        let plane = t
+            .iter()
+            .filter(|p| matches!(p.mask.preset, PresetId::LineEnd | PresetId::LShape))
+            .count();
+        assert_eq!(plane, 28);
+    }
+
+    /// 옛 점 수(768)는 같은 시험에서 구적 상한 5e-3을 넘는다. 이 시험이 문제를 잡는다는 증거다.
+    #[test]
+    fn the_old_count_fails_the_same_test_c12() {
+        let p = Point {
+            group: "control",
+            mask: DENSE_393,
+            light: ANNULAR,
+            na: 1.35,
+            z: 0.0,
+        };
+        let error = region_error(&p, &solved(&p, 768), &solved(&p, reference_count(&p)));
+        summary::record(Entry::at_least(
+            "quadrature_old_count_768",
+            REQ,
+            &format!("|S 768 - dense| at {}", p.label()),
+            error,
+            5e-3,
+            "negative control: the Phase 1 count exceeds the quadrature cap at this pitch",
+        ));
+        assert!(error > 5e-3, "{error:e}");
+    }
+
+    /// 기준이 충분한지: 기준 점 수를 두 배로 늘려 본다. 판정하지 않고 값만 남긴다.
+    #[test]
+    fn doubling_the_reference_c12() {
+        for (id, p) in [
+            (
+                "quadrature_reference_doubled_contact",
+                Point {
+                    group: "reference",
+                    mask: CONTACT_594,
+                    light: DISC_95,
+                    na: 0.60,
+                    z: 0.0,
+                },
+            ),
+            (
+                "quadrature_reference_doubled_l_shape",
+                Point {
+                    group: "reference",
+                    mask: L_90,
+                    light: DISC_95,
+                    na: 1.35,
+                    z: 200.0,
+                },
+            ),
+        ] {
+            let base = reference_count(&p);
+            let diff = region_error(&p, &solved(&p, base), &solved(&p, 2 * base));
+            println!(
+                "reference {base} vs {}: {} | {diff:.3e}",
+                2 * base,
+                p.label()
+            );
+            summary::record(Entry::report(
+                id,
+                REQ,
+                &format!("|reference S {base} - S {}| at {}", 2 * base, p.label()),
+                diff,
+                "report: how far the dense reference itself still moves",
+            ));
+        }
     }
 }

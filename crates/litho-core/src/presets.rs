@@ -1024,7 +1024,7 @@ mod tests {
         assert_eq!(m.tile_nm, [1920.0, 1920.0]);
         assert_eq!(m.grid, [54, 54]);
         assert_eq!(m.display_grid, [216, 216]);
-        assert_eq!(m.source_points, 768);
+        assert_eq!(m.source_points, 6120);
         assert_eq!(m.boundary, Boundary::Periodic);
         assert_eq!(m.tone, Tone::BrightField);
         assert_eq!(m.anchor_nm, [0.0, 0.0]);
