@@ -286,3 +286,226 @@ test("(10) 차수 이름은 라인과 콘택의 어느 피치에서도 NA 원에
     }
   }
 });
+
+// 얇은 광원이 화면에 남는지는 DOM이 아니라 찍힌 픽셀로 본다. 여기의 반지름과 각도는 주소에 적은
+// 광학 값에서 직접 낸다(그림의 배율은 방향 사인 1당 48px이고 원점은 (158.5, 98.5)다).
+
+const UNIT_PX = 48;
+const CENTRE = { x: 158.5, y: 98.5 };
+/** 고리 모양인 다섯 형태의 극의 축(도). 환형은 끊긴 곳이 없다. */
+const RING_SHAPES = {
+  annular: null,
+  dipole_x: [0, 180],
+  dipole_y: [90, 270],
+  cquad: [0, 90, 180, 270],
+  quasar: [45, 135, 225, 315],
+} as const;
+type RingShape = keyof typeof RING_SHAPES;
+const PATTERNS = [
+  "dense_ls",
+  "contact_array",
+  "iso_line",
+  "line_end",
+  "l_shape",
+] as const;
+const POLE_DEG = 35;
+
+interface Source {
+  preset: (typeof PATTERNS)[number];
+  shape: RingShape;
+  na: number;
+  sin: number;
+  sout: number;
+  pole?: number;
+}
+
+/** 광원 조각이 덮는 각도. `gaps`는 극 사이의 가운데다. */
+function angles(shape: RingShape, pole: number) {
+  const axes = RING_SHAPES[shape];
+  if (!axes) {
+    return { lit: Array.from({ length: 72 }, (_, i) => 5 * i), gaps: [] };
+  }
+  const half = pole / 2 - 2;
+  const lit = axes.flatMap((axis) =>
+    Array.from({ length: 11 }, (_, i) => axis - half + (i * half) / 5),
+  );
+  const step = 360 / axes.length;
+  return { lit, gaps: axes.map((axis) => axis + step / 2) };
+}
+
+/**
+ * 퓨필 그림을 찍어 accent 픽셀을 센다. 그려진 광원의 상마다 고리의 가운데 반지름을 따라가며 그 각도의
+ * 1px 안에 accent 픽셀이 있는지 본다. 원 안의 점만 센다.
+ */
+async function measureSource(page: Page, source: Source) {
+  const { preset, shape, na, sin, sout, pole = POLE_DEG } = source;
+  const query = new URLSearchParams({
+    p: preset,
+    src: shape,
+    sin: String(sin),
+    sout: String(sout),
+    na: String(na),
+  });
+  if (RING_SHAPES[shape]) query.set("pole", String(pole));
+  await page.goto(`./?${query}`);
+  await expect(page.getByTestId("rail-aerial")).toContainText(/\d\.\d{4}/);
+  await expect(view(page).getByTestId("pupil-source").first()).toBeAttached();
+
+  const centres = await view(page).evaluate((root, origin) => {
+    const moved = [...root.querySelectorAll('[data-testid^="pupil-image-"]')];
+    if (moved.length === 0) return [origin];
+    return moved.map((g) => {
+      const [, x, y] = /translate\(([^,]+),([^)]+)\)/.exec(
+        g.getAttribute("transform") ?? "",
+      ) as RegExpExecArray;
+      return { x: Number(x), y: Number(y) };
+    });
+  }, CENTRE);
+
+  await view(page).scrollIntoViewIfNeeded();
+  const box = await view(page).boundingBox();
+  if (!box) throw new Error("퓨필 그림의 위치를 알 수 없다");
+  const clip = {
+    x: Math.floor(box.x),
+    y: Math.floor(box.y),
+    width: Math.ceil(box.width),
+    height: Math.ceil(box.height),
+  };
+  const shot = await page.screenshot({ clip });
+
+  const { lit, gaps } = angles(shape, pole);
+  return page.evaluate(
+    async ({ png, offset, centres, radius, limit, lit, gaps, centre }) => {
+      const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+      const bitmap = await createImageBitmap(
+        new Blob([bytes], { type: "image/png" }),
+      );
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const ctx = canvas.getContext("2d") as OffscreenCanvasRenderingContext2D;
+      ctx.drawImage(bitmap, 0, 0);
+      const { data, width, height } = ctx.getImageData(
+        0,
+        0,
+        bitmap.width,
+        bitmap.height,
+      );
+      // accent(#a78bfa)가 반 넘게 덮은 픽셀. 이 그림의 다른 색은 파랑과 초록의 차가 작다.
+      const accent = (x: number, y: number) => {
+        if (x < 0 || y < 0 || x >= width || y >= height) return false;
+        const i = 4 * (y * width + x);
+        return data[i + 2] >= 130 && data[i + 2] - data[i + 1] >= 58;
+      };
+      // (px, py)는 그림의 좌표다. 1px 안의 픽셀 가운데를 본다.
+      const near = (px: number, py: number) => {
+        const x = Math.floor(px + offset.x);
+        const y = Math.floor(py + offset.y);
+        return [-1, 0, 1].some((dx) =>
+          [-1, 0, 1].some((dy) => accent(x + dx, y + dy)),
+        );
+      };
+      const fraction = (list: number[], only?: number) => {
+        let seen = 0;
+        let kept = 0;
+        for (const [k, c] of centres.entries()) {
+          if (only !== undefined && k !== only) continue;
+          for (const deg of list) {
+            const rad = (deg * Math.PI) / 180;
+            const x = c.x + radius * Math.cos(rad);
+            const y = c.y - radius * Math.sin(rad);
+            const inCircle =
+              Math.hypot(x - centre.x, y - centre.y) <= limit - 2.5;
+            if (!inCircle || x < 0 || y < 0 || x > 317 || y > 196) continue;
+            kept += 1;
+            if (near(x, y)) seen += 1;
+          }
+        }
+        return { kept, share: kept === 0 ? 1 : seen / kept };
+      };
+      let pixels = 0;
+      let outside = 0;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          if (!accent(x, y)) continue;
+          pixels += 1;
+          const far = Math.hypot(
+            x + 0.5 - offset.x - centre.x,
+            y + 0.5 - offset.y - centre.y,
+          );
+          if (far > limit + 2) outside += 1;
+        }
+      }
+      // 0차의 상은 원점에 있는 것이다.
+      const zero = centres.findIndex(
+        (c) => Math.hypot(c.x - centre.x, c.y - centre.y) < 0.01,
+      );
+      return {
+        pixels,
+        outside,
+        all: fraction(lit),
+        zero: fraction(lit, zero),
+        between: fraction(gaps, zero),
+      };
+    },
+    {
+      png: shot.toString("base64"),
+      offset: { x: box.x - clip.x, y: box.y - clip.y },
+      centres,
+      radius: ((sin + sout) / 2) * na * UNIT_PX,
+      limit: na * UNIT_PX,
+      lit,
+      gaps,
+      centre: CENTRE,
+    },
+  );
+}
+
+for (const shape of Object.keys(RING_SHAPES) as RingShape[]) {
+  for (const na of [0.6, 1.35]) {
+    test(`(11) 가장 얇은 ${shape} 광원이 NA ${na}의 다섯 패턴에서 화면에 남는다`, async ({
+      page,
+    }) => {
+      for (const preset of PATTERNS) {
+        const m = await measureSource(page, {
+          preset,
+          shape,
+          na,
+          sin: 0.89,
+          sout: 0.9,
+        });
+        const at = `${preset} ${JSON.stringify(m)}`;
+        // 0차의 상은 늘 원 안에 있다. 그 고리나 극을 따라 색이 이어져야 모양을 알아볼 수 있다.
+        // 0.6은 고리를 가로지르는 차수의 점과 "바탕을 지난 빛" 글자가 가리는 만큼을 뺀 것이다.
+        expect.soft(m.zero.kept, at).toBeGreaterThan(20);
+        expect.soft(m.zero.share, at).toBeGreaterThanOrEqual(0.6);
+        expect.soft(m.all.share, at).toBeGreaterThanOrEqual(0.6);
+        // 원 밖의 상은 채우지 않는다.
+        expect.soft(m.outside, at).toBe(0);
+        // 극 사이는 비어 있다. 겹친 밀집 L/S에서는 ±1차의 상이 그 자리를 지난다.
+        if (RING_SHAPES[shape] && preset !== "dense_ls") {
+          expect.soft(m.between.share, at).toBe(0);
+        }
+      }
+    });
+  }
+}
+
+test("(12) 시그마의 양 끝과 가장 좁은 극도 화면에 남는다", async ({ page }) => {
+  const cases: Source[] = [];
+  for (const preset of ["dense_ls", "line_end"] as const) {
+    for (const [sin, sout] of [
+      [0.3, 0.31],
+      [0.9, 0.91],
+    ]) {
+      cases.push({ preset, shape: "annular", na: 0.6, sin, sout });
+    }
+    // 반지름 8.6px에 15도인 쐐기다. 가운데 반지름의 호가 1.1px이다.
+    for (const shape of ["dipole_x", "quasar"] as const) {
+      cases.push({ preset, shape, na: 0.6, sin: 0, sout: 0.3, pole: 15 });
+    }
+  }
+  for (const c of cases) {
+    const m = await measureSource(page, c);
+    expect.soft(m.pixels, JSON.stringify(c)).toBeGreaterThan(0);
+    expect.soft(m.outside, JSON.stringify(c)).toBe(0);
+  }
+});

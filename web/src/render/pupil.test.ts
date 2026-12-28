@@ -5,16 +5,20 @@ import {
   imagedOrders,
   imagesOverlap,
   isGrid,
+  MIN_SOURCE_PX,
+  minStrokePx,
   nearestGroups,
   ORIGIN,
   onlyZero,
   outerRadius,
+  outlinesFit,
   PICTURE,
   PX_PER_UNIT,
   passState,
   placeNames,
   readOrders,
   sectorPath,
+  sectorWidthPx,
   smallDots,
   spectrumPixels,
   toPicture,
@@ -341,5 +345,45 @@ describe("차수 이름의 자리", () => {
     expect(Math.abs(at(1).y)).toBeLessThanOrEqual(5);
     // 0차는 점 아래다.
     expect(at(0)).toEqual({ x: 0, y: 16 });
+  });
+});
+
+describe("얇은 광원의 최소 그림 두께", () => {
+  const ring = (sin: number, sout: number, na: number) => ({
+    r_in: sin * na,
+    r_out: sout * na,
+    start_deg: 0,
+    span_deg: 360,
+  });
+
+  it("고리의 폭은 반지름 차이이고, 극은 가운데 반지름의 호 길이와 견주어 좁은 쪽이다", () => {
+    // 시그마 차 0.01은 NA 0.60에서 0.288px, 1.35에서 0.648px이다.
+    expect(sectorWidthPx(ring(0.89, 0.9, 0.6))).toBeCloseTo(0.288, 6);
+    expect(sectorWidthPx(ring(0.89, 0.9, 1.35))).toBeCloseTo(0.648, 6);
+    // 반지름 8.64px의 15도 쐐기는 고리 방향의 폭(8.64px)보다 호(1.13px)가 좁다.
+    const wedge = { r_in: 0, r_out: 0.18, start_deg: -7.5, span_deg: 15 };
+    expect(sectorWidthPx(wedge)).toBeCloseTo(4.32 * (Math.PI / 12), 6);
+  });
+
+  it("최소 두께보다 좁은 만큼만 선을 더하고 보통 두께에는 더하지 않는다", () => {
+    const thin = ring(0.89, 0.9, 0.6);
+    expect(sectorWidthPx(thin) + minStrokePx(thin)).toBeCloseTo(
+      MIN_SOURCE_PX,
+      6,
+    );
+    expect(MIN_SOURCE_PX).toBe(1.5);
+    // 기본 광학의 고리(13px)와 NA 0.60의 고리(5.8px)
+    expect(minStrokePx(ring(0.7, 0.9, 1.35))).toBe(0);
+    expect(minStrokePx(ring(0.7, 0.9, 0.6))).toBe(0);
+  });
+
+  it("겹친 상의 윤곽은 채움이 남을 만큼 두꺼울 때만 다시 긋는다", () => {
+    // 바탕색 테두리 3px이 채움의 양쪽 1.5px을 덮는다. 4.5px이면 1.5px이 남는다.
+    expect(outlinesFit([ring(0.7, 0.9, 1.35)])).toBe(true);
+    expect(outlinesFit([ring(0.7, 0.9, 0.6)])).toBe(true);
+    expect(outlinesFit([ring(0.89, 0.9, 1.35)])).toBe(false);
+    // NA 1.35에서 시그마 차 0.07은 4.5px, 0.06은 3.9px이다.
+    expect(outlinesFit([ring(0.83, 0.9, 1.35)])).toBe(true);
+    expect(outlinesFit([ring(0.84, 0.9, 1.35)])).toBe(false);
   });
 });
