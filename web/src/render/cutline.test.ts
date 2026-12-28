@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CutPosition } from "../compute/types";
-import { clampCut, cutRange } from "./cutline";
+import { clampCut, cursorOnCut, cutHit, cutRange } from "./cutline";
 
 // 컷라인은 지금 보이는 영역 안에 있다(02-UI-SPEC "컷라인"의 움직이는 범위).
 const view = { cx: 100, cy: -50, halfWidth: 600 };
@@ -34,5 +34,37 @@ describe("clampCut", () => {
   it("세로선의 x는 표시 영역의 x 끝으로 당긴다", () => {
     expect(clampCut(vertical(9999), view)).toEqual(vertical(700));
     expect(clampCut(vertical(-9999), view)).toEqual(vertical(-500));
+  });
+});
+
+// 플롯 300px이 1200 nm를 덮는다: 1px = 4 nm. 화면의 위가 +y다.
+describe("cutHit", () => {
+  const centered = { cx: 0, cy: 0, halfWidth: 600 };
+
+  it("가로선까지의 거리는 세로 px이고 위치는 포인터의 y를 1 nm로 맞춘 값이다", () => {
+    // 가로선 y = 100은 위에서 125px이다.
+    expect(cutHit(horizontal(100), centered, 300, 10, 137)).toEqual({
+      distancePx: 12,
+      pointerNm: 52,
+    });
+    expect(cutHit(horizontal(100), centered, 300, 10, 124.9).pointerNm).toBe(
+      100,
+    );
+  });
+
+  it("세로선까지의 거리는 가로 px이고 위치는 포인터의 x다", () => {
+    // 세로선 x = 100은 왼쪽에서 175px이다.
+    expect(cutHit(vertical(100), centered, 300, 165, 250)).toEqual({
+      distancePx: 10,
+      pointerNm: 60,
+    });
+  });
+});
+
+describe("cursorOnCut", () => {
+  it("가로선이면 y를, 세로선이면 x를 컷라인의 자리로 바꾼다", () => {
+    const cursor = { xNm: 11, yNm: 22 };
+    expect(cursorOnCut(cursor, horizontal(7))).toEqual({ xNm: 11, yNm: 7 });
+    expect(cursorOnCut(cursor, vertical(7))).toEqual({ xNm: 7, yNm: 22 });
   });
 });

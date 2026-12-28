@@ -284,3 +284,115 @@ describe("worker의 컷라인", () => {
     });
   });
 });
+
+describe("worker의 컷라인 요청", () => {
+  const meta = {
+    tile_nm: [1920, 1920],
+    display_grid: [864, 864],
+    anchor_nm: [0, 0],
+    boundary: "periodic",
+    dims: { pitch_nm: 120, cd_nm: 60, gap_nm: null },
+  };
+  const send = (scope: FakeScope, data: WorkerRequest) =>
+    scope.onmessage?.({ data } as MessageEvent<WorkerRequest>);
+  const compute = (seq: number): WorkerRequest => ({
+    type: "compute",
+    seq,
+    scenario: { preset: "dense_ls" },
+    quality: "final",
+    cut: null,
+    viewMode: "roi",
+  });
+  const request = (seq: number, position_nm: number): WorkerRequest => ({
+    type: "cutline",
+    seq,
+    cut: { orientation: "vertical", position_nm },
+    viewMode: "full",
+  });
+
+  async function booted() {
+    const scope = await loadWorker();
+    wasm.compute.mockReturnValue({
+      ok: true,
+      aerial: new Float32Array(4),
+      meta,
+    });
+    wasm.cutline.mockReturnValue(new Float32Array(513));
+    await send(scope, compute(3));
+    wasm.cutline.mockClear();
+    return scope;
+  }
+
+  it("영상 번호가 같으면 마지막 결과의 범위로 당겨 읽고 버퍼를 넘긴다", async () => {
+    const scope = await booted();
+    const values = new Float32Array(513).fill(0.5);
+    wasm.cutline.mockReturnValue(values);
+    await send(scope, request(3, 5000));
+    expect(wasm.cutline.mock.calls).toEqual([["vertical", 960, -960, 960]]);
+    expect(scope.posted.at(-1)).toEqual({
+      type: "cutline",
+      seq: 3,
+      cut: {
+        orientation: "vertical",
+        positionNm: 960,
+        fromNm: -960,
+        toNm: 960,
+        values,
+      },
+    });
+    expect(scope.transfers.at(-1)).toContain(values.buffer);
+    expect(wasm.compute).toHaveBeenCalledTimes(1);
+  });
+
+  it("번호가 다르거나 마지막 결과가 위반이면 읽지 않고 null을 보낸다", async () => {
+    const scope = await booted();
+    await send(scope, request(2, 0));
+    expect(scope.posted.at(-1)).toEqual({ type: "cutline", seq: 2, cut: null });
+    wasm.compute.mockReturnValue({ ok: false, violations: [] });
+    await send(scope, compute(4));
+    await send(scope, request(4, 0));
+    expect(scope.posted.at(-1)).toEqual({ type: "cutline", seq: 4, cut: null });
+    expect(wasm.cutline).not.toHaveBeenCalled();
+  });
+
+  it("한 점 읽기는 커서 위치의 값과, 커서를 컷라인 위로 옮긴 점의 값을 함께 준다", async () => {
+    const scope = await booted();
+    wasm.sample_aerial.mockImplementation((x, y) => x + y / 1000);
+    await send(scope, {
+      type: "sample",
+      seq: 3,
+      xNm: 10,
+      yNm: 20,
+      cut: { orientation: "horizontal", position_nm: 7 },
+    });
+    await send(scope, {
+      type: "sample",
+      seq: 3,
+      xNm: 10,
+      yNm: 20,
+      cut: { orientation: "vertical", position_nm: 7 },
+    });
+    await send(scope, {
+      type: "sample",
+      seq: 2,
+      xNm: 10,
+      yNm: 20,
+      cut: { orientation: "vertical", position_nm: 7 },
+    });
+    expect(wasm.sample_aerial.mock.calls).toEqual([
+      [10, 20],
+      [10, 7],
+      [10, 20],
+      [7, 20],
+    ]);
+    expect(
+      scope.posted
+        .slice(-3)
+        .map((m) => (m.type === "sample" ? m.sample : null)),
+    ).toEqual([
+      { xNm: 10, yNm: 20, value: 10.02, cutValue: 10.007 },
+      { xNm: 10, yNm: 20, value: 10.02, cutValue: 7.02 },
+      { xNm: 10, yNm: 20, value: null, cutValue: null },
+    ]);
+  });
+});

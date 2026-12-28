@@ -532,18 +532,19 @@ describe("simStore 컷라인", () => {
     }
   });
 
-  it("표시 영역을 바꾸면 같은 시나리오를 그 영역으로 다시 청한다", () => {
+  it("표시 영역을 바꾸면 계산하지 않고 컷라인만 그 영역으로 다시 읽는다", () => {
     const w = boot();
     const sent = w.posted.length;
     state().setViewMode("full");
     expect(w.posted).toHaveLength(sent + 1);
-    expect(requestOf(w)).toMatchObject({
-      scenario: { preset: "dense_ls" },
-      quality: "final",
+    expect(w.posted.at(-1)).toEqual({
+      type: "cutline",
+      seq: 1,
       viewMode: "full",
       cut: first,
     });
-    answer(w);
+    expect(state().status).toBe("ready");
+    w.emit({ type: "cutline", seq: 1, cut: null });
     // 같은 영역을 다시 고르면 청하지 않는다.
     state().setViewMode("full");
     expect(w.posted).toHaveLength(sent + 1);
