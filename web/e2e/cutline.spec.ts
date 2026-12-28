@@ -279,7 +279,10 @@ async function watchRequests(page: Page) {
       this: Worker,
       message: { type: string },
     ) => void;
-    Worker.prototype.postMessage = function (message: { type: string }) {
+    Worker.prototype.postMessage = function (
+      this: Worker,
+      message: { type: string },
+    ) {
       sent.push(message.type);
       post.call(this, message);
     } as Worker["postMessage"];
@@ -290,41 +293,55 @@ async function watchRequests(page: Page) {
     page.evaluate(() => (window as unknown as { __sent: string[] }).__sent);
 }
 
-test("(8) 끌기, 방향키, 숫자 입력이 같은 위치와 같은 곡선을 만든다", async ({
-  page,
-}) => {
-  const start = await curvePoints(page);
-  const drag = await grabCut(page);
-  await drag.up(100);
-  await page.mouse.up();
-  await expect(positionInput(page)).toHaveValue("100");
-  await expect(handle(page)).toHaveAttribute("aria-valuenow", "100");
-  await drawnAt(page, "y = 100");
-  const dragged = await curvePoints(page);
-  expect(dragged).not.toBe(start);
+// 밀집 L/S의 라인은 y를 따라 변하지 않아 가로선의 곡선이 어느 y에서나 같다. y를 따라 변하는 콘택도
+// 함께 본다.
+for (const { preset, varies } of [
+  { preset: "dense_ls", varies: false },
+  { preset: "contact_array", varies: true },
+]) {
+  test(`(8) ${preset}: 끌기, 방향키, 숫자 입력이 같은 위치와 같은 곡선을 만든다`, async ({
+    page,
+  }) => {
+    if (preset !== "dense_ls") {
+      await page.getByTestId(`preset-radio-${preset}`).click();
+      await expect(page.getByTestId("result-status")).toHaveText(
+        ko["status.final"],
+      );
+      await expect(page.getByTestId("stats-anchor")).toContainText("구멍");
+    }
+    const start = await curvePoints(page);
+    const drag = await grabCut(page);
+    await drag.up(100);
+    await page.mouse.up();
+    await expect(positionInput(page)).toHaveValue("100");
+    await expect(handle(page)).toHaveAttribute("aria-valuenow", "100");
+    await drawnAt(page, "y = 100");
+    const dragged = await curvePoints(page);
+    if (varies) expect(dragged).not.toBe(start);
 
-  await commitCut(page, "0");
-  await drawnAt(page, "y = 0");
-  await handle(page).focus();
-  for (let i = 0; i < 10; i += 1) await page.keyboard.press("Shift+ArrowUp");
-  await expect(positionInput(page)).toHaveValue("100");
-  await drawnAt(page, "y = 100");
-  expect(await curvePoints(page)).toBe(dragged);
+    await commitCut(page, "0");
+    await drawnAt(page, "y = 0");
+    await handle(page).focus();
+    for (let i = 0; i < 10; i += 1) await page.keyboard.press("Shift+ArrowUp");
+    await expect(positionInput(page)).toHaveValue("100");
+    await drawnAt(page, "y = 100");
+    expect(await curvePoints(page)).toBe(dragged);
 
-  await commitCut(page, "0");
-  await drawnAt(page, "y = 0");
-  await commitCut(page, "100");
-  await expect(handle(page)).toHaveAttribute("aria-valuenow", "100");
-  await drawnAt(page, "y = 100");
-  expect(await curvePoints(page)).toBe(dragged);
-  // 두 히트맵의 선이 같이 올라갔다.
-  for (const panel of ["mask", "aerial"]) {
-    const line = page.getByTestId(`cutline-${panel}`).locator("line").last();
-    expect(
-      Number((await line.getAttribute("y1"))?.replace("%", "")),
-    ).toBeCloseTo(50 - (100 / SPAN_NM) * 100, 6);
-  }
-});
+    await commitCut(page, "0");
+    await drawnAt(page, "y = 0");
+    await commitCut(page, "100");
+    await expect(handle(page)).toHaveAttribute("aria-valuenow", "100");
+    await drawnAt(page, "y = 100");
+    expect(await curvePoints(page)).toBe(dragged);
+    // 두 히트맵의 선이 같이 올라갔다.
+    for (const panel of ["mask", "aerial"]) {
+      const line = page.getByTestId(`cutline-${panel}`).locator("line").last();
+      expect(
+        Number((await line.getAttribute("y1"))?.replace("%", "")),
+      ).toBeCloseTo(50 - (100 / SPAN_NM) * 100, 6);
+    }
+  });
+}
 
 test("(9) 끄는 동안 상태 칩은 그대로이고 compute가 나가지 않는다", async ({
   page,

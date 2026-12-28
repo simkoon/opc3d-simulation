@@ -1,6 +1,9 @@
-import type { CutData, Meta } from "../compute/types";
+import { ToggleGroup } from "radix-ui";
+import type { KeyboardEvent, PointerEvent } from "react";
+import type { CutData, CutOrientation, Meta } from "../compute/types";
 import {
   formatAxisTick,
+  formatCoord,
   formatDim,
   formatField,
   formatIntensity,
@@ -8,11 +11,23 @@ import {
   formatThreshold,
 } from "../i18n/format";
 import { t } from "../i18n/t";
+import { cursorOnCut, cutRange } from "../render/cutline";
 import { AERIAL_DISPLAY_MAX } from "../render/lut";
+import { anchorCursor } from "../render/sample";
 import type { View } from "../render/view";
-import { getCut, useSimStore, useView } from "../store/simStore";
+import {
+  getCut,
+  selectCutMovable,
+  useReadCursor,
+  useSimStore,
+  useView,
+} from "../store/simStore";
 import { AxisX, X_AXIS_HEIGHT_PX, Y_AXIS_WIDTH_PX } from "./Axes";
+import { useDrawnCut } from "./Cutline";
+import { NumberField } from "./NumberField.tsx";
+import { focusRing } from "./ParamRow";
 import { PLOT_COLUMNS } from "./PlotPanel";
+import { toggleItemClass } from "./ViewToolbar";
 
 // 컷라인 위의 강도와 임계선(02-UI-SPEC "1D 그래프"). 표시 격자가 아니라 코어가 대역 제한 영상에서
 // 읽은 표본을 그대로 잇는다(C-13). 곡선과 임계선이 만나는 점을 표시하거나 폭을 재지 않는다.
@@ -28,6 +43,14 @@ const Y_TICKS = [
 ];
 const TICK_LENGTH_PX = 4;
 const DASH = "6 4";
+/** 읽기 점의 반지름(px). 지름 8px. */
+const DOT_PX = 4;
+/** 좌우 방향키와 Shift+방향키의 한 걸음(nm) */
+const STEP_NM = 1;
+const BIG_STEP_NM = 10;
+
+/** 컷라인 방향 토글의 한 칸. 고칠 수 없으면 점선 테두리이고 눌리지 않는다. */
+const orientationClass = `${toggleItemClass} aria-disabled:cursor-default aria-disabled:border-dashed aria-disabled:data-[state=off]:text-ink-secondary aria-disabled:data-[state=off]:hover:bg-panel`;
 
 /** 플롯 위에서부터 잰 높이의 비율(0~1) */
 const heightOf = (value: number) => 1 - value / AERIAL_DISPLAY_MAX;
@@ -70,6 +93,223 @@ function graphLabel(cut: CutData, meta: Meta): string {
   });
 }
 
+/** 그래프 제목 줄: 방향 토글과 위치 입력. 끌기를 대신하는 방법이다(D-23). */
+function CutControls() {
+  const view = useView();
+  const cut = useDrawnCut();
+  const movable = useSimStore(selectCutMovable);
+  const moveCutline = useSimStore((s) => s.moveCutline);
+  const setCutOrientation = useSimStore((s) => s.setCutOrientation);
+  if (!view || !cut) return null;
+  const horizontal = cut.orientation === "horizontal";
+  const [min, max] = cutRange(
+    { ...cut, orientation: horizontal ? "vertical" : "horizontal" },
+    view,
+  );
+  const label = t("cutline.position", { axis: horizontal ? "y" : "x" });
+  const items: [CutOrientation, string][] = [
+    ["horizontal", t("cutline.horizontal")],
+    ["vertical", t("cutline.vertical")],
+  ];
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <ToggleGroup.Root
+        type="single"
+        value={cut.orientation}
+        // 선택된 항목을 다시 눌러 빈 값이 오면 무시한다(선택 해제 불가).
+        onValueChange={(v) => {
+          if (v === "horizontal" || v === "vertical") setCutOrientation(v);
+        }}
+        aria-label={t("cutline.group")}
+        className="flex"
+      >
+        {items.map(([value, text], i) => (
+          <ToggleGroup.Item
+            key={value}
+            value={value}
+            data-testid={`cutline-${value}`}
+            aria-disabled={movable ? undefined : "true"}
+            className={`${orientationClass} ${i === 0 ? "rounded-l-sm border-r-0" : "rounded-r-sm"}`}
+          >
+            {text}
+          </ToggleGroup.Item>
+        ))}
+      </ToggleGroup.Root>
+      <div className="flex items-center gap-2">
+        <label htmlFor="cutline-position" className="text-label font-semibold">
+          {label}
+        </label>
+        <NumberField
+          id="cutline-position"
+          testId="cutline-position-input"
+          ariaLabel={label}
+          value={cut.position_nm}
+          step={STEP_NM}
+          digits={null}
+          signed
+          limits={{ min, max }}
+          disabled={!movable}
+          onCommit={moveCutline}
+        />
+        <span className="text-label text-ink-secondary">
+          {t("control.unit")}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 읽기 커서가 가리키는 컷라인 위의 점. 좌표와 값은 워커의 같은 답에서 온다(C-13). 커서가 없거나
+ * 끄는 중이거나, 그려진 곡선이 다른 방향의 것이면 없다.
+ */
+function useCutReading(): { nm: number; value: number } | null {
+  const cursor = useReadCursor();
+  const sample = useSimStore((s) => s.aerialSample);
+  const orientation = useSimStore((s) => s.cutline?.orientation);
+  const stale = useSimStore(
+    (s) => s.violations.length > 0 || s.cutGrip === "drag",
+  );
+  if (!cursor || !sample || stale || !orientation) return null;
+  if (sample.cutValue === undefined || sample.cutValue === null) return null;
+  if (getCut()?.orientation !== orientation) return null;
+  return {
+    nm: orientation === "horizontal" ? sample.xNm : sample.yNm,
+    value: sample.cutValue,
+  };
+}
+
+/** 그래프 아래의 읽기값 줄(20px). 포커스가 있을 때만 스크린 리더에 알린다. */
+function CutReadout() {
+  const reading = useCutReading();
+  const meta = useSimStore((s) => s.meta);
+  const orientation = useSimStore((s) => s.cutline?.orientation);
+  const notComputed = useSimStore((s) => s.violations.length > 0);
+  const focused = useSimStore((s) => s.focusedPlot === "cutline");
+  let text = t("readout.cutline_placeholder");
+  if (notComputed) {
+    text = t("readout.stale");
+  } else if (reading && meta) {
+    const params = {
+      axis: orientation === "horizontal" ? "x" : "y",
+      v: formatCoord(reading.nm),
+      i: formatIntensity(reading.value),
+    };
+    text =
+      reading.value >= meta.threshold_over_dose
+        ? t("readout.cutline_above", params)
+        : t("readout.cutline_below", params);
+  }
+  return (
+    <div
+      id="readout-line-cutline"
+      data-testid="readout-cutline"
+      aria-live={focused ? "polite" : "off"}
+      aria-atomic="true"
+      className="flex min-h-5 items-center text-label text-ink-secondary"
+    >
+      {text}
+    </div>
+  );
+}
+
+/** 읽는 점의 세로선과 점. 곡선과 같은 좌표(가로 백분율)다. */
+function CutCursor({ view }: { view: View }) {
+  const reading = useCutReading();
+  const orientation = useSimStore((s) => s.cutline?.orientation);
+  if (!reading) return null;
+  const center = orientation === "horizontal" ? view.cx : view.cy;
+  const x = percent(
+    (reading.nm - (center - view.halfWidth)) / (2 * view.halfWidth),
+  );
+  return (
+    <g data-testid="cutline-cursor">
+      <line x1={x} x2={x} y1="0%" y2="100%" className="stroke-ink" />
+      {reading.value <= AERIAL_DISPLAY_MAX && (
+        <circle
+          cx={x}
+          cy={percent(heightOf(reading.value))}
+          r={DOT_PX}
+          className="fill-ink stroke-page forced-colors:fill-[CanvasText]"
+          strokeWidth={1}
+        />
+      )}
+    </g>
+  );
+}
+
+/**
+ * 그래프의 포인터와 좌우 방향키는 히트맵과 같은 읽기 커서를 컷라인 위로 옮긴다. 두 히트맵의
+ * 십자선이 함께 움직인다.
+ */
+function useGraphInput() {
+  const view = useView();
+  const setCursor = useSimStore((s) => s.setCursor);
+  const setFocusedPlot = useSimStore((s) => s.setFocusedPlot);
+
+  /** 컷라인을 따라가는 좌표를 정해 커서를 그 위에 놓는다. 표시 영역과 타일 안에 둔다. */
+  const read = (toNm: (from: number, lo: number, hi: number) => number) => {
+    const { cutline, cursor, meta } = useSimStore.getState();
+    if (!view || !cutline || !meta) return;
+    const horizontal = cutline.orientation === "horizontal";
+    const [lo, hi] = cutRange(cutline, view);
+    const half = meta.tile_nm[horizontal ? 0 : 1] / 2;
+    const from = cursor ?? anchorCursor(meta);
+    const along = Math.min(
+      Math.min(hi, half),
+      Math.max(
+        Math.max(lo, -half),
+        toNm(horizontal ? from.xNm : from.yNm, lo, hi),
+      ),
+    );
+    setCursor(
+      cursorOnCut(
+        horizontal
+          ? { xNm: along, yNm: from.yNm }
+          : { xNm: from.xNm, yNm: along },
+        cutline,
+      ),
+    );
+  };
+
+  const onPointer = (e: PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = (e.clientX - rect.left) / rect.width;
+    read((_, lo, hi) => lo + ratio * (hi - lo));
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = e.shiftKey ? BIG_STEP_NM : STEP_NM;
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      read((from) => from + (e.key === "ArrowRight" ? step : -step));
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      const { meta, cutline } = useSimStore.getState();
+      if (!meta) return;
+      const anchor = anchorCursor(meta);
+      read(() =>
+        cutline?.orientation === "horizontal" ? anchor.xNm : anchor.yNm,
+      );
+    } else if (e.key === "Escape") {
+      setCursor(null);
+    }
+  };
+
+  return {
+    onPointerDown: onPointer,
+    onPointerMove: onPointer,
+    // 손가락은 떼는 순간 벗어난다. 톡 누른 자리의 값은 남기고, 스크롤이 시작되면 지운다.
+    onPointerLeave: (e: PointerEvent<HTMLDivElement>) => {
+      if (e.pointerType !== "touch") setCursor(null);
+    },
+    onPointerCancel: () => setCursor(null),
+    onKeyDown,
+    onFocus: () => setFocusedPlot("cutline"),
+    onBlur: () => setFocusedPlot(null),
+  };
+}
+
 export function CutlineGraph() {
   const meta = useSimStore((s) => s.meta);
   const view = useView();
@@ -78,6 +318,7 @@ export function CutlineGraph() {
   useSimStore((s) => s.resultVersion);
   useSimStore((s) => s.cutVersion);
   const cut = getCut();
+  const input = useGraphInput();
   const opacity = notComputed ? 0.4 : 1;
   const threshold = meta ? heightOf(meta.threshold_over_dose) : null;
 
@@ -86,9 +327,13 @@ export function CutlineGraph() {
       aria-labelledby="cutline-title"
       className="flex w-full min-w-0 flex-col rounded-lg border border-line bg-panel p-2"
     >
-      <h2 id="cutline-title" className="m-0 h-5 text-body font-semibold">
-        {t("panel.cutline.title")}
-      </h2>
+      {/* 좁으면 두 줄로 꺾인다. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h2 id="cutline-title" className="m-0 text-body font-semibold">
+          {t("panel.cutline.title")}
+        </h2>
+        <CutControls />
+      </div>
       {/* 위의 8px은 맨 위 눈금 글자의 위 절반이 들어가는 자리다. */}
       <div className="mt-1 pt-2">
         <div
@@ -129,10 +374,14 @@ export function CutlineGraph() {
           <div
             data-testid="plot-cutline"
             role="img"
+            tabIndex={meta ? 0 : -1}
             aria-label={
               cut && meta ? graphLabel(cut, meta) : t("panel.cutline.title")
             }
-            className="relative h-44 w-full max-w-[480px] bg-page"
+            aria-describedby="readout-line-cutline"
+            {...input}
+            // 가로로 쓸면 값을 읽고 세로로 쓸면 페이지가 스크롤한다.
+            className={`relative h-44 w-full max-w-[480px] touch-pan-y bg-page select-none ${focusRing}`}
           >
             <svg
               aria-hidden="true"
@@ -184,6 +433,7 @@ export function CutlineGraph() {
                   style={{ opacity }}
                 />
               )}
+              {view && <CutCursor view={view} />}
             </svg>
             <div className="pointer-events-none absolute inset-0 border border-line-control" />
           </div>
@@ -207,6 +457,7 @@ export function CutlineGraph() {
           <div />
         </div>
       </div>
+      <CutReadout />
       <p
         data-testid="threshold-explain"
         className="m-0 mt-1 min-h-4 text-label text-ink-secondary"

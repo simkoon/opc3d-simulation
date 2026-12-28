@@ -1,5 +1,6 @@
 import {
   formatCoord,
+  formatDim,
   formatIntensity,
   formatTransmission,
 } from "../i18n/format";
@@ -19,12 +20,19 @@ export function Readout({ panel }: { panel: PanelId }) {
   const aerialSample = useSimStore((s) => s.aerialSample);
   const notComputed = useSimStore((s) => s.violations.length > 0);
   const focused = useSimStore((s) => s.focusedPlot === panel);
+  // 끄는 동안에는 컷라인의 자리를 보인다. 끌지 않으면 null이다.
+  const dragged = useSimStore((s) => (s.cutGrip === "drag" ? s.cutline : null));
   // 새 결과가 오면 같은 커서로 다시 읽는다. 배열은 스토어 밖에 있어 버전 번호로 갱신을 안다.
   useSimStore((s) => s.resultVersion);
 
   let text = t("readout.placeholder");
   if (notComputed) {
     text = t("readout.stale");
+  } else if (dragged) {
+    text = t("cutline.dragging", {
+      axis: dragged.orientation === "horizontal" ? "y" : "x",
+      v: formatDim(dragged.position_nm),
+    });
   } else if (cursor && meta) {
     if (panel === "aerial") {
       // 좌표도 답에 든 것을 쓴다. 값과 좌표가 늘 같은 점의 것이다.

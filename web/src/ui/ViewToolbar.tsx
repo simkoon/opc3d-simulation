@@ -6,7 +6,8 @@ import { useSimStore, useView } from "../store/simStore";
 import { Minimap } from "./Minimap";
 import { focusRing } from "./ParamRow";
 
-const itemClass = `press h-11 min-w-11 cursor-pointer border border-line-control bg-panel px-4 py-0 text-body font-semibold text-ink hover:bg-raised data-[state=on]:border-accent data-[state=on]:bg-accent data-[state=on]:text-on-accent data-[state=on]:hover:bg-accent compact:h-7 ${focusRing}`;
+/** 두 갈래를 고르는 토글의 모양. 컷라인 방향도 쓴다. */
+export const toggleItemClass = `press h-11 min-w-11 cursor-pointer border border-line-control bg-panel px-4 py-0 text-body font-semibold text-ink hover:bg-raised data-[state=on]:border-accent data-[state=on]:bg-accent data-[state=on]:text-on-accent data-[state=on]:hover:bg-accent compact:h-7 ${focusRing}`;
 
 /**
  * 본문 맨 위의 한 줄. 두 패널이 공유하는 표시 영역을 바꾼다(관심 영역 또는 계산 타일 전체).
@@ -56,14 +57,14 @@ export function ViewToolbar() {
         <ToggleGroup.Item
           value="roi"
           data-testid="view-roi"
-          className={`${itemClass} rounded-l-sm border-r-0`}
+          className={`${toggleItemClass} rounded-l-sm border-r-0`}
         >
           {t("view.roi")}
         </ToggleGroup.Item>
         <ToggleGroup.Item
           value="full"
           data-testid="view-full"
-          className={`${itemClass} rounded-r-sm`}
+          className={`${toggleItemClass} rounded-r-sm`}
         >
           {t("view.full")}
         </ToggleGroup.Item>

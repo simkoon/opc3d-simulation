@@ -23,7 +23,22 @@ export const ko = {
     max: string;
     l: string;
   }) =>
-    `컷라인 강도 그래프, ${p.axis} = ${p.v} nm. 최소 ${p.min}, 최대 ${p.max}, 임계선 ${p.l}.`,
+    `컷라인 강도 그래프, ${p.axis} = ${p.v} nm. 최소 ${p.min}, 최대 ${p.max}, 임계선 ${p.l}. 좌우 방향키로 값을 읽을 수 있습니다.`,
+  "cutline.group": "컷라인 방향",
+  "cutline.horizontal": "가로선",
+  "cutline.vertical": "세로선",
+  "cutline.position": (p: { axis: string }) => `컷라인 위치 ${p.axis}`,
+  "cutline.handle_aria": "컷라인 위치",
+  "cutline.valuetext": (p: { axis: string; v: string }) =>
+    `${p.axis} = ${p.v} nm`,
+  "cutline.dragging": (p: { axis: string; v: string }) =>
+    `컷라인 ${p.axis} = ${p.v} nm`,
+  "readout.cutline_above": (p: { axis: string; v: string; i: string }) =>
+    `${p.axis} ${p.v} nm · 강도 ${p.i} · 임계선 위`,
+  "readout.cutline_below": (p: { axis: string; v: string; i: string }) =>
+    `${p.axis} ${p.v} nm · 강도 ${p.i} · 임계선 아래`,
+  "readout.cutline_placeholder":
+    "그래프에 포인터를 올리거나 방향키로 값을 읽으세요",
   "axis.x": "x (nm)",
   "axis.y": "y (nm)",
   "scalebar.label": (p: { len: string }) => `${p.len} nm`,
@@ -34,7 +49,7 @@ export const ko = {
     "마스크 없이 빛이 그대로 통과했을 때의 강도를 1.0으로 맞춘 값입니다.",
   "legend.mask.title": "투과율",
   "legend.mask.caption": "0 = 크롬(빛 차단), 1 = 투과",
-  "readout.placeholder": "그래프 위에 포인터를 올리거나 방향키로 값을 읽으세요",
+  "readout.placeholder": "히트맵 위에 포인터를 올리거나 방향키로 값을 읽으세요",
   "plot.aerial_aria": (p: { w: string; h: string }) =>
     `Aerial image 히트맵, 가로 ${p.w} nm × 세로 ${p.h} nm. 방향키로 위치를 옮기며 값을 읽을 수 있습니다.`,
   "plot.mask_aria": (p: { w: string; h: string }) =>

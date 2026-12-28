@@ -253,10 +253,17 @@ test("(11) 1280 x 720: 헤더 40px, 사이드바 320px, 패널 448px, 슬라이�
   const preset = await box(page, "preset-radio-dense_ls");
   expect(preset.x).toBe(16);
   expect(preset.width).toBeGreaterThanOrEqual(60);
+  // 히트맵 패널만 센다. 컷라인 그래프 패널도 읽기값 줄을 가지므로 따로 잰다.
   const widths = await page
-    .locator("main section:has([data-testid^='readout-'])")
+    .locator(
+      "main section:has([data-testid^='readout-']:not([data-testid='readout-cutline']))",
+    )
     .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
   expect(widths).toEqual([448, 448]);
+  const graph = page.locator(
+    "main section:has([data-testid='readout-cutline'])",
+  );
+  expect((await graph.boundingBox())?.width).toBe(448);
   expect((await box(page, "plot-aerial")).width).toBe(334);
 });
 

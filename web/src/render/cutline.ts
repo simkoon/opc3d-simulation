@@ -3,7 +3,7 @@
 
 import type { CutPosition } from "../compute/types";
 import type { Cursor } from "./sample";
-import { nmToPlot, plotToNm, type View } from "./view";
+import { nmToPlot, type View } from "./view";
 
 /** 컷라인이 따라가는 축의 표시 범위(nm). 가로선은 x, 세로선은 y다. */
 export function cutRange(
@@ -24,24 +24,33 @@ export function clampCut(cut: CutPosition, view: View): CutPosition {
   return { orientation: cut.orientation, position_nm };
 }
 
-/**
- * 포인터(플롯 왼쪽 위가 원점인 CSS px)에서 컷라인까지의 거리(px)와, 포인터 자리의 좌표를 1 nm로
- * 맞춘 값. 좌표는 컷라인이 움직이는 축(가로선은 y, 세로선은 x)의 것이다.
- */
-export function cutHit(
+/** 포인터(플롯 왼쪽 위가 원점인 CSS px)에서 컷라인까지의 거리(px) */
+export function cutDistancePx(
   cut: CutPosition,
   view: View,
   sizePx: number,
   px: number,
   py: number,
-): { distancePx: number; pointerNm: number } {
-  const horizontal = cut.orientation === "horizontal";
+): number {
   const line = nmToPlot(view, sizePx, cut.position_nm, cut.position_nm);
-  const at = plotToNm(view, sizePx, px, py);
-  return {
-    distancePx: Math.abs(horizontal ? py - line.y : px - line.x),
-    pointerNm: Math.round(horizontal ? at.y : at.x),
-  };
+  return Math.abs(cut.orientation === "horizontal" ? py - line.y : px - line.x);
+}
+
+/**
+ * 잡은 자리에서 포인터가 (dxPx, dyPx)만큼 움직였을 때의 컷라인 위치(1 nm 단위). 잡는 순간에는
+ * 움직이지 않는다. 가로선은 화면의 위가 +y이고 세로선은 오른쪽이 +x다.
+ */
+export function draggedPosition(
+  start: CutPosition,
+  view: View,
+  sizePx: number,
+  dxPx: number,
+  dyPx: number,
+): number {
+  const movedPx = start.orientation === "horizontal" ? -dyPx : dxPx;
+  return Math.round(
+    start.position_nm + (movedPx * 2 * view.halfWidth) / sizePx,
+  );
 }
 
 /** 읽기 커서를 컷라인 위로 옮긴 점. 컷라인을 따라가는 좌표는 그대로다. */

@@ -58,6 +58,8 @@ export const COMPUTING_INDICATOR_DELAY_MS = 150;
 /** 키보드로 옮긴 값은 마지막 변경 뒤 이만큼 지나면 최종을 청한다(02-UI-SPEC "미리보기와 최종"). */
 export const FINAL_AFTER_KEY_MS = 200;
 
+type FocusedPlot = "mask" | "aerial" | "cutline" | null;
+
 interface SimState {
   status: SimStatus;
   // 코어의 preset_catalog(). 슬라이더 범위와 기본값의 출처다(D-07). 엔진이 준비되기 전에는 null.
@@ -101,9 +103,12 @@ interface SimState {
   setCursor: (cursor: Cursor | null) => void;
   // 워커가 커서 위치에서 읽은 강도(대역 제한 보간). 답이 오기 전에는 직전 값이 남는다.
   aerialSample: AerialSample | null;
-  // 키보드 포커스가 있는 플롯. 그 패널의 읽기값 줄만 스크린 리더에 알린다.
-  focusedPlot: "mask" | "aerial" | null;
-  setFocusedPlot: (panel: "mask" | "aerial" | null) => void;
+  // 키보드 포커스가 있는 플롯이나 그래프. 그 줄의 읽기값만 스크린 리더에 알린다.
+  focusedPlot: FocusedPlot;
+  setFocusedPlot: (panel: FocusedPlot) => void;
+  // 히트맵의 포인터가 컷라인을 잡을 수 있는 띠 안에 있거나(hover) 끄는 중(drag)이다.
+  cutGrip: "hover" | "drag" | null;
+  setCutGrip: (grip: "hover" | "drag" | null) => void;
   setScenario: (scenario: Scenario) => void;
   /** 프리셋을 바꾸고 바로 계산한다. 치수는 새 프리셋의 기본값이고 광학은 유지한다(UI-SPEC). */
   setPreset: (preset: PresetId) => void;
@@ -144,7 +149,8 @@ const initialState = {
   cutVersion: 0,
   cursor: null as Cursor | null,
   aerialSample: null as AerialSample | null,
-  focusedPlot: null as "mask" | "aerial" | null,
+  focusedPlot: null as FocusedPlot,
+  cutGrip: null as "hover" | "drag" | null,
 };
 
 let computingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -388,6 +394,7 @@ export const useSimStore = create<SimState>()((set, get) => ({
   setCursor: (cursor) =>
     set(cursor ? { cursor } : { cursor, aerialSample: null }),
   setFocusedPlot: (focusedPlot) => set({ focusedPlot }),
+  setCutGrip: (cutGrip) => set({ cutGrip }),
   setScenario: (scenario) => {
     const quality = qualityFor("final");
     set((s) => ({

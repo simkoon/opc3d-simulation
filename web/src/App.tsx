@@ -10,6 +10,7 @@ import {
 } from "./store/simStore";
 import { ConditionsPanel } from "./ui/ConditionsPanel";
 import { Controls } from "./ui/Controls";
+import { CutlineHandle, CutMark } from "./ui/Cutline";
 import { CutlineGraph } from "./ui/CutlineGraph";
 import { EngineError } from "./ui/EngineError";
 import {
@@ -42,12 +43,13 @@ export function App() {
   const view = useView();
   const viewMode = useSimStore((s) => s.viewMode);
   // 전체 보기에서는 계산 타일 경계가 점선으로 보인다. 관심 영역에서는 캡션과 미니맵이 그 몫을 한다.
-  // 기준점(+)과 읽기 커서의 십자선은 두 패널에 같은 위치로 그린다.
+  // 컷라인, 기준점(+), 읽기 커서의 십자선은 두 패널에 같은 위치로 그린다.
   const overlay = (panel: "mask" | "aerial") => (
     <>
       {viewMode === "full" && view && meta ? (
         <TileBoundary panel={panel} view={view} meta={meta} />
       ) : null}
+      <CutMark panel={panel} />
       <PlotMarks panel={panel} />
     </>
   );
@@ -170,7 +172,13 @@ export function App() {
                     testId="plot-aerial"
                     scalebarTestId="scalebar-aerial"
                     overlay={overlay("aerial")}
-                    interaction={<PlotInteraction panel="aerial" />}
+                    interaction={
+                      <>
+                        <PlotInteraction panel="aerial" />
+                        {/* Tab 순서는 aerial 플롯 바로 다음이다. */}
+                        <CutlineHandle />
+                      </>
+                    }
                     view={view}
                     meta={meta}
                     getData={getAerial}

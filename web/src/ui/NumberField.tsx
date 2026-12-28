@@ -17,6 +17,13 @@ interface NumberFieldProps {
   ariaLabel: string;
   invalid?: boolean;
   describedBy?: string;
+  /**
+   * 주면 범위 밖 값은 가까운 끝으로 당기고, 숫자가 아니면 직전 값으로 돌린다. 물리 입력이 아닌
+   * 칸(컷라인의 위치)에 쓴다. 치수와 광학 칸은 주지 않아 값이 그대로 코어로 간다(D-07).
+   */
+  limits?: { min: number; max: number };
+  /** 포커스는 받지만 고칠 수 없다. */
+  disabled?: boolean;
 }
 
 // type="number"는 범위 보정과 스피너가 위반 값을 가리므로 쓰지 않는다(UI-SPEC).
@@ -31,6 +38,8 @@ export function NumberField({
   ariaLabel,
   invalid = false,
   describedBy,
+  limits,
+  disabled = false,
 }: NumberFieldProps) {
   const [state, setState] = useState(() => initialFieldState(value, digits));
 
@@ -43,6 +52,14 @@ export function NumberField({
 
   const apply = (event: FieldEvent) => {
     const r = reduceField(state, event, { step, digits });
+    if (limits && r.commit !== undefined) {
+      const next = Number.isNaN(r.commit)
+        ? value
+        : Math.min(limits.max, Math.max(limits.min, r.commit));
+      setState(initialFieldState(next, digits));
+      if (next !== value) onCommit(next);
+      return;
+    }
     setState(r.state);
     if (r.commit !== undefined) onCommit(r.commit);
   };
@@ -58,6 +75,8 @@ export function NumberField({
       aria-label={ariaLabel}
       aria-invalid={invalid ? "true" : undefined}
       aria-describedby={describedBy}
+      aria-disabled={disabled ? "true" : undefined}
+      readOnly={disabled}
       value={state.text}
       onChange={(e) => apply({ type: "input", text: e.target.value })}
       onFocus={(e) => e.currentTarget.select()}
@@ -68,13 +87,15 @@ export function NumberField({
           apply({ type: "enter" });
         } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
           e.preventDefault();
-          apply({ type: "key", key: e.key, shift: e.shiftKey });
+          if (!disabled) {
+            apply({ type: "key", key: e.key, shift: e.shiftKey });
+          }
         } else if (e.key === "Escape") {
           e.preventDefault();
           apply({ type: "escape" });
         }
       }}
-      className={`h-11 w-16 rounded-sm border bg-page px-2 py-0 text-right text-body text-ink outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent compact:h-6 ${
+      className={`h-11 w-16 rounded-sm border bg-page px-2 py-0 text-right text-body text-ink outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-disabled:border-dashed aria-disabled:text-ink-secondary compact:h-6 ${
         invalid ? "border-error" : "border-line-control"
       }`}
     />
