@@ -9,6 +9,7 @@ import {
 } from "./store/simStore";
 import { ConditionsPanel } from "./ui/ConditionsPanel";
 import { Controls } from "./ui/Controls";
+import { CutlineGraph } from "./ui/CutlineGraph";
 import { EngineError } from "./ui/EngineError";
 import {
   buildFieldErrors,
@@ -205,6 +206,12 @@ export function App() {
                   />
                 }
               />
+            </div>
+            {/* 둘째 줄. 그래프는 aerial 패널 아래이고 왼쪽 칸은 퓨필 패널(02-10)의 자리다. */}
+            <div className="grid w-full min-w-0 grid-cols-1 gap-2 min-[900px]:grid-cols-2 min-[900px]:gap-4">
+              <div className="min-w-0 min-[900px]:col-start-2 min-[900px]:row-start-1">
+                <CutlineGraph />
+              </div>
             </div>
             <ConditionsPanel />
           </div>

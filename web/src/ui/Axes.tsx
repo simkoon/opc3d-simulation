@@ -4,6 +4,8 @@ import { niceTicks } from "../render/ticks";
 import type { View } from "../render/view";
 
 export type PanelId = "mask" | "aerial";
+/** x축을 쓰는 곳: 두 히트맵과 컷라인 그래프 */
+export type AxisId = PanelId | "cutline";
 
 /** 눈금선이 플롯 바깥쪽으로 나가는 길이(px) */
 const TICK_LENGTH_PX = 4;
@@ -21,8 +23,19 @@ interface AxisProps {
   view: View;
 }
 
-/** 플롯 아래의 x축: 눈금선 4px, 정수 눈금 숫자, 축 제목. 원점은 타일 중심이고 오른쪽이 +x다. */
-export function AxisX({ panel, view }: AxisProps) {
+/**
+ * 플롯 아래의 x축: 눈금선 4px, 정수 눈금 숫자, 축 제목. 원점은 타일 중심이고 오른쪽이 +x다.
+ * 세로선의 그래프는 y를 가로로 놓으므로 `view.cx`에 y 중심을 넣고 제목을 바꿔 쓴다.
+ */
+export function AxisX({
+  panel,
+  view,
+  title = t("axis.x"),
+}: {
+  panel: AxisId;
+  view: View;
+  title?: string;
+}) {
   const lo = view.cx - view.halfWidth;
   const span = 2 * view.halfWidth;
   return (
@@ -61,7 +74,7 @@ export function AxisX({ panel, view }: AxisProps) {
         })}
       </svg>
       <span className="absolute bottom-0 left-1/2 -translate-x-1/2 font-semibold">
-        {t("axis.x")}
+        {title}
       </span>
     </div>
   );

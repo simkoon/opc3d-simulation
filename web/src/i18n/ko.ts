@@ -12,6 +12,18 @@ export const ko = {
   "panel.mask.subtitle": "웨이퍼 기준 치수(1x)",
   "panel.aerial.title": "Aerial image",
   "panel.aerial.subtitle": "부분 간섭 강도",
+  "panel.cutline.title": "컷라인 강도",
+  "threshold.label": "임계선",
+  "threshold.explain": (p: { t: string; d: string; l: string }) =>
+    `임계선 = 임계값 ${p.t} ÷ 도즈 ${p.d} = ${p.l}. 도즈는 이 선만 옮기고 히트맵과 통계는 바꾸지 않습니다.`,
+  "plot.cutline_aria": (p: {
+    axis: string;
+    v: string;
+    min: string;
+    max: string;
+    l: string;
+  }) =>
+    `컷라인 강도 그래프, ${p.axis} = ${p.v} nm. 최소 ${p.min}, 최대 ${p.max}, 임계선 ${p.l}.`,
   "axis.x": "x (nm)",
   "axis.y": "y (nm)",
   "scalebar.label": (p: { len: string }) => `${p.len} nm`,

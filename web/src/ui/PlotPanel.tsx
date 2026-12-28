@@ -36,8 +36,11 @@ interface PlotPanelProps {
  * 352px는 1280 x 720에서 플롯 위아래에 쌓이는 것의 높이다.
  */
 const PLOT_MAX = "clamp(280px, calc(100dvh - 352px), 480px)";
-/** y축 열, 플롯, 범례 열. 패널이 좁으면 플롯이 줄고, 플롯이 상한에 닿으면 세 열이 가운데에 모인다. */
-const PLOT_COLUMNS = `${Y_AXIS_WIDTH_PX}px minmax(0, ${PLOT_MAX}) ${LEGEND_WIDTH_PX}px`;
+/**
+ * y축 열, 플롯, 범례 열. 패널이 좁으면 플롯이 줄고, 플롯이 상한에 닿으면 세 열이 가운데에 모인다.
+ * 컷라인 그래프도 이 열을 써서 히트맵과 x 위치가 맞는다.
+ */
+export const PLOT_COLUMNS = `${Y_AXIS_WIDTH_PX}px minmax(0, ${PLOT_MAX}) ${LEGEND_WIDTH_PX}px`;
 
 // 마스크 패널과 aerial 패널이 같은 구조와 같은 플롯 크기를 쓰게 하는 틀이다(D-01).
 export function PlotPanel({

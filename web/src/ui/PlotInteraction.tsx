@@ -1,14 +1,16 @@
 import type { KeyboardEvent, PointerEvent } from "react";
+import type { CutOrientation } from "../compute/types";
 import { formatLength } from "../i18n/format";
 import { t } from "../i18n/t";
+import { clampCut } from "../render/cutline";
 import {
   anchorCursor,
   cursorFromPointer,
   cursorInView,
   stepCursor,
 } from "../render/sample";
-import { nmToPlot } from "../render/view";
-import { useReadCursor, useSimStore, useView } from "../store/simStore";
+import { nmToPlot, type View } from "../render/view";
+import { getCut, useReadCursor, useSimStore, useView } from "../store/simStore";
 import type { PanelId } from "./Axes";
 
 const ANCHOR_HALF_PX = 4;
@@ -19,6 +21,7 @@ export const OVERLAY_WIDTHS = {
   cursor: { core: 1, halo: 3 },
   anchor: { core: 1.5, halo: 4 },
   tile: { core: 1.5, halo: 4 },
+  cutline: { core: 2, halo: 5 },
 } as const;
 
 interface OverlayShapeProps {
@@ -81,8 +84,36 @@ export function OverlayRect({ x, y, w, h, width, dash }: RectProps) {
   );
 }
 
+/** 히트맵을 가로지르는 컷라인. 표시 영역이 바뀐 직후에는 끝으로 당겨 플롯 안에 둔다. */
+function CutMark({
+  panel,
+  view,
+  orientation,
+  positionNm,
+}: {
+  panel: PanelId;
+  view: View;
+  orientation: CutOrientation;
+  positionNm: number;
+}) {
+  const { position_nm } = clampCut(
+    { orientation, position_nm: positionNm },
+    view,
+  );
+  const horizontal = orientation === "horizontal";
+  const at = nmToPlot(view, 100, position_nm, position_nm);
+  const ends = horizontal
+    ? { x1: "0%", y1: `${at.y}%`, x2: "100%", y2: `${at.y}%` }
+    : { x1: `${at.x}%`, y1: "0%", x2: `${at.x}%`, y2: "100%" };
+  return (
+    <g data-testid={`cutline-${panel}`}>
+      <Line {...ends} width={OVERLAY_WIDTHS.cutline} />
+    </g>
+  );
+}
+
 /**
- * `Heatmap`의 overlay 자리에 들어가는 SVG 조각: 기준점(+)과 읽기 커서의 십자선.
+ * `Heatmap`의 overlay 자리에 들어가는 SVG 조각: 컷라인, 기준점(+), 읽기 커서의 십자선.
  * 두 패널이 같은 표시 영역과 같은 커서를 읽으므로 두 패널에서 같은 위치에 그려진다(D-01).
  * 좌표는 플롯을 100으로 둔 백분율이다.
  */
@@ -90,6 +121,9 @@ export function PlotMarks({ panel }: { panel: PanelId }) {
   const view = useView();
   const meta = useSimStore((s) => s.meta);
   const cursor = useReadCursor();
+  // 컷라인은 마지막 결과의 표본이 읽은 자리에 그린다. resultVersion이 새 결과를 알린다.
+  useSimStore((s) => s.resultVersion);
+  const cut = getCut();
   if (!view || !meta) return null;
 
   const anchor = anchorCursor(meta);
@@ -99,6 +133,14 @@ export function PlotMarks({ panel }: { panel: PanelId }) {
 
   return (
     <>
+      {cut && (
+        <CutMark
+          panel={panel}
+          view={view}
+          orientation={cut.orientation}
+          positionNm={cut.positionNm}
+        />
+      )}
       {anchorVisible && (
         <g data-testid={`anchor-${panel}`}>
           {/* 기준점은 크기가 화면 px로 고정인 십자라 중첩 svg의 원점에 그린다. */}
