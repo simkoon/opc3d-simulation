@@ -12,6 +12,11 @@ const PRESETS = [
   "l_shape",
 ] as const;
 
+/** 단계 띠가 들어올 자리. 02-11이 0으로 바꾼다. */
+const RAIL_PX = 48;
+/** 1280 x 720에서 컨트롤과 두 패널이 끝나야 하는 y */
+const FOLD = 720 - RAIL_PX;
+
 /** 워커로 보낸 메시지 수를 세는 창. */
 type Probed = Window & { __posted: number };
 
@@ -185,4 +190,138 @@ test.describe("터치 1280px", () => {
     await expect(page.getByTestId("control-cd-slider")).toBeVisible();
     expect(await smallTargets(page)).toEqual([]);
   });
+});
+
+/** 요소의 아래쪽 y */
+const bottom = async (page: Page, testId: string) => {
+  const b = await box(page, testId);
+  return b.y + b.height;
+};
+
+const overflowX = (page: Page) =>
+  page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth,
+  );
+
+test("(10) 1280 x 720: 사이드바의 컨트롤과 두 패널, 통계가 스크롤 없이 보인다", async ({
+  page,
+}) => {
+  for (const id of ["plot-mask", "plot-aerial"] as const) {
+    const plot = await box(page, id);
+    expect(plot.width, id).toBeGreaterThanOrEqual(320);
+    expect(plot.height, id).toBe(plot.width);
+  }
+  const aside = await page.locator("aside").boundingBox();
+  if (!aside) throw new Error("사이드바의 위치를 알 수 없다");
+  // 사이드바는 안에서 스크롤되므로 상자가 아니라 마지막 컨트롤을 잰다.
+  expect(await bottom(page, "control-na-input")).toBeLessThanOrEqual(FOLD);
+  expect(await bottom(page, "stats-anchor")).toBeLessThanOrEqual(FOLD);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  expect(await overflowX(page)).toBeLessThanOrEqual(0);
+});
+
+test("(11) 1280 x 720: 헤더 40px, 사이드바 320px, 패널 448px, 슬라이더가 남는 폭을 쓴다", async ({
+  page,
+}) => {
+  expect((await page.locator("header").boundingBox())?.height).toBe(40);
+  // 슬라이더 + 8 + 숫자 칸 64 + 8 + 단위 20 = 320
+  expect((await box(page, "control-cd-slider")).width).toBe(220);
+  expect((await box(page, "control-na-slider")).width).toBe(220);
+  const preset = await box(page, "preset-radio-dense_ls");
+  expect(preset.x).toBe(16);
+  expect(preset.width).toBeGreaterThanOrEqual(60);
+  const widths = await page
+    .locator("main section:has([data-testid^='readout-'])")
+    .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
+  expect(widths).toEqual([448, 448]);
+  expect((await box(page, "plot-aerial")).width).toBe(334);
+});
+
+test("(12) 1920 x 1080: 본문은 1440px를 넘지 않고 가운데에 있다", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const main = await page.locator("main").boundingBox();
+  if (!main) throw new Error("본문의 위치를 알 수 없다");
+  expect(main.width).toBe(1440);
+  expect(main.x).toBe((1920 - 1440) / 2);
+  await expect
+    .poll(async () => (await box(page, "plot-aerial")).width)
+    .toBe(414);
+});
+
+test("(13) 1000과 900px에서는 두 패널이 나란하고 899px에서는 한 열이다", async ({
+  page,
+}) => {
+  for (const [width, plot] of [
+    [1000, 362],
+    [900, 312],
+  ]) {
+    await page.setViewportSize({ width, height: 900 });
+    const mask = await box(page, "plot-mask");
+    const aerial = await box(page, "plot-aerial");
+    expect(mask.y, `${width}px`).toBe(aerial.y);
+    expect(aerial.width, `${width}px`).toBe(plot);
+    // 사이드바는 두 열이다. 왼쪽이 패턴과 치수, 오른쪽이 광학이다.
+    const cd = await box(page, "control-cd-slider");
+    const na = await box(page, "control-na-slider");
+    expect(na.x, `${width}px`).toBeGreaterThan(cd.x + cd.width);
+    expect(await overflowX(page)).toBeLessThanOrEqual(0);
+  }
+  await page.setViewportSize({ width: 899, height: 900 });
+  const mask = await box(page, "plot-mask");
+  const aerial = await box(page, "plot-aerial");
+  expect(aerial.y).toBeGreaterThanOrEqual(mask.y + mask.height);
+  expect(aerial.x).toBe(mask.x);
+  expect(aerial.width).toBeLessThanOrEqual(480);
+});
+
+test("(14) 창 높이 600px에서도 플롯은 280px 이상이고 사이드바가 화면에 남는다", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await expect
+    .poll(async () => (await box(page, "plot-aerial")).width)
+    .toBe(280);
+  await page.evaluate(() =>
+    window.scrollTo(0, document.documentElement.scrollHeight),
+  );
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await expect(page.getByTestId("preset-radio-dense_ls")).toBeInViewport({
+    ratio: 1,
+  });
+  await expect(page.getByTestId("control-na-input")).toBeInViewport({
+    ratio: 1,
+  });
+});
+
+test("(15) 360px에서 가로 스크롤이 없고 플롯이 보인다", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect(page.getByTestId("plot-aerial")).toBeVisible();
+  await expect
+    .poll(async () => (await box(page, "plot-aerial")).width)
+    .toBe(214);
+  expect(await overflowX(page)).toBeLessThanOrEqual(0);
+});
+
+test("(16) 문서 제목이 사전의 app.title과 같다", async ({ page }) => {
+  await expect(page).toHaveTitle(ko["app.title"]);
+  const source = await (await page.request.get("./")).text();
+  expect(source).toContain(`<title>${ko["app.title"]}</title>`);
+});
+
+test("(17) 광학 조건 구역은 본문 맨 아래의 두 열이고 입력 요소가 없다", async ({
+  page,
+}) => {
+  const conditions = await box(page, "conditions-panel");
+  const compute = await box(page, "compute-info");
+  expect(conditions.y).toBe(compute.y);
+  expect(conditions.y).toBeGreaterThanOrEqual(
+    (await bottom(page, "stats-anchor")) + 24,
+  );
+  await expect(
+    page.getByTestId("conditions-panel").locator("input, button"),
+  ).toHaveCount(0);
 });
