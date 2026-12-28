@@ -5,11 +5,15 @@
 //! CD; the line end has a CD and a tip gap. Tone is fixed per preset (D-08), so the
 //! scenario carries no tone field. see docs/CONVENTIONS.md C-07, C-10
 
+mod support;
+
 use litho_core::{
-    Boundary, ControlSpec, GridSpec, LithoError, OpticalConditions, ParamField, PresetId,
-    PresetInfo, Scenario, TileKind, Tone, mask_of, preset_catalog, simulate, validate,
+    Boundary, ControlSpec, GridSpec, LithoError, OpticalConditions, OpticsInput, ParamField,
+    PresetId, PresetInfo, Scenario, TileKind, Tone, Unit, mask_of, optics_catalog, preset_catalog,
+    simulate, validate,
 };
 use proptest::prelude::*;
+use support::tolerances::CUTOFF_CONTRAST;
 
 fn scenario(preset: PresetId, pitch: Option<f64>, cd: Option<f64>, gap: Option<f64>) -> Scenario {
     Scenario {
@@ -520,6 +524,153 @@ proptest! {
         g in prop_oneof![any::<f64>(), 0.0f64..500.0],
     ) {
         let s = scenario(ALL[which], Some(p), Some(c), Some(g));
+        let v = validate(&s);
+        match simulate(&s) {
+            Ok(_) => prop_assert!(v.is_empty()),
+            Err(e) => prop_assert_eq!(e.len(), v.len()),
+        }
+    }
+}
+
+/// 광학은 시나리오의 값이다(IMG-02). 범위는 광학 카탈로그 한 곳에만 있다(D-07).
+mod optics {
+    use super::*;
+
+    fn with_na(preset: PresetId, na: f64) -> Scenario {
+        Scenario {
+            optics: OpticsInput { na: Some(na) },
+            ..Scenario::of(preset)
+        }
+    }
+
+    #[test]
+    fn a_new_scenario_has_no_dimensions_and_no_optics() {
+        for preset in ALL {
+            let s = Scenario::of(preset);
+            assert_eq!(s.preset, preset);
+            assert_eq!((s.pitch_nm, s.cd_nm, s.gap_nm), (None, None, None));
+            assert_eq!(s.optics, OpticsInput::default());
+            assert_eq!(s.optics.na, None);
+        }
+    }
+
+    #[test]
+    fn the_optics_catalog_holds_the_na_control() {
+        let controls = optics_catalog().controls;
+        assert_eq!(
+            controls,
+            [ControlSpec {
+                field: ParamField::Na,
+                default: OpticalConditions::ICCAD13.na,
+                min: 0.6,
+                max: 1.35,
+                step: 0.01,
+                unit: Unit::None,
+                digits: Some(2),
+            }]
+        );
+        for preset in ALL {
+            for c in info(preset).controls {
+                assert_eq!((c.step, c.unit, c.digits), (1.0, Unit::Nm, None));
+            }
+        }
+    }
+
+    #[test]
+    fn na_defaults_to_the_reference_and_is_echoed_in_the_meta() {
+        let default = simulate(&Scenario::of(PresetId::DenseLs)).unwrap();
+        assert_eq!(default.meta.optics.na, 1.35);
+        let lower = simulate(&with_na(PresetId::DenseLs, 0.8)).unwrap();
+        assert_eq!(lower.meta.optics.na, 0.8);
+        assert!((lower.meta.cutoff_pitch_nm.unwrap() - 193.0 / (0.8 * 1.9)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_grid_does_not_follow_na_c10() {
+        for preset in ALL {
+            let default = simulate(&Scenario::of(preset)).unwrap().meta;
+            for na in [0.6, 0.85, 1.1] {
+                let m = simulate(&with_na(preset, na)).unwrap().meta;
+                assert_eq!(m.grid, default.grid, "{preset:?} NA {na}");
+                assert_eq!(m.display_grid, default.display_grid, "{preset:?} NA {na}");
+            }
+        }
+    }
+
+    #[test]
+    fn na_outside_the_range_or_not_finite_is_rejected_on_the_na_field() {
+        assert!(validate(&with_na(PresetId::DenseLs, 0.6)).is_empty());
+        assert!(validate(&with_na(PresetId::DenseLs, 1.35)).is_empty());
+        for preset in ALL {
+            for value in [0.59, 1.36] {
+                let v = simulate(&with_na(preset, value)).unwrap_err();
+                assert_eq!(v.len(), 1);
+                assert_eq!(v[0].field, Some(ParamField::Na));
+                assert_eq!(
+                    v[0].error,
+                    LithoError::OutOfRange {
+                        field: ParamField::Na,
+                        value,
+                        min: 0.6,
+                        max: 1.35
+                    }
+                );
+            }
+            let v = validate(&with_na(preset, f64::NAN));
+            assert_eq!(v.len(), 1);
+            assert_eq!(
+                v[0].error,
+                LithoError::NotFinite {
+                    field: ParamField::Na
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn dimension_and_na_violations_are_both_returned() {
+        let s = Scenario {
+            pitch_nm: Some(59.0),
+            cd_nm: Some(30.0),
+            ..with_na(PresetId::DenseLs, 1.36)
+        };
+        let fields: Vec<_> = validate(&s).iter().map(|v| v.field).collect();
+        assert_eq!(fields, [Some(ParamField::Pitch), Some(ParamField::Na)]);
+    }
+
+    /// NA 0.8에서 피치 120의 1차광은 퓨필에 들어오지 못한다. 영상은 0차만 남아
+    /// 균일하고 값은 `(1 - CD/P)^2`이다.
+    #[test]
+    fn a_blocked_first_order_leaves_a_uniform_quarter() {
+        let out = simulate(&with_na(PresetId::DenseLs, 0.8)).unwrap();
+        let (mut lo, mut hi, mut sum) = (f32::MAX, f32::MIN, 0.0f64);
+        for &v in &out.aerial {
+            lo = lo.min(v);
+            hi = hi.max(v);
+            sum += f64::from(v);
+        }
+        let mean = sum / out.aerial.len() as f64;
+        assert!(f64::from(hi - lo) <= CUTOFF_CONTRAST, "{:e}", hi - lo);
+        assert!((mean - 0.25).abs() <= CUTOFF_CONTRAST, "{mean}");
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(32))]
+
+    #[test]
+    fn no_preset_panics_on_an_arbitrary_na(
+        which in 0usize..5,
+        pitch in prop_oneof![proptest::num::f64::ANY, 100.0f64..400.0],
+        cd in prop_oneof![proptest::num::f64::ANY, 10.0f64..90.0],
+        na in prop_oneof![proptest::num::f64::ANY, 0.6f64..=1.35],
+    ) {
+        let s = Scenario {
+            pitch_nm: Some(pitch),
+            cd_nm: Some(cd),
+            optics: OpticsInput { na: Some(na) },
+            ..Scenario::of(ALL[which])
+        };
         let v = validate(&s);
         match simulate(&s) {
             Ok(_) => prop_assert!(v.is_empty()),
