@@ -237,8 +237,7 @@ function requestFinal(): void {
   clearFinalTimer();
   const s = useSimStore.getState();
   if (s.quality !== "preview") return;
-  // 멈춘 엔진의 오류 화면은 놓는 것으로 걷지 않는다. 다시 불러온 엔진이 미리보기를 내면
-  // 결과를 받을 때 최종을 청한다.
+  // 멈춘 엔진의 오류 화면은 놓는 것으로 걷지 않는다. 다시 불러온 엔진의 결과를 받을 때 올린다.
   if (s.status === "engine-failed" || s.status === "engine-crashed") return;
   if (finalIsDrawn(s)) {
     useSimStore.setState({ quality: "final" });
@@ -694,10 +693,11 @@ function onClientEvent(e: ClientEvent): void {
           resultVersion: s.resultVersion + 1,
         }));
         if (!e.latest) armComputingTimer();
-        // 마지막 요청의 답이 미리보기인데 눌린 포인터도 키 타이머도 없으면 여기서 최종을 청한다.
-        // 끄는 중에 죽은 엔진을 다시 불러온 경우가 그렇다.
+        // 마지막 요청이 미리보기인데 눌린 포인터도 키 타이머도 없으면 여기서 최종을 청한다. 끄는
+        // 중에 죽은 엔진을 다시 불러온 경우가 그렇다. 답의 등급이 아니라 청한 등급을 본다. 밀집
+        // L/S처럼 답이 이미 최종이어도 quality를 되돌려야 주소가 다시 상태를 따라간다.
         else if (
-          r.meta.quality === "preview" &&
+          useSimStore.getState().quality === "preview" &&
           !useSimStore.getState().sliding &&
           finalTimer === null
         ) {

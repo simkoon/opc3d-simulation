@@ -12,6 +12,7 @@ import type {
 import {
   FINAL_AFTER_KEY_MS,
   resetSimStore,
+  retryEngine,
   startEngine,
   stopEngine,
   useSimStore,
@@ -262,6 +263,30 @@ describe("startUrlSync", () => {
     ctx.flush();
     expect(ctx.written).toHaveLength(1);
     expect(ctx.params().get("na")).toBe("1.1");
+  });
+
+  it("끄는 중에 엔진이 죽었다 돌아와도 주소가 다시 상태를 따라간다", () => {
+    const ctx = drawn();
+    const ready = () =>
+      ctx.worker.emit({ type: "ready", version: "t", catalog, optics });
+    state().beginSlide();
+    state().setOptic("na", 1.1, "live");
+    for (let i = 0; i < 2; i += 1) {
+      ctx.worker.emit({ type: "fatal", seq: 0, message: "trap" });
+      ready();
+    }
+    expect(state().status).toBe("engine-crashed");
+    state().settle();
+    retryEngine();
+    ready();
+    // 밀집 L/S는 미리보기를 청해도 최종 영상이 온다.
+    ctx.answer(ok("final"));
+    ctx.flush();
+    expect(ctx.params().get("na")).toBe("1.1");
+    state().setOptic("dose", 1.1);
+    ctx.answer();
+    ctx.flush();
+    expect(ctx.params().get("dose")).toBe("1.1");
   });
 
   it("컷라인을 끄는 동안에는 쓰지 않고 놓으면 쓴다", () => {

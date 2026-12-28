@@ -379,6 +379,33 @@ describe("늦은 미리보기, 위반, 엔진 오류", () => {
     expect(ctx.last().quality).toBe("final");
     expect(state()).toMatchObject({ status: "ready", resultQuality: "final" });
   });
+
+  it.each(["포인터", "키보드"])(
+    "미리보기가 없는 패턴에서 %s로 바꾸는 중에 엔진이 죽었다 돌아와도 등급이 final로 돌아온다",
+    (how) => {
+      const ctx = boot();
+      if (how === "포인터") state().beginSlide();
+      state().setOptic("na", 1.2, "live");
+      for (let i = 0; i < 2; i += 1) {
+        ctx.current().emit({ type: "fatal", seq: 0, message: "trap" });
+        ctx.current().emit(ready);
+      }
+      expect(state().status).toBe("engine-crashed");
+      if (how === "포인터") state().settle();
+      else vi.advanceTimersByTime(FINAL_AFTER_KEY_MS);
+
+      retryEngine();
+      ctx.current().emit(ready);
+      ctx.answer();
+      // 다시 보낸 미리보기의 답이 이미 최종이라 한 번 더 청하지 않는다.
+      expect(ctx.pending()).toBe(0);
+      expect(state()).toMatchObject({
+        status: "ready",
+        resultQuality: "final",
+        quality: "final",
+      });
+    },
+  );
 });
 
 type Op =
@@ -446,6 +473,8 @@ function run(ops: Op[]) {
     if (s.status === "not-computed") return;
     expect(s.status).toBe("ready");
     expect(s.resultQuality).toBe("final");
+    // 등급이 preview로 남으면 주소가 더는 상태를 따라가지 않는다.
+    expect(s.quality).toBe("final");
     expect(s.stats?.center).toBe(marker(s.scenario));
   };
 
