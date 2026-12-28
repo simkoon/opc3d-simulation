@@ -1,7 +1,7 @@
 //! 광학 조건을 바꿨을 때의 검증: 조명 형태의 광원점, clear field, 방향별 해상 한계, 디포커스,
 //! 광원 구적. 규약 C-05(주파수와 퓨필 조건), C-08(광원), C-12(허용오차).
 //!
-//! 뒤의 plan이 `orders` 모듈을 더한다. 모든 테스트는 단언하기
+//! `orders` 모듈은 퓨필 뷰의 데이터(C-15)를 본다. 모든 테스트는 단언하기
 //! 전에 `support::summary::record`로 잰 값과 통과 기준을 남긴다.
 
 mod support;
@@ -1498,5 +1498,431 @@ mod preview {
     #[test]
     fn line_end_and_l_previews_stay_within_five_colour_steps_c08_c12() {
         check("preview_vs_final_2d", &PLANES);
+    }
+}
+
+mod orders {
+    //! 퓨필 뷰의 데이터: 광원 윤곽, 회절 차수와 통과 비율, 이어진 스펙트럼.
+    //! see docs/CONVENTIONS.md C-15.
+    use super::support::reference_f64::lens;
+    use super::*;
+    use litho_core::optics::SOURCES_CONTACT_PREVIEW;
+    use litho_core::{
+        OpticsInput, Order, PresetId, PupilContent, PupilData, Quality, SPECTRUM_STEP, Scenario,
+        SourceArc, mask_of, mask_transform, pupil_contains, pupil_data, simulate,
+        simulate_with_sampler,
+    };
+    use std::f64::consts::PI;
+
+    const REQ: &str = "IMG-05";
+    const LAMBDA: f64 = 193.0;
+
+    fn scenario(preset: PresetId, pitch: Option<f64>, cd: f64) -> Scenario {
+        Scenario {
+            pitch_nm: pitch,
+            cd_nm: Some(cd),
+            ..Scenario::of(preset)
+        }
+    }
+
+    fn with_optics(mut s: Scenario, shape: SourceShape, na: f64) -> Scenario {
+        s.optics = OpticsInput {
+            shape: Some(shape),
+            na: Some(na),
+            ..OpticsInput::default()
+        };
+        s
+    }
+
+    fn pupil_of(s: &Scenario) -> PupilData {
+        simulate(s).expect("valid scenario").pupil
+    }
+
+    fn orders_of(p: &PupilData) -> (f64, &[Order]) {
+        match &p.content {
+            PupilContent::Orders { spacing, orders } => (*spacing, orders),
+            other => panic!("expected orders, got {other:?}"),
+        }
+    }
+
+    fn find(p: &PupilData, m: i32, n: i32) -> Option<Order> {
+        orders_of(p)
+            .1
+            .iter()
+            .find(|o| (o.m, o.n) == (m, n))
+            .copied()
+    }
+
+    fn get(p: &PupilData, m: i32, n: i32) -> Order {
+        find(p, m, n).unwrap_or_else(|| panic!("no order ({m}, {n})"))
+    }
+
+    /// 환형 광원 가운데 `k`차를 렌즈에 넣는 부분의 넓이 비. 원 두 개의 겹침이라 광원점을 쓰지 않는다.
+    fn overlap(pitch: f64, k: i32, na: f64) -> f64 {
+        let (si, so) = (O.sigma_in, O.sigma_out);
+        let d = f64::from(k.abs()) * LAMBDA / (pitch * na);
+        (lens(so, 1.0, d) - lens(si, 1.0, d)) / (PI * (so * so - si * si))
+    }
+
+    /// (이름, 피치, CD, NA, 차수, 닫힌 식의 값(%))
+    const CASES: [(&str, f64, f64, f64, i32, f64); 5] = [
+        ("p120_first", 120.0, 60.0, 1.35, 1, 31.18),
+        ("p80_first", 80.0, 40.0, 1.35, 1, 4.86),
+        ("p200_first", 200.0, 60.0, 1.35, 1, 45.68),
+        ("p200_second", 200.0, 60.0, 1.35, 2, 23.59),
+        ("p120_na080_first", 120.0, 60.0, 0.80, 1, 0.0),
+    ];
+
+    #[test]
+    fn pass_fractions_follow_the_overlap_of_two_discs_c15() {
+        for (name, pitch, cd, na, k, percent) in CASES {
+            let s = with_optics(
+                scenario(PresetId::DenseLs, Some(pitch), cd),
+                SourceShape::Annular,
+                na,
+            );
+            let p = pupil_of(&s);
+            let want = overlap(pitch, k, na);
+            assert!((100.0 * want - percent).abs() < 0.005, "{name}: {want}");
+            let mut worst = 0.0f64;
+            for m in [k, -k] {
+                let got = get(&p, m, 0).pass;
+                println!("{name} order {m}: pass {got:.6}, closed form {want:.6}");
+                worst = worst.max((got - want).abs());
+            }
+            summary::record(Entry::at_most(
+                &format!("optics_orders_pass_{name}"),
+                REQ,
+                &format!(
+                    "|pass fraction of the order +-{k} - disc overlap {percent}%|, L/S {pitch} nm, NA {na}"
+                ),
+                worst,
+                tol::QUADRATURE_ABS,
+                "C-15: weight of the solved source points whose shifted frequency is in the pupil",
+            ));
+            assert!(worst <= tol::QUADRATURE_ABS, "{name}: {worst:e}");
+            if percent == 0.0 {
+                assert_eq!(get(&p, k, 0).pass, 0.0);
+            }
+        }
+    }
+
+    /// 음성 대조: 차수의 중심이 NA 원 안이면 1, 밖이면 0으로 보는 규칙은 같은 검사에서 실패한다.
+    #[test]
+    fn a_rule_on_the_order_centre_fails_the_same_check_c15() {
+        let p = pupil_of(&scenario(PresetId::DenseLs, Some(120.0), 60.0));
+        let first = get(&p, 1, 0);
+        assert!(
+            first.x > O.na,
+            "the centre is outside the NA circle: {first:?}"
+        );
+        assert!(first.pass > 0.0);
+        let centre = if pupil_contains(1.0 / 120.0, 0.0, O.pupil_radius()) {
+            1.0
+        } else {
+            0.0
+        };
+        let error = (centre - overlap(120.0, 1, O.na)).abs();
+        summary::record(Entry::at_least(
+            "optics_orders_centre_rule",
+            REQ,
+            "negative control: |rule on the order centre - disc overlap|, L/S 120 nm",
+            error,
+            tol::QUADRATURE_ABS,
+            "C-15: an order passes in part; its centre does not decide it",
+        ));
+        assert!(error > tol::QUADRATURE_ABS, "{error:e}");
+    }
+
+    #[test]
+    fn orders_without_light_are_left_out_c15() {
+        // 선폭이 피치의 절반이면 짝수 차수의 계수는 0이다. 반올림 찌꺼기도 목록에 없어야 한다.
+        for (pitch, cd) in [
+            (120.0, 60.0),
+            (120.7, 60.35),
+            (393.0, 196.5),
+            (1000.0, 500.0),
+        ] {
+            let p = pupil_of(&scenario(PresetId::DenseLs, Some(pitch), cd));
+            let (spacing, list) = orders_of(&p);
+            assert!((spacing - LAMBDA / pitch).abs() < 1e-12);
+            assert!(list.iter().any(|o| o.m == 1), "{pitch}");
+            for o in list {
+                assert_eq!(o.n, 0, "{pitch}: dense lines have no y orders: {o:?}");
+                assert!(o.m == 0 || o.m % 2 != 0, "{pitch}: {o:?}");
+                assert!(o.amplitude > 0.0);
+                assert!((o.x - f64::from(o.m) * spacing).abs() < 1e-12 && o.y == 0.0);
+                assert!(o.x.abs() <= 3.3);
+            }
+        }
+        let p = pupil_of(&scenario(PresetId::DenseLs, Some(120.0), 50.0));
+        assert!(find(&p, 2, 0).is_some() && find(&p, -2, 0).is_some());
+        assert!((get(&p, 0, 0).amplitude - 70.0 / 120.0).abs() < 1e-12);
+        // 가장 작은 피치의 1차도 창 안에 있다.
+        let p = pupil_of(&scenario(PresetId::DenseLs, Some(60.0), 30.0));
+        assert!(find(&p, 1, 0).is_some());
+    }
+
+    #[test]
+    fn the_zero_order_passes_whole_and_dark_orders_get_zero_c15() {
+        let reach = O.na * (1.0 + O.sigma_out);
+        for shape in SHAPES {
+            for s in [
+                scenario(PresetId::DenseLs, Some(70.0), 35.0),
+                scenario(PresetId::DenseLs, Some(500.0), 60.0),
+                scenario(PresetId::ContactArray, Some(200.0), 100.0),
+            ] {
+                let p = pupil_of(&with_optics(s, shape, O.na));
+                assert_eq!(get(&p, 0, 0).pass, 1.0, "{shape:?}");
+                for o in orders_of(&p).1 {
+                    assert!((0.0..=1.0).contains(&o.pass), "{shape:?} {o:?}");
+                    if o.x.hypot(o.y) > reach {
+                        assert_eq!(o.pass, 0.0, "{shape:?} {o:?}");
+                    }
+                }
+            }
+        }
+        // 피치 70에서는 0차 말고 아무 차수도 들어오지 못한다.
+        let p = pupil_of(&scenario(PresetId::DenseLs, Some(70.0), 35.0));
+        assert!(orders_of(&p).1.len() > 1);
+        assert!(
+            orders_of(&p)
+                .1
+                .iter()
+                .all(|o| (o.m == 0) == (o.pass == 1.0) && (o.m != 0) == (o.pass == 0.0))
+        );
+    }
+
+    #[test]
+    fn contact_dipoles_swap_the_two_axes_c15() {
+        let at = |shape: SourceShape| {
+            let p = pupil_of(&with_optics(
+                scenario(PresetId::ContactArray, Some(120.0), 60.0),
+                shape,
+                O.na,
+            ));
+            (get(&p, 1, 0).pass, get(&p, 0, 1).pass)
+        };
+        let (x10, x01) = at(SourceShape::DipoleX);
+        let (y10, y01) = at(SourceShape::DipoleY);
+        assert!((x10 - x01).abs() > 0.1, "{x10} {x01}");
+        assert!((x10 - y01).abs() < 1e-12 && (x01 - y10).abs() < 1e-12);
+        let (a10, a01) = at(SourceShape::Annular);
+        assert!((a10 - a01).abs() < 1e-12, "{a10} {a01}");
+    }
+
+    #[test]
+    fn the_source_outline_is_the_continuous_region_c15() {
+        let arcs = |shape: SourceShape, na: f64| {
+            pupil_of(&with_optics(Scenario::of(PresetId::DenseLs), shape, na)).source
+        };
+        let ring = |r_in: f64, r_out: f64, start_deg: f64, span_deg: f64| SourceArc {
+            r_in,
+            r_out,
+            start_deg,
+            span_deg,
+        };
+        for na in [1.35, 0.6] {
+            let (i, o) = (0.7 * na, 0.9 * na);
+            assert_eq!(
+                arcs(SourceShape::Conventional, na),
+                [ring(0.0, o, 0.0, 360.0)]
+            );
+            assert_eq!(arcs(SourceShape::Annular, na), [ring(i, o, 0.0, 360.0)]);
+            assert_eq!(
+                arcs(SourceShape::DipoleX, na),
+                [ring(i, o, -17.5, 35.0), ring(i, o, 162.5, 35.0)]
+            );
+            assert_eq!(
+                arcs(SourceShape::DipoleY, na),
+                [ring(i, o, 72.5, 35.0), ring(i, o, 252.5, 35.0)]
+            );
+            assert_eq!(arcs(SourceShape::Cquad, na).len(), 4);
+            assert_eq!(arcs(SourceShape::Quasar, na)[0], ring(i, o, 27.5, 35.0));
+            assert_eq!(arcs(SourceShape::Quasar, na).len(), 4);
+            assert_eq!(
+                pupil_of(&with_optics(
+                    Scenario::of(PresetId::DenseLs),
+                    SourceShape::Annular,
+                    na
+                ))
+                .na,
+                na
+            );
+        }
+    }
+
+    const APERIODIC: [PresetId; 3] = [PresetId::IsoLine, PresetId::LineEnd, PresetId::LShape];
+
+    struct Sampled {
+        nx: usize,
+        ny: usize,
+        step: f64,
+        background: bool,
+        magnitude: Vec<f32>,
+    }
+
+    fn sampled(s: &Scenario) -> Sampled {
+        match pupil_of(s).content {
+            PupilContent::Continuous {
+                nx,
+                ny,
+                step,
+                background,
+                magnitude,
+            } => Sampled {
+                nx,
+                ny,
+                step,
+                background,
+                magnitude,
+            },
+            other => panic!("a pattern that does not repeat has no orders: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn patterns_that_do_not_repeat_give_a_spectrum_c15() {
+        for preset in APERIODIC {
+            let s = sampled(&Scenario::of(preset));
+            let line = preset == PresetId::IsoLine;
+            assert_eq!(s.nx, 317, "{preset:?}");
+            assert_eq!(s.ny, if line { 1 } else { 197 }, "{preset:?}");
+            assert_eq!(s.step, SPECTRUM_STEP);
+            assert_eq!(s.step, 1.0 / 48.0);
+            assert!(s.background, "bright field");
+            assert_eq!(s.magnitude.len(), s.nx * s.ny);
+            assert!(s.magnitude.iter().all(|v| (0.0..=1.0).contains(v)));
+            assert_eq!(s.magnitude.iter().copied().fold(0.0, f32::max), 1.0);
+        }
+    }
+
+    /// 계산 타일의 격자 주파수에서는 타일 스펙트럼 계수에 타일 넓이(고립 라인은 타일 폭)를 곱한
+    /// 값과 같아야 한다. 화면의 배열은 같은 함수를 방향 사인의 격자에서 읽은 것이다.
+    #[test]
+    fn the_spectrum_matches_the_mask_coefficients_c15() {
+        let grid = GridSpec::isolated(&O).expect("isolated grid");
+        let (lx, ly) = (grid.lx_nm(), grid.ly_nm());
+        // mask_spectrum이 채우는 띠 안의 지수만 견준다.
+        let band: Vec<i64> = (-54..=54).collect();
+        let freq = |k: &i64, l: f64| *k as f64 / l;
+        let mut worst = 0.0f64;
+        for preset in APERIODIC {
+            let s = Scenario::of(preset);
+            let mask = mask_of(&s).expect("mask");
+            let spectrum = mask_spectrum(&mask, &grid, &O);
+            let line = preset == PresetId::IsoLine;
+            let fx: Vec<f64> = band.iter().map(|k| freq(k, lx)).collect();
+            let fy: Vec<f64> = band.iter().map(|k| freq(k, ly)).collect();
+            let got = mask_transform(&mask, &fx, (!line).then_some(&fy[..]));
+            let rows: &[i64] = if line { &[0] } else { &band };
+            let area = if line { lx } else { lx * ly };
+            let (mut diff, mut peak) = (0.0f64, 0.0f64);
+            for (j, &ky) in rows.iter().enumerate() {
+                for (i, &kx) in band.iter().enumerate() {
+                    if (kx, ky) == (0, 0) {
+                        continue;
+                    }
+                    let c = spectrum.at(kx, ky);
+                    let want = Complex64::new(f64::from(c.re), f64::from(c.im)) * area;
+                    diff = diff.max((got[j * band.len() + i] - want).norm());
+                    peak = peak.max(want.norm());
+                }
+            }
+            println!("{preset:?}: {:e} of the peak", diff / peak);
+            worst = worst.max(diff / peak);
+
+            // 화면의 배열: 가운데 표본이 원점이고 행 0이 -y다. 자기 최댓값으로 나눈 크기다.
+            let shown = sampled(&s);
+            let axis = |i: usize, n: usize| (i as f64 - (n / 2) as f64) * shown.step / LAMBDA;
+            let ux: Vec<f64> = (0..shown.nx).map(|i| axis(i, shown.nx)).collect();
+            let uy: Vec<f64> = (0..shown.ny).map(|j| axis(j, shown.ny)).collect();
+            let raw = mask_transform(&mask, &ux, (!line).then_some(&uy[..]));
+            let max = raw.iter().map(|c| c.norm()).fold(0.0, f64::max);
+            for (v, c) in shown.magnitude.iter().zip(&raw) {
+                assert!((f64::from(*v) - c.norm() / max).abs() < 1e-6);
+            }
+        }
+        summary::record(Entry::at_most(
+            "optics_orders_continuous_vs_tile_spectrum",
+            REQ,
+            "max |continuous transform - tile coefficient x tile area| / peak, origin excluded, 3 patterns",
+            worst,
+            1e-6,
+            "C-15: the background delta is left out; the rectangles have the same transform",
+        ));
+        assert!(worst <= 1e-6, "{worst:e}");
+    }
+
+    /// 무게의 비를 여기서 다시 센다. 엔진의 차수 모듈과 코드를 나누지 않는다.
+    fn counted(o: &Order, pitch: f64, optics: &OpticalConditions, count: usize) -> f64 {
+        let (mut through, mut total) = (0.0f64, 0.0f64);
+        for q in source_points(optics, count) {
+            total += q.w;
+            let (x, y) = (f64::from(o.m) / pitch + q.fx, f64::from(o.n) / pitch + q.fy);
+            if pupil_contains(x, y, optics.pupil_radius()) {
+                through += q.w;
+            }
+        }
+        through / total
+    }
+
+    #[test]
+    fn a_preview_counts_the_points_it_solved_c15() {
+        let s = scenario(PresetId::ContactArray, Some(1000.0), 600.0);
+        let low = simulate_with_sampler(&s, Quality::Preview)
+            .expect("preview")
+            .0;
+        let full = simulate(&s).expect("final");
+        assert_eq!(low.meta.quality, Quality::Preview);
+        for out in [&low, &full] {
+            let (spacing, list) = orders_of(&out.pupil);
+            assert!((spacing - 0.193).abs() < 1e-12);
+            assert!(list.len() > 500 && list.len() <= 35 * 35, "{}", list.len());
+        }
+        let mut differ = 0;
+        for o in orders_of(&low.pupil).1.iter().step_by(17) {
+            let want = counted(o, 1000.0, &O, SOURCES_CONTACT_PREVIEW);
+            assert!((o.pass - want).abs() < 1e-12, "{o:?} {want}");
+            differ += usize::from(o.pass != get(&full.pupil, o.m, o.n).pass);
+        }
+        assert!(
+            differ > 0,
+            "the preview and the final image use different points"
+        );
+    }
+
+    /// 퓨필 데이터를 만드는 데 걸린 시간. 통과 기준이 아니고 SUMMARY에 적을 값이다
+    /// (`cargo test --release ... -- --nocapture`).
+    #[test]
+    fn time_to_make_the_pupil_data_c15() {
+        let mut cases: Vec<(String, Scenario)> = [
+            PresetId::DenseLs,
+            PresetId::IsoLine,
+            PresetId::LineEnd,
+            PresetId::ContactArray,
+            PresetId::LShape,
+        ]
+        .map(|p| (format!("{p:?} default"), Scenario::of(p)))
+        .to_vec();
+        cases.push((
+            "ContactArray pitch 1000".into(),
+            scenario(PresetId::ContactArray, Some(1000.0), 600.0),
+        ));
+        for (name, s) in cases {
+            let out = simulate(&s).expect("valid");
+            let mask = mask_of(&s).expect("mask");
+            let sources = source_points(&O, out.meta.source_points);
+            let periodic = out.meta.cutoff_pitch_nm.is_some();
+            let mut times: Vec<f64> = (0..5)
+                .map(|_| {
+                    let start = std::time::Instant::now();
+                    std::hint::black_box(pupil_data(&mask, &sources, &O, periodic));
+                    start.elapsed().as_secs_f64() * 1e3
+                })
+                .collect();
+            times.sort_by(f64::total_cmp);
+            println!("pupil data, {name}: median {:.3} ms", times[2]);
+        }
     }
 }
