@@ -12,8 +12,8 @@ use litho_core::optics::{
 };
 use litho_core::presets::PITCH_DEFAULT_NM;
 use litho_core::{
-    BandLimited, DISPLAY_UPSAMPLE, GridSpec, OpticalConditions, PresetId, Scenario, SourcePoint,
-    Spectrum, abbe_aerial, annular_points, mask_of, mask_spectrum, simulate,
+    BandLimited, DISPLAY_UPSAMPLE, GridSpec, Mask, OpticalConditions, OpticsInput, PresetId,
+    Scenario, SourcePoint, Spectrum, abbe_aerial, annular_points, mask_of, mask_spectrum, simulate,
 };
 use support::legacy_abbe::legacy_abbe_aerial;
 
@@ -163,4 +163,147 @@ fn the_comparison_sees_one_ulp() {
         first_bit_difference(&off, &legacy),
         Some((at, off[at], legacy[at]))
     );
+}
+
+/// 콘택은 한 주기만 풀고 계수를 타일로 옮긴다(C-10). 타일 전체를 푼 결과와 견준다.
+mod unit_cell {
+    use super::*;
+    use litho_core::{SourceShape, abbe_unit_cell, source_points};
+
+    /// 셀 풀이와 타일 풀이의 절대 차 상한(clear field = 1). 두 풀이는 FFT 길이가 달라
+    /// 비트까지 같지 않다. 조사에서 1.7e-7 이하로 쟀다.
+    const CELL_ABS: f64 = 1e-6;
+    /// `(피치, CD)` nm. 셀 표본 수는 4, 5, 14, 27이다.
+    const CONTACTS: [(f64, f64); 4] = [
+        (120.0, 60.0),
+        (156.0, 137.0),
+        (480.0, 240.0),
+        (955.0, 480.0),
+    ];
+
+    fn optics_cases() -> [(&'static str, OpticalConditions); 4] {
+        let dipole = OpticalConditions {
+            shape: SourceShape::DipoleX,
+            ..O
+        };
+        let defocused = |o: OpticalConditions| OpticalConditions {
+            defocus_nm: 200.0,
+            ..o
+        };
+        [
+            ("annular z0", O),
+            ("dipole_x z0", dipole),
+            ("annular z200", defocused(O)),
+            ("dipole_x z200", defocused(dipole)),
+        ]
+    }
+
+    fn contact(pitch: f64, cd: f64, optics: &OpticalConditions) -> Scenario {
+        Scenario {
+            pitch_nm: Some(pitch),
+            cd_nm: Some(cd),
+            optics: OpticsInput {
+                shape: Some(optics.shape),
+                defocus: Some(optics.defocus_nm),
+                ..OpticsInput::default()
+            },
+            ..Scenario::of(PresetId::ContactArray)
+        }
+    }
+
+    /// 타일 전체를 푼 결과: 표시 배열과 통계 `[최소, 최대, 중심]`.
+    fn tile_solution(
+        grid: &GridSpec,
+        mask: &Mask,
+        optics: &OpticalConditions,
+        sources: &[SourcePoint],
+    ) -> (Vec<f32>, [f32; 3]) {
+        let spectrum = mask_spectrum(mask, grid, optics);
+        let aerial = abbe_aerial(&spectrum, grid, sources, optics);
+        let band = BandLimited::new(&aerial, grid.nx(), grid.ny());
+        let display = band.upsample(DISPLAY_UPSAMPLE);
+        let center = band.sample(grid.lx_nm(), grid.ly_nm(), 0.0, 0.0);
+        let e = band.extrema(&display, DISPLAY_UPSAMPLE, grid.repeats());
+        (display, [e.min.min(center), e.max.max(center), center])
+    }
+
+    fn max_diff(a: &[f32], b: &[f32]) -> f64 {
+        assert_eq!(a.len(), b.len(), "the images have different sizes");
+        a.iter()
+            .zip(b)
+            .map(|(&x, &y)| f64::from((x - y).abs()))
+            .fold(0.0, f64::max)
+    }
+
+    #[test]
+    fn the_unit_cell_solution_matches_the_tile_solution() {
+        let mut worst = 0.0f64;
+        for (pitch, cd) in CONTACTS {
+            for (name, optics) in optics_cases() {
+                let s = contact(pitch, cd, &optics);
+                let out = simulate(&s).expect("a valid contact array");
+                let grid = GridSpec::periodic(pitch, &O).unwrap();
+                let sources = source_points(&optics, out.meta.source_points);
+                assert_eq!(sources.len(), out.meta.source_points, "{pitch}/{cd} {name}");
+                let mask = mask_of(&s).unwrap();
+                let (display, stats) = tile_solution(&grid, &mask, &optics, &sources);
+                let got = [out.stats.min, out.stats.max, out.stats.center];
+                let diff = max_diff(&out.aerial, &display).max(max_diff(&got, &stats));
+                println!("contact {pitch}/{cd} {name}: cell - tile {diff:.3e}");
+                worst = worst.max(diff);
+                assert!(diff <= CELL_ABS, "contact {pitch}/{cd} {name}: {diff:e}");
+
+                // 격자와 표시 격자는 타일의 것 그대로다.
+                let (nx, ny) = (grid.nx(), grid.ny());
+                assert_eq!(out.meta.grid, [nx, ny]);
+                assert_eq!(
+                    out.meta.display_grid,
+                    [nx * DISPLAY_UPSAMPLE, ny * DISPLAY_UPSAMPLE]
+                );
+                assert_eq!(out.meta.pixel_nm, grid.pixel_nm().0);
+            }
+        }
+        println!("contact cell - tile, worst {worst:.3e}");
+    }
+
+    /// 음성 대조. 셀의 표본 위치가 x로 반 픽셀 어긋나면 같은 비교에서 실패한다.
+    #[test]
+    fn a_half_pixel_shift_of_the_cell_samples_fails_the_same_comparison() {
+        for (pitch, cd) in CONTACTS {
+            let grid = GridSpec::periodic(pitch, &O).unwrap();
+            let mask = mask_of(&contact(pitch, cd, &O)).unwrap();
+            let sources = source_points(&O, 768);
+            let (display, _) = tile_solution(&grid, &mask, &O, &sources);
+            let cell = abbe_unit_cell(&mask, &sources, &O, O.na).unwrap();
+            let m = cell.samples;
+            let compare = |image: &[f32]| {
+                let band =
+                    BandLimited::from_unit_cell(image, m, grid.repeats(), grid.nx(), grid.ny());
+                max_diff(&band.upsample(DISPLAY_UPSAMPLE), &display)
+            };
+            let right = compare(&cell.intensity);
+            assert!(right <= CELL_ABS, "{pitch}/{cd}: {right:e}");
+
+            let band = BandLimited::new(&cell.intensity, m, m);
+            let px = pitch / m as f64;
+            let centre = |i: usize| -pitch / 2.0 + (i as f64 + 0.5) * px;
+            let shifted: Vec<f32> = (0..m * m)
+                .map(|k| band.sample(pitch, pitch, centre(k % m) + px / 2.0, centre(k / m)))
+                .collect();
+            let wrong = compare(&shifted);
+            println!("contact {pitch}/{cd}: half-pixel shift {wrong:.3e}");
+            assert!(wrong > 100.0 * CELL_ABS, "{pitch}/{cd}: {wrong:e}");
+        }
+    }
+
+    #[test]
+    fn the_cell_samples_cover_the_intensity_band() {
+        let sources = source_points(&O, 768);
+        for (pitch, samples) in [(60.0, 4), (120.0, 4), (156.0, 5), (480.0, 14), (955.0, 27)] {
+            let mask = mask_of(&contact(pitch, pitch / 2.0, &O)).unwrap();
+            let cell = abbe_unit_cell(&mask, &sources, &O, O.na).unwrap();
+            assert_eq!(cell.samples, samples, "pitch {pitch}");
+            assert_eq!(cell.intensity.len(), samples * samples, "pitch {pitch}");
+        }
+    }
 }
