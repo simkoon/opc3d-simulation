@@ -37,14 +37,21 @@
 //! A pattern that repeats along both axes can be solved on one unit cell instead of the
 //! whole tile ([`abbe_unit_cell`]); `BandLimited::from_unit_cell` carries the result to
 //! the tile (C-10).
+//!
+//! A pattern that stands alone is solved on a larger tile, and only the central samples are
+//! kept ([`abbe_isolated`]). In a plane the pupil is a [`LimitedPupil`], whose kernel does
+//! not reach the copies of the pattern that the tile adds (C-05, C-10).
 
 use super::fft2::Fft2;
 use super::sample_phase;
 use crate::error::LithoError;
-use crate::grid::{GridSpec, TileKind, smooth_ceil};
-use crate::mask::{Mask, Spectrum, mask_spectrum};
-use crate::optics::{OpticalConditions, PhaseTable, SourcePoint, pupil_contains};
+use crate::grid::{GridSpec, ISOLATED_HALF_WINDOW_NM, IsolatedSolve, TileKind, smooth_ceil};
+use crate::mask::{Mask, Spectrum, feature_spectrum, mask_spectrum};
+use crate::optics::{
+    LimitedPupil, OpticalConditions, PhaseTable, Reach, SourcePoint, pupil_contains,
+};
 use rustfft::num_complex::Complex32;
+use std::ops::Range;
 
 /// What a frequency goes through: the aperture of radius `rp` and, out of focus,
 /// the defocus phase.
@@ -59,6 +66,61 @@ impl Pupil {
         let phase = (optics.defocus_nm != 0.0)
             .then(|| PhaseTable::new(rp, optics.defocus_nm, optics.lambda_nm, optics.immersion_n));
         Self { rp, phase }
+    }
+}
+
+/// The light of one source point on its way to the wafer.
+trait Optics {
+    /// Fill `line` with the entries of `row` that pass for the source point `s`; `false` if
+    /// none does.
+    fn pass(&self, row: &Row, s: &SourcePoint, line: &mut [Complex32]) -> bool;
+    /// Field of the part of the mask that is not in the spectrum: a constant over the image.
+    fn background(&self, s: &SourcePoint) -> Complex32;
+}
+
+impl Optics for Pupil {
+    fn pass(&self, row: &Row, s: &SourcePoint, line: &mut [Complex32]) -> bool {
+        row.through_pupil(s, self, line)
+    }
+
+    fn background(&self, _: &SourcePoint) -> Complex32 {
+        ZERO
+    }
+}
+
+/// Chrome through a pupil of limited reach, on a background that goes through the pupil
+/// itself. The background fills the plane, so a kernel that stops would dim it.
+struct Isolated {
+    features: LimitedPupil,
+    background: Complex32,
+    pupil: Pupil,
+}
+
+impl Optics for Isolated {
+    fn pass(&self, row: &Row, s: &SourcePoint, line: &mut [Complex32]) -> bool {
+        line.fill(ZERO);
+        let fy2 = (row.fy + s.fy).powi(2);
+        if fy2 >= self.features.radius().powi(2) {
+            return false;
+        }
+        let mut any = false;
+        for &(ix, fx, a) in &row.entries {
+            if let Some(p) = self.features.at((fx + s.fx).powi(2) + fy2) {
+                line[ix] = a * p;
+                any = true;
+            }
+        }
+        any
+    }
+
+    fn background(&self, s: &SourcePoint) -> Complex32 {
+        if !pupil_contains(s.fx, s.fy, self.pupil.rp) {
+            return ZERO;
+        }
+        match &self.pupil.phase {
+            Some(table) => self.background * table.at(s.fx * s.fx + s.fy * s.fy),
+            None => self.background,
+        }
     }
 }
 
@@ -157,40 +219,60 @@ fn accumulate_one_row(
     acc
 }
 
-/// Weighted intensity of the whole grid in the transposed layout `[ix][iy]`.
+/// Weighted intensity of the samples `kept` = `(columns, rows)` of the grid, in the
+/// transposed layout `[ix][iy]`.
 fn accumulate_transposed(
     rows: &[Row],
     fft: &mut Fft2,
-    nx: usize,
-    ny: usize,
+    (nx, ny): (usize, usize),
+    kept: (Range<usize>, Range<usize>),
     sources: &[SourcePoint],
-    pupil: &Pupil,
+    optics: &impl Optics,
 ) -> Vec<f64> {
+    let (columns, lines) = kept;
     let mut line = vec![ZERO; nx];
-    let mut field = vec![ZERO; nx * ny];
-    let mut acc = vec![0.0f64; nx * ny];
+    let mut field = vec![ZERO; columns.len() * ny];
+    let mut acc = vec![0.0f64; columns.len() * lines.len()];
     for s in sources {
         field.fill(ZERO);
         let mut any = false;
         for row in rows {
-            if !row.through_pupil(s, pupil, &mut line) {
+            if !optics.pass(row, s, &mut line) {
                 continue;
             }
             any = true;
             fft.inverse_one_row(&mut line);
-            for (column, &v) in field.chunks_exact_mut(ny).zip(&line) {
+            for (column, &v) in field.chunks_exact_mut(ny).zip(&line[columns.clone()]) {
                 column[row.iy] = v;
             }
         }
-        if !any {
+        let background = optics.background(s);
+        if !any && background == ZERO {
             continue;
         }
         fft.inverse_transposed_columns(&mut field);
-        for (o, e) in acc.iter_mut().zip(&field) {
-            *o += s.w * f64::from(e.norm_sqr());
+        for (sums, column) in acc
+            .chunks_exact_mut(lines.len())
+            .zip(field.chunks_exact(ny))
+        {
+            for (o, e) in sums.iter_mut().zip(&column[lines.clone()]) {
+                *o += s.w * f64::from((e + background).norm_sqr());
+            }
         }
     }
     acc
+}
+
+/// The intensities of [`accumulate_transposed`] over `norm`, `[iy][ix]` with `ny` rows.
+fn upright(acc: &[f64], ny: usize, norm: f64) -> Vec<f32> {
+    let nx = acc.len() / ny;
+    let mut image = vec![0.0f32; acc.len()];
+    for (ix, column) in acc.chunks_exact(ny).enumerate() {
+        for (iy, &v) in column.iter().enumerate() {
+            image[iy * nx + ix] = (v / norm) as f32;
+        }
+    }
+    image
 }
 
 /// Aerial intensity on the grid, `[iy][ix]` row-major, clear field = 1.0.
@@ -223,16 +305,79 @@ pub fn abbe_aerial(
             line.repeat(ny)
         }
         _ => {
-            let acc = accumulate_transposed(&rows, &mut fft, nx, ny, sources, &pupil);
-            let mut image = vec![0.0f32; nx * ny];
-            for (ix, column) in acc.chunks_exact(ny).enumerate() {
-                for (iy, &v) in column.iter().enumerate() {
-                    image[iy * nx + ix] = value(v);
-                }
-            }
-            image
+            let all = (0..nx, 0..ny);
+            let acc = accumulate_transposed(&rows, &mut fft, (nx, ny), all, sources, &pupil);
+            upright(&acc, ny, norm)
         }
     }
+}
+
+/// Aerial intensity of a pattern that stands alone, at the samples of `window` (C-10).
+///
+/// `window` is the grid that is reported. The pattern is solved on the larger tile of
+/// `solve`, whose central samples are those of `window`. The cell of `mask` is not read:
+/// the pattern is put on the solve tile here, so the two cannot disagree. Within
+/// [`ISOLATED_HALF_WINDOW_NM`] of the centre the image is the one of the pattern alone.
+///
+/// # Errors
+///
+/// The error of the solve grid if it is too large or too coarse.
+///
+/// # Panics
+///
+/// Panics if the solve tile does not extend `window` by whole pixels on both sides, or
+/// leaves no room between the pattern and its next copy. The tiles are constants of the
+/// presets, not user input.
+pub fn abbe_isolated(
+    mask: &Mask,
+    window: &GridSpec,
+    solve: IsolatedSolve,
+    sources: &[SourcePoint],
+    optics: &OpticalConditions,
+) -> Result<Vec<f32>, LithoError> {
+    let grid = window.widened(solve)?;
+    let mask = mask.in_cell((grid.lx_nm(), grid.ly_nm()));
+    let centre = |n: usize, kept: usize| (n - kept) / 2..(n + kept) / 2;
+    let columns = centre(grid.nx(), window.nx());
+    let IsolatedSolve::Plane { max_ramp_nm, .. } = solve else {
+        let row = abbe_aerial(&mask_spectrum(&mask, &grid, optics), &grid, sources, optics);
+        return Ok(row[columns].repeat(window.ny()));
+    };
+    let features = LimitedPupil::new(optics, reach(&mask, max_ramp_nm));
+    let fmax = optics.pupil_radius() * optics.sigma_out + features.radius();
+    let rows = occupied_rows(&feature_spectrum(&mask, &grid, fmax), &grid);
+    let background = mask.background();
+    let through = Isolated {
+        features,
+        background: Complex32::new(background.re as f32, background.im as f32),
+        pupil: Pupil::new(optics),
+    };
+    let (nx, ny) = (grid.nx(), grid.ny());
+    let acc = accumulate_transposed(
+        &rows,
+        &mut Fft2::new(nx, ny),
+        (nx, ny),
+        (columns, centre(ny, window.ny())),
+        sources,
+        &through,
+    );
+    let norm = clear_field(sources, through.pupil.rp);
+    Ok(upright(&acc, window.ny(), norm))
+}
+
+/// How far the kernel may reach on the cell of `mask`, so that a point of the guaranteed
+/// window sees all of the pattern and nothing of its copies.
+fn reach(mask: &Mask, max_ramp_nm: f64) -> Reach {
+    let farthest = |edges: fn(&crate::mask::Rect) -> [f64; 2]| {
+        let edges = mask.rects().iter().flat_map(edges);
+        ISOLATED_HALF_WINDOW_NM + edges.fold(0.0, |far, e| f64::max(far, e.abs()))
+    };
+    let (dx, dy) = (farthest(|r| [r.x0, r.x1]), farthest(|r| [r.y0, r.y1]));
+    let (cx, cy) = mask.cell_nm();
+    let none_nm = (cx - dx).min(cy - dy);
+    let full_nm = dx.hypot(dy).max(none_nm - max_ramp_nm);
+    assert!(full_nm < none_nm, "the tile is too small for the pattern");
+    Reach { full_nm, none_nm }
 }
 
 /// The aerial image of one unit cell, `samples` x `samples`, `[iy][ix]` row-major with

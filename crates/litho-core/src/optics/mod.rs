@@ -13,7 +13,7 @@ pub use orders::{
     ORDER_WINDOW, Order, PupilContent, PupilData, SPECTRUM_NX, SPECTRUM_NY, SPECTRUM_STEP,
     SourceArc, pupil_data,
 };
-pub(crate) use pupil::PhaseTable;
+pub(crate) use pupil::{LimitedPupil, PhaseTable, Reach};
 pub use pupil::{defocus_phase, pupil_contains};
 pub use source::{
     CONTACT_FINE_PITCH_MAX_NM, SOURCES_2D, SOURCES_2D_PREVIEW, SOURCES_CONTACT_COARSE,

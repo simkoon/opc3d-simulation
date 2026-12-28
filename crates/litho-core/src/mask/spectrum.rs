@@ -166,7 +166,12 @@ pub fn mask_transform(mask: &Mask, fx: &[f64], fy: Option<&[f64]>) -> Vec<Comple
 /// Largest signed frequency index `(x, y)` the pupil can ever see, plus one index of
 /// margin, but never the Nyquist index (the largest signed index is `(N - 1) / 2`).
 pub(super) fn band_limit(grid: &GridSpec, optics: &OpticalConditions) -> (i64, i64) {
-    let fmax = optics.pupil_radius() * (1.0 + optics.sigma_out);
+    band_up_to(grid, optics.pupil_radius() * (1.0 + optics.sigma_out))
+}
+
+/// The signed frequency index `(x, y)` that covers `fmax`, with the margin and the bound of
+/// [`band_limit`].
+fn band_up_to(grid: &GridSpec, fmax: f64) -> (i64, i64) {
     let band =
         |l: f64, n: usize| -> i64 { ((fmax * l).ceil() as i64 + 1).min(((n - 1) / 2) as i64) };
     (band(grid.lx_nm(), grid.nx()), band(grid.ly_nm(), grid.ny()))
@@ -181,6 +186,28 @@ pub(super) fn band_limit(grid: &GridSpec, optics: &OpticalConditions) -> (i64, i
 ///
 /// Panics if the mask cell does not match the tile divided by the repeats.
 pub fn mask_spectrum(mask: &Mask, grid: &GridSpec, optics: &OpticalConditions) -> Spectrum {
+    spectrum_in_band(
+        mask,
+        grid,
+        band_limit(grid, optics),
+        Complex64::new(0.0, 0.0),
+    )
+}
+
+/// The coefficients of the rectangles alone, without the background, up to the frequency
+/// `fmax` in cycles/nm. A pupil that is not cut at `NA/lambda` sees more than
+/// [`mask_spectrum`] fills, and must not touch the background (C-05).
+pub(crate) fn feature_spectrum(mask: &Mask, grid: &GridSpec, fmax: f64) -> Spectrum {
+    spectrum_in_band(mask, grid, band_up_to(grid, fmax), mask.background())
+}
+
+/// The coefficients with signed indices up to `(bx, by)`, less `background` at the origin.
+fn spectrum_in_band(
+    mask: &Mask,
+    grid: &GridSpec,
+    (bx, by): (i64, i64),
+    background: Complex64,
+) -> Spectrum {
     let (nx, ny) = (grid.nx(), grid.ny());
     let (rx, ry) = grid.repeats();
     let (cx, cy) = mask.cell_nm();
@@ -190,8 +217,6 @@ pub fn mask_spectrum(mask: &Mask, grid: &GridSpec, optics: &OpticalConditions) -
         "mask cell does not match the grid tile"
     );
     let mut coeffs = vec![Complex32::new(0.0, 0.0); nx * ny];
-
-    let (bx, by) = band_limit(grid, optics);
 
     for my in -by..=by {
         if my % ry as i64 != 0 {
@@ -203,7 +228,10 @@ pub fn mask_spectrum(mask: &Mask, grid: &GridSpec, optics: &OpticalConditions) -
                 continue;
             }
             let kx = mx / rx as i64;
-            let a = cell_coefficient(mask, kx, ky);
+            let mut a = cell_coefficient(mask, kx, ky);
+            if (kx, ky) == (0, 0) {
+                a -= background;
+            }
             let ix = mx.rem_euclid(nx as i64) as usize;
             let iy = my.rem_euclid(ny as i64) as usize;
             coeffs[iy * nx + ix] = Complex32::new(a.re as f32, a.im as f32);

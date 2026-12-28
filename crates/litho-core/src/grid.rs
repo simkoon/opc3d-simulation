@@ -18,6 +18,12 @@ pub const ISOLATED_TILE_NM: f64 = 4096.0;
 pub const PERIODIC_TILE_TARGET_NM: f64 = 1920.0;
 /// Largest number of samples per axis.
 pub const MAX_GRID_N: usize = 512;
+/// Largest number of samples of a one-row solve, which costs far less per sample than a
+/// plane ([`IsolatedSolve::Row`]).
+pub const MAX_ROW_N: usize = 1024;
+/// Half width of the central square in which an isolated pattern images like the pattern
+/// alone (C-10). Outside it nothing is guaranteed.
+pub const ISOLATED_HALF_WINDOW_NM: f64 = 600.0;
 /// Fourier up-sampling factor of the display grid.
 pub const DISPLAY_UPSAMPLE: usize = 4;
 
@@ -35,6 +41,31 @@ pub enum TileKind {
     Periodic,
     /// The tile holds one isolated feature; its edges are far from the pattern.
     Isolated,
+}
+
+/// The tile an isolated pattern is solved on. It is not the tile that is reported
+/// ([`GridSpec::isolated`]): the solve keeps only the central samples (C-10).
+///
+/// A tile repeats, so the chrome of the next copy interferes with the pattern. The
+/// narrower the source, the further that reaches.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum IsolatedSolve {
+    /// One long row, for a pattern that does not vary along y. The pupil is left alone;
+    /// the next copy is far away.
+    Row {
+        /// Tile length in nm.
+        lx_nm: f64,
+    },
+    /// A plane with a pupil whose kernel does not reach the next copy (C-05).
+    Plane {
+        /// Tile width in nm.
+        lx_nm: f64,
+        /// Tile height in nm.
+        ly_nm: f64,
+        /// The kernel is turned off over at most this distance, in nm. A shorter one
+        /// leaves more of the tile outside the guaranteed window right.
+        max_ramp_nm: f64,
+    },
 }
 
 /// A validated tile and sample grid.
@@ -142,7 +173,8 @@ impl GridSpec {
         )
     }
 
-    /// Grid for an isolated pattern: a fixed 4096 nm tile.
+    /// Grid reported for an isolated pattern: a fixed 4096 nm tile. The pattern is solved
+    /// on the larger tile of an [`IsolatedSolve`].
     pub fn isolated(optics: &OpticalConditions) -> Result<GridSpec, LithoError> {
         let n = smooth_ceil((ISOLATED_TILE_NM / optics.max_pixel_nm()).ceil() as usize);
         Self::build(
@@ -154,6 +186,45 @@ impl GridSpec {
             (1, 1),
             optics,
         )
+    }
+
+    /// The grid of `solve` with the pixels of `self`, the grid that is reported. The
+    /// samples of `self` are the central ones of the result.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the solve tile is not a whole, even number of pixels larger than `self`,
+    /// an invariant of the preset code.
+    pub(crate) fn widened(&self, solve: IsolatedSolve) -> Result<GridSpec, LithoError> {
+        let samples = |l: f64, l0: f64, n0: usize| {
+            check_length(l)?;
+            let n = (l / l0 * n0 as f64).round() as usize;
+            assert!(
+                n >= n0 && (n - n0) % 2 == 0 && (l0 * n as f64 / n0 as f64 - l).abs() < 1e-6,
+                "the solve tile must extend the grid by whole pixels on both sides"
+            );
+            Ok(n)
+        };
+        let (lx_nm, ly_nm) = match solve {
+            IsolatedSolve::Row { lx_nm } => (lx_nm, self.ly_nm),
+            IsolatedSolve::Plane { lx_nm, ly_nm, .. } => (lx_nm, ly_nm),
+        };
+        let nx = samples(lx_nm, self.lx_nm, self.nx)?;
+        let (ny, max_n) = match solve {
+            // Nothing varies along y, so one sample holds all of it.
+            IsolatedSolve::Row { .. } => (1, MAX_ROW_N),
+            IsolatedSolve::Plane { .. } => (samples(ly_nm, self.ly_nm, self.ny)?, MAX_GRID_N),
+        };
+        if nx.max(ny) > max_n {
+            return Err(LithoError::grid_too_large(nx.max(ny), max_n));
+        }
+        Ok(GridSpec {
+            lx_nm,
+            ly_nm,
+            nx,
+            ny,
+            ..*self
+        })
     }
 
     fn build(

@@ -10,7 +10,7 @@ pub mod kernel_bank;
 pub mod socs;
 pub mod upsample;
 
-pub use abbe::{CellImage, abbe_aerial, abbe_unit_cell};
+pub use abbe::{CellImage, abbe_aerial, abbe_isolated, abbe_unit_cell};
 pub use bandlimited::{BandLimited, Extrema};
 pub use fft2::{Fft2, fft2_forward, fft2_inverse};
 pub use kernel_bank::{KernelBank, SocsError};

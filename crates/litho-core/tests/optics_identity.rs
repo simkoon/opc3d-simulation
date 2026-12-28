@@ -1,12 +1,18 @@
-//! 기본 광학의 영상이 Phase 1의 풀이와 비트까지 같은지 본다(D-15).
+//! 기본 광학의 영상이 Phase 1의 풀이와 같은지 본다(D-15). 풀이 함수와 주기 패턴은 비트까지
+//! 같아야 한다. 고립 패턴은 이제 더 큰 타일에서 풀므로(C-10) 차가 `ISOLATED_ABS` 안인지 본다.
 //! 규약 C-02(FFT 정규화), C-08(퓨필과 광원), C-10(콘택의 한 주기 풀이).
 //!
 //! 커밋한 해시와 비교하지 않는다. rustfft는 CPU마다 다른 SIMD 경로를 고르므로 한 기계의
 //! 해시가 다른 기계에서 다를 수 있다. 옛 풀이(`support/legacy_abbe.rs`)를 같은 기계에서
 //! 함께 돌려 비교한다. 풀이 함수의 비교에는 허용오차가 없다. 모든 값을 `f32::to_bits`로
-//! 비교한다. `simulate`의 비교만 콘택 두 시나리오에서 `CELL_ABS` 안이면 통과한다.
-//! `simulate`가 콘택을 한 주기만 풀어 FFT 길이가 타일 풀이와 다르기 때문이다(조사에서
-//! 1.7e-7 이하로 쟀다. 여기의 더 큰 치수에서는 4.2e-7까지 나온다).
+//! 비교한다. `simulate`의 비교에는 예외가 둘 있다.
+//!
+//! * 콘택 두 시나리오는 `CELL_ABS` 안이면 통과한다. `simulate`가 콘택을 한 주기만 풀어 FFT
+//!   길이가 타일 풀이와 다르기 때문이다(조사에서 1.7e-7 이하로 쟀다. 여기의 더 큰
+//!   치수에서는 4.2e-7까지 나온다).
+//! * 고립 패턴 세 시나리오는 가운데 ±600 nm에서 `ISOLATED_ABS` 안이면 통과한다. 옛 풀이는
+//!   옆 타일의 크롬이 간섭한 영상이라 같으면 안 된다. 어느 쪽이 맞는지는
+//!   `tests/isolation.rs`가 타일 없는 기준으로 본다.
 
 mod support;
 
@@ -16,9 +22,9 @@ use litho_core::optics::{
 };
 use litho_core::presets::PITCH_DEFAULT_NM;
 use litho_core::{
-    BandLimited, DISPLAY_UPSAMPLE, GridSpec, Mask, OpticalConditions, OpticsInput, PresetId,
-    Scenario, SourcePoint, Spectrum, abbe_aerial, annular_points, mask_of, mask_spectrum, simulate,
-    source_points,
+    BandLimited, DISPLAY_UPSAMPLE, GridSpec, ISOLATED_HALF_WINDOW_NM, ISOLATED_TILE_NM, Mask,
+    OpticalConditions, OpticsInput, PresetId, Scenario, SourcePoint, Spectrum, abbe_aerial,
+    annular_points, mask_of, mask_spectrum, simulate, solve_of, source_points,
 };
 use support::legacy_abbe::legacy_abbe_aerial;
 
@@ -27,6 +33,10 @@ const O: OpticalConditions = OpticalConditions::ICCAD13;
 /// 비트까지 같지 않다. 조사에서 1.7e-7 이하로 쟀고, `unit_cell`의 네 치수에서는 4.2e-7까지
 /// 나왔다.
 const CELL_ABS: f64 = 1e-6;
+/// 기본 광학에서 고립 패턴의 옛 풀이(4096 nm 주기 타일)와 지금 풀이의 절대 차 상한. 옛 풀이의
+/// 타일 오차가 이 크기다. 가운데 ±600 nm에서 라인 엔드 1.40e-3, L 5.6e-4, 고립 라인
+/// 2.8e-4로 쟀다.
+const ISOLATED_ABS: f64 = 1.5e-3;
 
 /// 비교하는 시나리오: 이름, 프리셋, 피치, CD, 간격.
 type Case = (
@@ -149,6 +159,20 @@ fn assert_same_bits(name: &str, got: &[f32], legacy: &[f32]) {
     }
 }
 
+/// 고립 패턴의 결과를 보장하는 가운데 ±600 nm에서 두 표시 영상의 가장 큰 차.
+fn window_difference(a: &[f32], b: &[f32]) -> f64 {
+    assert_eq!(a.len(), b.len(), "the images have different sizes");
+    let n = a.len().isqrt();
+    let inside = |i: usize| {
+        let at = ((i as f64 + 0.5) / n as f64 - 0.5) * ISOLATED_TILE_NM;
+        at.abs() <= ISOLATED_HALF_WINDOW_NM
+    };
+    (0..n * n)
+        .filter(|k| inside(k % n) && inside(k / n))
+        .map(|k| f64::from((a[k] - b[k]).abs()))
+        .fold(0.0, f64::max)
+}
+
 #[test]
 fn solver_matches_the_legacy_bits() {
     for case in &CASES {
@@ -181,6 +205,11 @@ fn simulate_matches_the_legacy_path() {
                 .map(|(&a, &b)| f64::from((a - b).abs()))
                 .fold(f64::from((out.stats.center - center).abs()), f64::max);
             assert!(worst <= CELL_ABS, "{}: {worst:e}", case.0);
+        } else if solve_of(case.1).is_some() {
+            let worst = window_difference(&out.aerial, &display)
+                .max(f64::from((out.stats.center - center).abs()));
+            println!("{}: against the old periodic tile {worst:.3e}", case.0);
+            assert!(worst <= ISOLATED_ABS, "{}: {worst:e}", case.0);
         } else {
             assert_same_bits(case.0, &out.aerial, &display);
             assert_eq!(

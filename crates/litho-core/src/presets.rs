@@ -5,15 +5,16 @@
 //! share. It validates first, so nothing is computed for an input the engine
 //! rejects. Five presets exist: dense lines/spaces and the contact array are
 //! periodic and have a pitch and a CD; the isolated line, the line end and the
-//! L shape sit alone on a 4096 nm tile and have no pitch (D-20). The tone of a
-//! preset is fixed (D-08); the scenario has no tone field.
+//! L shape sit alone and have no pitch (D-20). What is reported of those is a 4096 nm
+//! tile; they are solved on the tile of [`solve_of`] (C-10). The tone of a preset is
+//! fixed (D-08); the scenario has no tone field.
 //!
 //! The optical settings the user may change belong to the scenario ([`OpticsInput`]).
 //! Everything else stays at the ICCAD-13 reference (C-08).
 
 use crate::error::{Axis, LithoError, ParamField, Violation};
-use crate::grid::{DISPLAY_UPSAMPLE, GridSpec};
-use crate::imaging::{BandLimited, Extrema, abbe_aerial, abbe_unit_cell};
+use crate::grid::{DISPLAY_UPSAMPLE, GridSpec, IsolatedSolve};
+use crate::imaging::{BandLimited, Extrema, abbe_aerial, abbe_isolated, abbe_unit_cell};
 use crate::mask::{Mask, Rect, mask_spectrum, rasterize};
 use crate::optics::{
     CONTACT_FINE_PITCH_MAX_NM, OpticalConditions, PupilData, SOURCES_2D, SOURCES_2D_PREVIEW,
@@ -880,6 +881,34 @@ fn sampling(preset: PresetId, pitch_nm: Option<f64>, quality: Quality) -> (usize
     }
 }
 
+/// The tile an isolated preset is solved on, `None` for the periodic ones (C-10).
+///
+/// The sizes and ramps are constants, chosen by measurement for the largest dimensions
+/// the presets allow, and the same for all optics: a tile that followed the optics would
+/// make the image jump where it changes.
+///
+/// * The line is one row, so a long tile is cheap.
+/// * The chrome of the L shape stays within 500 nm of the centre and fits the reported tile.
+/// * The chrome of the line end reaches 1700 nm along y. A 4096 nm x 5120 nm tile is enough
+///   for the guaranteed window, but the extrema (C-13) are those of the whole reported
+///   tile and were off by up to 1.2e-2 on it. The larger tile and the short ramp are for them.
+pub fn solve_of(preset: PresetId) -> Option<IsolatedSolve> {
+    match preset {
+        PresetId::DenseLs | PresetId::ContactArray => None,
+        PresetId::IsoLine => Some(IsolatedSolve::Row { lx_nm: 32_768.0 }),
+        PresetId::LineEnd => Some(IsolatedSolve::Plane {
+            lx_nm: 5120.0,
+            ly_nm: 6144.0,
+            max_ramp_nm: 860.0,
+        }),
+        PresetId::LShape => Some(IsolatedSolve::Plane {
+            lx_nm: 4096.0,
+            ly_nm: 4096.0,
+            max_ramp_nm: f64::INFINITY,
+        }),
+    }
+}
+
 /// Build the grid, mask and source of a validated scenario.
 fn layout(
     s: &Scenario,
@@ -1091,6 +1120,10 @@ fn compute(s: &Scenario, quality: Quality) -> Result<Computed, Vec<Violation>> {
         // 접점 배열은 두 축으로 반복되므로 한 주기만 풀고 계수를 타일로 옮긴다(C-10).
         let cell = abbe_unit_cell(&mask, &sources, &optics, NA_RANGE.1).map_err(unowned)?;
         BandLimited::from_unit_cell(&cell.intensity, cell.samples, grid.repeats(), nx, ny)
+    } else if let Some(solve) = solve_of(s.preset) {
+        // 고립 패턴은 더 큰 타일에서 풀고 알리는 타일의 표본만 받는다(C-10).
+        let aerial = abbe_isolated(&mask, &grid, solve, &sources, &optics).map_err(unowned)?;
+        BandLimited::new(&aerial, nx, ny)
     } else {
         let spectrum = mask_spectrum(&mask, &grid, &optics);
         BandLimited::new(&abbe_aerial(&spectrum, &grid, &sources, &optics), nx, ny)

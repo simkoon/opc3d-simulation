@@ -12,7 +12,7 @@ mod spectrum;
 pub use raster::{rasterize, spectrum_from_raster};
 pub use rect::Rect;
 pub use spectrum::{Spectrum, mask_spectrum, mask_transform};
-pub(crate) use spectrum::{cell_coefficient, spans_cell_height};
+pub(crate) use spectrum::{cell_coefficient, feature_spectrum, spans_cell_height};
 
 use crate::error::LithoError;
 use rustfft::num_complex::Complex64;
@@ -79,6 +79,17 @@ impl Mask {
             rects,
             cell_nm,
         })
+    }
+
+    /// The same rectangles and background in a cell of another size: an isolated pattern on
+    /// the tile it is solved on (C-10).
+    ///
+    /// # Panics
+    ///
+    /// Panics if a rectangle leaves the new cell.
+    pub(crate) fn in_cell(&self, cell_nm: (f64, f64)) -> Mask {
+        Mask::new(self.background, self.rects.clone(), cell_nm)
+            .expect("the rectangles of a mask do not overlap")
     }
 
     /// Complex transmission outside every rectangle.

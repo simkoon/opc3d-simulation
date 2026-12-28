@@ -13,13 +13,14 @@
 mod support;
 
 use litho_core::{
-    BandLimited, Complex64, GridSpec, Mask, OpticalConditions, OpticsInput, PresetId, Quality,
-    Rect, Scenario, SimOutput, SourceShape, TileKind, abbe_aerial, mask_of, mask_spectrum,
-    simulate, simulate_with_sampler, source_points,
+    BandLimited, Complex64, GridSpec, IsolatedSolve, Mask, OpticalConditions, OpticsInput,
+    PresetId, Quality, Rect, Scenario, SimOutput, SourceShape, TileKind, abbe_aerial,
+    abbe_isolated, mask_of, mask_spectrum, simulate, simulate_with_sampler, solve_of,
+    source_points,
 };
 use support::standalone_f64::{Light, line_image, plane_image};
 use support::summary::{Entry, record};
-use support::tolerances::{ISOLATION_ABS, PREVIEW_ABS};
+use support::tolerances::{CLEAR_FIELD_F32, ISOLATION_ABS, PREVIEW_ABS};
 
 const O: OpticalConditions = OpticalConditions::ICCAD13;
 /// 결과를 보장하는 영역의 반폭. 그 밖은 견주지 않는다.
@@ -413,6 +414,126 @@ fn previews_of_isolated_patterns_stay_near_the_final_image_c12() {
         "preview against final, whole display image, isolated patterns with narrow sources",
         "five steps of the colour scale (C-12)",
         PREVIEW_ABS,
+        &errors,
+    );
+}
+
+/// 두 푸는 타일의 차의 상한. 타일이 결과에 남아 있으면 크기를 바꿀 때 영상이 달라진다.
+const TWO_TILES_ABS: f64 = 1e-3;
+
+/// 프리셋의 타일보다 큰 타일. 픽셀은 같다.
+fn larger(solve: IsolatedSolve) -> IsolatedSolve {
+    let more = |nm: f64| nm + 2048.0;
+    match solve {
+        IsolatedSolve::Row { lx_nm } => IsolatedSolve::Row { lx_nm: more(lx_nm) },
+        IsolatedSolve::Plane {
+            lx_nm,
+            ly_nm,
+            max_ramp_nm,
+        } => IsolatedSolve::Plane {
+            lx_nm: more(lx_nm),
+            ly_nm: more(ly_nm),
+            max_ramp_nm,
+        },
+    }
+}
+
+/// 같은 패턴을 다른 크기의 타일에서 풀어도 같다. 기준 없이 타일의 흔적만 본다.
+///
+/// 고립 라인 CD 471은 이 한도를 지키지 못한다. 한 줄 타일은 원래 퓨필을 쓰므로 옆 타일의
+/// 간섭이 타일 길이에 반비례해 줄 뿐이고, 이 조건에서는 32768 nm에서도 1.7e-3이 남는다
+/// (`isolation.line`). 두 타일의 차도 그 크기다(1.6e-3). 한도를 올리거나 조건을 빼지 않고,
+/// 이 조건만 결과의 허용오차 `ISOLATION_ABS`로 따로 판정한다.
+#[test]
+fn the_size_of_the_solve_tile_does_not_show_c10() {
+    let window = GridSpec::isolated(&O).unwrap();
+    let n = window.nx();
+    let kept: Vec<usize> = (0..n)
+        .filter(|&i| {
+            (-TILE_NM / 2.0 + (i as f64 + 0.5) * TILE_NM / n as f64).abs() <= HALF_WINDOW_NM
+        })
+        .collect();
+    let (slow, errors): (Vec<_>, Vec<_>) = LINES
+        .iter()
+        .chain(&PLANES)
+        .map(|case| {
+            let mask = mask_of(&case.scenario()).unwrap();
+            let optics = case.optics();
+            let sources = source_points(&optics, 768);
+            let solve = solve_of(case.preset).expect("an isolated preset");
+            let [a, b] = [solve, larger(solve)]
+                .map(|solve| abbe_isolated(&mask, &window, solve, &sources, &optics).unwrap());
+            let mut worst = 0.0f64;
+            for iy in &kept {
+                for ix in &kept {
+                    let k = iy * n + ix;
+                    worst = worst.max(f64::from((a[k] - b[k]).abs()));
+                }
+            }
+            (case.name, worst)
+        })
+        .partition(|&(name, _)| name == LINES[3].name);
+    let metric = "isolated patterns within +-600 nm, on the solve tile and on one 2048 nm larger";
+    judge(
+        "isolation.two_tiles",
+        metric,
+        "the image of an isolated pattern has no tile in it",
+        TWO_TILES_ABS,
+        &errors,
+    );
+    judge(
+        "isolation.two_tiles_slowest",
+        metric,
+        "the one condition where the row tile leaves more than 1e-3 (C-10)",
+        ISOLATION_ABS,
+        &slow,
+    );
+}
+
+/// 크롬이 없으면 도달을 제한한 퓨필로 풀어도 clear field는 1이다. 바탕이 원래 퓨필을 지나기
+/// 때문이다. sigma 0.95의 빛은 부드러운 가장자리에 걸치므로, 바탕도 같은 퓨필로 풀면 여기서
+/// 1보다 작아진다.
+#[test]
+fn the_clear_field_is_one_with_the_limited_pupil_c05() {
+    let window = GridSpec::isolated(&O).unwrap();
+    let clear = Mask::new(Complex64::new(1.0, 0.0), vec![], (TILE_NM, TILE_NM)).unwrap();
+    let shapes = [
+        SourceShape::Conventional,
+        SourceShape::Annular,
+        SourceShape::DipoleX,
+        SourceShape::DipoleY,
+        SourceShape::Cquad,
+        SourceShape::Quasar,
+    ];
+    let mut errors = Vec::new();
+    for (name, defocus_nm) in [("z 0", 0.0), ("z -200", -200.0), ("z 200", 200.0)] {
+        let mut worst = 0.0f64;
+        for shape in shapes {
+            for preset in [PresetId::LineEnd, PresetId::LShape] {
+                let optics = OpticalConditions {
+                    shape,
+                    sigma_out: 0.95,
+                    defocus_nm,
+                    ..O
+                };
+                let sources = source_points(&optics, 192);
+                let solve = solve_of(preset).unwrap();
+                let image = abbe_isolated(&clear, &window, solve, &sources, &optics).unwrap();
+                for v in image {
+                    if defocus_nm == 0.0 {
+                        assert_eq!(v, 1.0, "{shape:?}, {preset:?}");
+                    }
+                    worst = worst.max((f64::from(v) - 1.0).abs());
+                }
+            }
+        }
+        errors.push((name, worst));
+    }
+    judge(
+        "isolation.clear_field",
+        "max |I - 1| without chrome, sigma 0.95, 6 shapes, the solves of the line end and the L",
+        "C-05: the background goes through the unmodified pupil",
+        CLEAR_FIELD_F32,
         &errors,
     );
 }

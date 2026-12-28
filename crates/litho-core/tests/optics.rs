@@ -1027,8 +1027,8 @@ mod quadrature {
     //! 빼거나 바꾸지 않고 `optics/source.rs`의 점 수를 올린다.
     use super::*;
     use litho_core::{
-        BandLimited, DISPLAY_UPSAMPLE, OpticsInput, PresetId, Scenario, abbe_unit_cell, mask_of,
-        simulate,
+        BandLimited, DISPLAY_UPSAMPLE, OpticsInput, PresetId, Scenario, abbe_isolated,
+        abbe_unit_cell, mask_of, simulate, solve_of,
     };
 
     /// 밀집 L/S, 고립 라인, 콘택의 기준 점 수.
@@ -1274,6 +1274,11 @@ mod quadrature {
         let band = if p.mask.preset == PresetId::ContactArray {
             let cell = abbe_unit_cell(&mask, &sources, &optics, O.na).expect("cell");
             BandLimited::from_unit_cell(&cell.intensity, cell.samples, grid.repeats(), nx, ny)
+        } else if let Some(solve) = solve_of(p.mask.preset) {
+            // 엔진과 같은 타일에서 풀어야 점 수의 효과만 남는다. 타일의 효과는
+            // `tests/isolation.rs`가 본다.
+            let image = abbe_isolated(&mask, &grid, solve, &sources, &optics).expect("solve");
+            BandLimited::new(&image, nx, ny)
         } else {
             let spectrum = mask_spectrum(&mask, &grid, &optics);
             BandLimited::new(&abbe_aerial(&spectrum, &grid, &sources, &optics), nx, ny)

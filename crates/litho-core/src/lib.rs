@@ -15,13 +15,13 @@ mod simulator;
 
 pub use error::{Axis, LithoError, ParamField, Violation};
 pub use grid::{
-    DISPLAY_UPSAMPLE, GridSpec, ISOLATED_TILE_NM, MAX_GRID_N, MIN_ISOLATED_TILE_NM,
-    PERIODIC_TILE_TARGET_NM, TileKind, smooth_ceil,
+    DISPLAY_UPSAMPLE, GridSpec, ISOLATED_HALF_WINDOW_NM, ISOLATED_TILE_NM, IsolatedSolve,
+    MAX_GRID_N, MAX_ROW_N, MIN_ISOLATED_TILE_NM, PERIODIC_TILE_TARGET_NM, TileKind, smooth_ceil,
 };
 pub use imaging::{
     BandLimited, CellImage, Extrema, KernelBank, MAX_SOCS_PAD_N, SocsError, abbe_aerial,
-    abbe_unit_cell, fft2_forward, fft2_inverse, fourier_upsample, sample_bandlimited, sample_phase,
-    socs_aerial,
+    abbe_isolated, abbe_unit_cell, fft2_forward, fft2_inverse, fourier_upsample,
+    sample_bandlimited, sample_phase, socs_aerial,
 };
 pub use mask::{
     MAX_RECTS, Mask, Rect, Spectrum, mask_spectrum, mask_transform, rasterize, spectrum_from_raster,
@@ -37,7 +37,7 @@ pub use presets::{
     ImageSampler, Meta, MetaOptics, OpticsInfo, OpticsInput, PresetId, PresetInfo, Quality,
     Scenario, ShapeGroup, ShapeInfo, SimOutput, Stats, Tone, Unit, mask_of, optics_catalog,
     preset_catalog, simulate, simulate_with_extrema, simulate_with_extrema_audit,
-    simulate_with_sampler, validate,
+    simulate_with_sampler, solve_of, validate,
 };
 pub use rustfft::num_complex::{Complex32, Complex64};
 pub use simulator::Simulator;

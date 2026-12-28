@@ -100,13 +100,17 @@ impl Fft2 {
     }
 
     /// The column pass of [`Fft2::inverse`] on a transposed buffer `[ix][iy]`, unscaled:
-    /// `nx` consecutive runs of `ny` entries, each transformed along y.
+    /// consecutive runs of `ny` entries, each transformed along y. The buffer holds all
+    /// `nx` columns or only those that are wanted.
     ///
     /// # Panics
     ///
-    /// Panics if `buf` does not hold `nx * ny` entries.
+    /// Panics if `buf` does not hold whole columns, or more than `nx` of them.
     pub fn inverse_transposed_columns(&mut self, buf: &mut [Complex32]) {
-        assert_eq!(buf.len(), self.nx * self.ny, "fft buffer size mismatch");
+        assert!(
+            buf.len() % self.ny == 0 && buf.len() <= self.nx * self.ny,
+            "fft buffer size mismatch"
+        );
         self.inverse_col
             .process_with_scratch(buf, &mut self.scratch);
     }

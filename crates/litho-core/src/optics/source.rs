@@ -77,7 +77,7 @@ pub const SOURCES_CONTACT_FINE: usize = 12_288;
 pub const SOURCES_CONTACT_COARSE: usize = 6144;
 /// Largest contact-array pitch in nm that takes [`SOURCES_CONTACT_FINE`].
 pub const CONTACT_FINE_PITCH_MAX_NM: f64 = 480.0;
-/// Masks that vary along x and y on the isolated tile: line end and L shape.
+/// Isolated masks that vary along x and y: line end and L shape.
 ///
 /// Largest error 3.5e-3: L width 90, conventional 0.95, NA 1.35, defocus 200 nm.
 pub const SOURCES_2D: usize = 1152;
