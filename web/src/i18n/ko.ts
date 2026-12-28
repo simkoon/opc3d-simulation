@@ -8,6 +8,30 @@ export const ko = {
   "app.verified.tooltip":
     "해석해와 OPC Studio 기준 데이터로 결상 계산을 자동 검증합니다.",
   "app.verified.new_tab": "(새 탭에서 열림)",
+  // 공정 단계 띠
+  "rail.aria": "공정 단계",
+  "rail.source": "광원",
+  "rail.mask": "마스크",
+  "rail.pupil": "퓨필",
+  "rail.aerial": "Aerial image",
+  "rail.wafer": "웨이퍼",
+  "rail.source.disk": (p: { out: string }) => `원형 · σ ${p.out}`,
+  "rail.source.ring": (p: { shape: string; in: string; out: string }) =>
+    `${p.shape} · σ ${p.in}~${p.out}`,
+  "rail.pupil.value": (p: { na: string; f: string }) =>
+    `NA ${p.na} · 디포커스 ${p.f} nm`,
+  "rail.mask.value": (p: { preset: string; dims: string }) =>
+    `${p.preset} · ${p.dims}`,
+  "rail.mask.pitch_cd": (p: { pitch: string; cd: string }) =>
+    `피치 ${p.pitch}, CD ${p.cd}`,
+  "rail.mask.cd": (p: { cd: string }) => `CD ${p.cd}`,
+  "rail.mask.cd_gap": (p: { cd: string; gap: string }) =>
+    `CD ${p.cd}, 팁 간격 ${p.gap}`,
+  "rail.aerial.value": (p: { min: string; max: string }) =>
+    `강도 ${p.min}~${p.max}`,
+  "rail.wafer.value": "준비 중",
+  "rail.wafer_sr":
+    "웨이퍼, 준비 중. 인쇄된 패턴은 레지스트 모델을 넣은 뒤에 볼 수 있습니다.",
   "panel.mask.title": "마스크 패턴",
   "panel.mask.subtitle": "웨이퍼 기준 치수(1x)",
   "panel.aerial.title": "Aerial image",

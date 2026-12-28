@@ -23,6 +23,7 @@ import {
   toPicture,
 } from "../render/pupil";
 import { getPupil, useSimStore } from "../store/simStore";
+import { focusRing } from "./ParamRow";
 
 // 퓨필 뷰(02-UI-SPEC "Pupil View", D-24). 광원의 모양과 회절 차수, 또는 이어진 스펙트럼을 한
 // 그림에 그린다. 차수의 위치, 진폭, 통과 비율은 모두 코어가 준 것이다(C-15). 포커스를 받지 않고
@@ -345,11 +346,17 @@ export function PupilView() {
 
   return (
     <section
+      id="pupil-panel"
+      data-region="pupil"
       aria-labelledby="pupil-title"
-      className="flex h-full w-full min-w-0 flex-col rounded-lg border border-line bg-panel p-2"
+      className="flash flex h-full w-full min-w-0 flex-col rounded-lg border border-line bg-panel p-2"
     >
       <div className="flex flex-wrap items-baseline gap-x-2">
-        <h2 id="pupil-title" className="m-0 text-body font-semibold">
+        <h2
+          id="pupil-title"
+          tabIndex={-1}
+          className={`m-0 text-body font-semibold ${focusRing}`}
+        >
           {t("panel.pupil.title")}
         </h2>
         <p className="m-0 text-label text-ink-secondary">

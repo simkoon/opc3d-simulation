@@ -48,7 +48,11 @@ export function OpticsControls({ fieldErrors = {} }: OpticsControlsProps) {
   const controls = info?.shapes.find((s) => s.id === shape)?.controls ?? [];
 
   return (
-    <section aria-labelledby="optics-title" className="flex flex-col gap-1">
+    <section
+      id="optics-group"
+      aria-labelledby="optics-title"
+      className="flex flex-col gap-1"
+    >
       <SectionHeading
         id="optics-title"
         title={t("optics.title")}

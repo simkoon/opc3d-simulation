@@ -46,7 +46,11 @@ export function IlluminationPicker() {
   const orients = info.shapes.filter((s) => s.group === current?.group);
 
   return (
-    <div className="flex flex-col gap-1">
+    <div
+      id="illumination-group"
+      data-region="illumination"
+      className="flash flex flex-col gap-1 [--flash-inset:-4px] [--flash-radius:4px]"
+    >
       <Tooltip.Provider delayDuration={100} disableHoverableContent>
         <RadioGroup.Root
           aria-label={t("illum.group")}

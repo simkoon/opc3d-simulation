@@ -152,7 +152,10 @@ test("(4) 웨이퍼는 버튼이 아니고 Tab으로 닿지 않으며 준비 중
   await expect(page.getByTestId("rail").getByRole("button")).toHaveCount(4);
   // 흐리게 하지 않는다. 빗금으로 아직 없는 단계를 보인다.
   await expect(wafer).toHaveCSS("opacity", "1");
-  await expect(wafer).toHaveCSS("background-image", /repeating-linear-gradient/);
+  await expect(wafer).toHaveCSS(
+    "background-image",
+    /repeating-linear-gradient/,
+  );
 
   await page.getByTestId("app-title").click();
   const reached: string[] = [];

@@ -328,12 +328,17 @@ export function CutlineGraph() {
 
   return (
     <section
+      data-region="cutline"
       aria-labelledby="cutline-title"
       className="flex w-full min-w-0 flex-col rounded-lg border border-line bg-panel p-2"
     >
       {/* 좁으면 두 줄로 꺾인다. */}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h2 id="cutline-title" className="m-0 text-body font-semibold">
+        <h2
+          id="cutline-title"
+          tabIndex={-1}
+          className={`m-0 text-body font-semibold ${focusRing}`}
+        >
           {t("panel.cutline.title")}
         </h2>
         <CutControls />

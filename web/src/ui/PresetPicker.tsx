@@ -34,7 +34,12 @@ export function PresetPicker() {
   const selected = catalog?.find((p) => p.id === preset);
 
   return (
-    <section aria-labelledby="preset-title" className="flex flex-col gap-1">
+    <section
+      id="preset-group"
+      data-region="preset"
+      aria-labelledby="preset-title"
+      className="flash flex flex-col gap-1 [--flash-inset:-4px] [--flash-radius:4px]"
+    >
       <h2 id="preset-title" className="m-0 text-body font-semibold">
         {t("preset.group")}
       </h2>

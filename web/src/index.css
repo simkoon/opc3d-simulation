@@ -77,6 +77,42 @@
   }
 }
 
+/* 공정 단계 띠에서 아직 없는 단계의 바탕. 흐리게 하지 않고 빗금으로 구분한다(D-25). */
+@utility rail-hatch {
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--color-panel) 0 4px,
+    transparent 4px 8px
+  );
+}
+
+/* 단계를 누르면 관련 영역의 테두리가 켜졌다가 사라진다. 겹쳐 그린 테두리의 불투명도만 바꾸므로
+   영역의 크기와 배치는 그대로다. 테두리가 없는 영역은 --flash-inset으로 바깥에 그린다.
+   visibility까지 끄는 것은 강제 색 모드가 투명한 테두리를 칠하기 때문이다. */
+@utility flash {
+  position: relative;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: var(--flash-inset, -1px);
+    border: 1px solid var(--color-accent);
+    border-radius: var(--flash-radius, 8px);
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity var(--motion-slow) var(--ease-standard),
+      visibility var(--motion-slow);
+  }
+
+  &[data-flash]::after {
+    opacity: 1;
+    visibility: visible;
+    transition: none;
+  }
+}
+
 html {
   color-scheme: dark;
 }

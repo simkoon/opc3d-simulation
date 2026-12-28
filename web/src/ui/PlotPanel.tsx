@@ -14,6 +14,7 @@ import {
   Y_AXIS_WIDTH_PX,
 } from "./Axes";
 import { LEGEND_WIDTH_PX, Legend } from "./Legend";
+import { focusRing } from "./ParamRow";
 import { OVERLAY_WIDTHS, OverlayRect } from "./PlotInteraction";
 import { Readout } from "./Readout";
 
@@ -59,10 +60,22 @@ export function PlotPanel({
         })
       : t("legend.mask.caption");
   return (
-    <section className="flex w-full min-w-0 flex-col rounded-lg border border-line bg-panel p-2">
+    <section
+      id={`${panel}-panel`}
+      data-region={panel}
+      aria-labelledby={`${panel}-title`}
+      className="flash flex w-full min-w-0 flex-col rounded-lg border border-line bg-panel p-2"
+    >
       <div className="flex h-5 items-center justify-between gap-2">
         <div className="flex min-w-0 items-baseline gap-2">
-          <h2 className="m-0 shrink-0 text-body font-semibold">{title}</h2>
+          {/* 단계 띠가 포커스를 옮겨 오는 곳이다. */}
+          <h2
+            id={`${panel}-title`}
+            tabIndex={-1}
+            className={`m-0 shrink-0 text-body font-semibold ${focusRing}`}
+          >
+            {title}
+          </h2>
           <p className="m-0 truncate text-body text-ink-secondary">
             {subtitle}
           </p>

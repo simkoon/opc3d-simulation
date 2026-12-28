@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { t } from "./i18n/t";
 import { aerialIndex, aerialLut, maskIndex, maskLut } from "./render/lut";
 import {
@@ -23,13 +24,27 @@ import { OpticsControls } from "./ui/OpticsControls";
 import { PlotInteraction, PlotMarks } from "./ui/PlotInteraction";
 import { MaskFacts, PlotPanel, TileBoundary } from "./ui/PlotPanel";
 import { PresetPicker } from "./ui/PresetPicker";
+import { ProcessRail } from "./ui/ProcessRail";
 import { PupilView } from "./ui/PupilView";
+import { PROCESS_STEPS, type StepId, stepOfRegion } from "./ui/processSteps";
 import { Stats } from "./ui/Stats";
 import { StatusChip } from "./ui/StatusChip";
 import { VerifiedBadge } from "./ui/VerifiedBadge";
 import { ViewToolbar } from "./ui/ViewToolbar";
 
 export function App() {
+  // 지금 보는 단계. 화면의 상태일 뿐이라 스토어에 두지 않고 링크에도 싣지 않는다.
+  const [step, setStep] = useState<StepId>("aerial");
+  // 포커스가 들어간 영역이 지금 보는 단계다. focusin은 위로 올라와 문서에서 한 번에 받는다.
+  useEffect(() => {
+    const onFocusIn = (e: FocusEvent) => {
+      const region = (e.target as Element).closest("[data-region]");
+      const next = stepOfRegion(region?.getAttribute("data-region"));
+      if (next) setStep(next);
+    };
+    document.addEventListener("focusin", onFocusIn);
+    return () => document.removeEventListener("focusin", onFocusIn);
+  }, []);
   const status = useSimStore((s) => s.status);
   const done = useSimStore(selectDoneAnnounced);
   const resultQuality = useSimStore((s) => s.resultQuality);
@@ -100,6 +115,8 @@ export function App() {
         </div>
       </header>
 
+      <ProcessRail steps={PROCESS_STEPS} current={step} onSelect={setStep} />
+
       <p aria-live="polite" className="sr-only">
         {announcement}
       </p>
@@ -125,7 +142,9 @@ export function App() {
           />
         ) : (
           <div className="flex w-full min-w-0 flex-col gap-2">
-            <ViewToolbar />
+            <div data-region="view">
+              <ViewToolbar />
+            </div>
             {/* 마스크(왼쪽)와 aerial(오른쪽)은 같은 틀, 같은 플롯 크기로 나란히 놓는다(D-01).
                 900px 미만에서는 세로로 쌓고, 툴바는 그래도 패널 위에 한 번만 온다. */}
             <div className="grid w-full min-w-0 grid-cols-1 gap-2 min-[900px]:grid-cols-2 min-[900px]:gap-4">
