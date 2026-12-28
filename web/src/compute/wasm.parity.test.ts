@@ -129,6 +129,69 @@ describe("WASM compute 대 네이티브", () => {
   });
 });
 
+describe("WASM 대 네이티브: 기본값이 아닌 광학", () => {
+  interface Entry {
+    scenario: Scenario;
+    stats: { min: number; max: number; center: number };
+    aerial_len: number;
+  }
+
+  // 시나리오는 네이티브 기준 파일에 담긴 것을 그대로 읽어 계산한다.
+  function readOptics(): [string, Entry][] {
+    try {
+      return Object.entries(
+        JSON.parse(
+          readFileSync(resolve(validationDir, "native_optics.json"), "utf8"),
+        ) as Record<string, Entry>,
+      );
+    } catch {
+      throw new Error(
+        "네이티브 기준 파일이 없다. cargo test -p litho-core --release --test native_dump 를 먼저 실행한다.",
+      );
+    }
+  }
+
+  it("디포커스, 조명, NA를 바꾼 두 시나리오의 영상이 픽셀마다 1e-6 안에서 같다", () => {
+    const entries = readOptics();
+    expect(entries.map(([name]) => name).sort()).toEqual([
+      "contact_dipole",
+      "l_shape_quasar",
+    ]);
+    for (const [name, expected] of entries) {
+      const r = mustBeOk(compute(expected.scenario));
+      // 기본 광학이 아닌 것을 실제로 계산했다.
+      expect(r.meta.optics.defocus_nm).toBe(
+        expected.scenario.optics?.defocus,
+      );
+      expect(r.meta.optics.defocus_nm).not.toBe(0);
+      expect(r.meta.optics.shape).toBe(expected.scenario.optics?.shape);
+      const bytes = readFileSync(
+        resolve(validationDir, `native_optics_${name}.f32`),
+      );
+      const native = new Float32Array(
+        bytes.buffer,
+        bytes.byteOffset,
+        bytes.byteLength / 4,
+      );
+      expect(r.aerial.length).toBe(expected.aerial_len);
+      expect(native.length).toBe(expected.aerial_len);
+      let maxDiff = 0;
+      for (let i = 0; i < native.length; i++) {
+        maxDiff = Math.max(maxDiff, Math.abs(r.aerial[i] - native[i]));
+      }
+      console.log(
+        `${name}: WASM 대 네이티브 최대 절대 차 ${maxDiff.toExponential(3)}`,
+      );
+      expect(maxDiff).toBeLessThanOrEqual(TOLERANCE);
+      for (const key of ["min", "max", "center"] as const) {
+        expect(Math.abs(r.stats[key] - expected.stats[key])).toBeLessThanOrEqual(
+          TOLERANCE,
+        );
+      }
+    }
+  });
+});
+
 describe("sample_aerial", () => {
   it("기준점에서 stats.center와 같고, 표시 픽셀 중심에서 그 픽셀과 같다", () => {
     const r = mustBeOk(compute({ preset: "l_shape" }));

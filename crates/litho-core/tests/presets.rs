@@ -13,7 +13,7 @@ use litho_core::{
     mask_of, optics_catalog, preset_catalog, simulate, validate,
 };
 use proptest::prelude::*;
-use support::tolerances::CUTOFF_CONTRAST;
+use support::tolerances::{CUTOFF_CONTRAST, SYMMETRY_ABS};
 
 fn scenario(preset: PresetId, pitch: Option<f64>, cd: Option<f64>, gap: Option<f64>) -> Scenario {
     Scenario {
@@ -571,21 +571,32 @@ mod optics {
     }
 
     #[test]
-    fn the_optics_catalog_ends_every_shape_with_the_na_control() {
+    fn the_optics_catalog_ends_every_shape_with_na_and_defocus() {
         for shape in optics_catalog().shapes {
-            assert_eq!(
-                shape.controls.last(),
-                Some(&ControlSpec {
-                    field: ParamField::Na,
-                    default: OpticalConditions::ICCAD13.na,
-                    min: 0.6,
-                    max: 1.35,
-                    step: 0.01,
-                    unit: Unit::None,
-                    digits: Some(2),
-                }),
-                "{:?}",
-                shape.id
+            assert!(
+                shape.controls.ends_with(&[
+                    ControlSpec {
+                        field: ParamField::Na,
+                        default: OpticalConditions::ICCAD13.na,
+                        min: 0.6,
+                        max: 1.35,
+                        step: 0.01,
+                        unit: Unit::None,
+                        digits: Some(2),
+                    },
+                    ControlSpec {
+                        field: ParamField::Defocus,
+                        default: 0.0,
+                        min: -200.0,
+                        max: 200.0,
+                        step: 1.0,
+                        unit: Unit::Nm,
+                        digits: None,
+                    },
+                ]),
+                "{:?}: {:?}",
+                shape.id,
+                shape.controls
             );
         }
         for preset in ALL {
@@ -716,6 +727,7 @@ mod illumination {
             ParamField::SigmaIn => o.sigma_in = Some(value),
             ParamField::PoleAngle => o.pole_angle = Some(value),
             ParamField::Na => o.na = Some(value),
+            ParamField::Defocus => o.defocus = Some(value),
             _ => unreachable!("not an optical field"),
         }
         o
@@ -733,19 +745,23 @@ mod illumination {
 
     #[test]
     fn each_shape_lists_its_own_controls_in_order() {
-        use ParamField::{Na, PoleAngle, SigmaIn, SigmaOut};
+        use ParamField::{Defocus, Na, PoleAngle, SigmaIn, SigmaOut};
         let shapes = optics_catalog().shapes;
         let ids: Vec<_> = shapes.iter().map(|s| s.id).collect();
         assert_eq!(ids, SHAPES);
         for info in shapes {
             let fields: Vec<_> = info.controls.iter().map(|c| c.field).collect();
             let (group, want): (_, &[ParamField]) = match info.id {
-                SourceShape::Conventional => (ShapeGroup::Conventional, &[SigmaOut, Na]),
-                SourceShape::Annular => (ShapeGroup::Annular, &[SigmaOut, SigmaIn, Na]),
-                SourceShape::DipoleX | SourceShape::DipoleY => {
-                    (ShapeGroup::Dipole, &[SigmaOut, SigmaIn, PoleAngle, Na])
-                }
-                _ => (ShapeGroup::Quadrupole, &[SigmaOut, SigmaIn, PoleAngle, Na]),
+                SourceShape::Conventional => (ShapeGroup::Conventional, &[SigmaOut, Na, Defocus]),
+                SourceShape::Annular => (ShapeGroup::Annular, &[SigmaOut, SigmaIn, Na, Defocus]),
+                SourceShape::DipoleX | SourceShape::DipoleY => (
+                    ShapeGroup::Dipole,
+                    &[SigmaOut, SigmaIn, PoleAngle, Na, Defocus],
+                ),
+                _ => (
+                    ShapeGroup::Quadrupole,
+                    &[SigmaOut, SigmaIn, PoleAngle, Na, Defocus],
+                ),
             };
             assert_eq!(info.group, group, "{:?}", info.id);
             assert_eq!(fields, want, "{:?}", info.id);
@@ -781,6 +797,7 @@ mod illumination {
                 sigma_in: Some(0.5),
                 pole_angle: Some(45.0),
                 na: None,
+                defocus: None,
             }
         );
         let unknown = r#"{"preset":"dense_ls","optics":{"shape":"hexapole"}}"#;
@@ -961,6 +978,7 @@ proptest! {
         sigma_out in optical(0.3..=0.95),
         sigma_in in optical(0.0..=0.9),
         pole_angle in optical(15.0..=90.0),
+        defocus in optical(-200.0..=200.0),
     ) {
         let s = Scenario {
             optics: OpticsInput {
@@ -969,6 +987,7 @@ proptest! {
                 sigma_in,
                 pole_angle,
                 na: None,
+                defocus,
             },
             ..Scenario::of(ALL[which])
         };
@@ -979,6 +998,91 @@ proptest! {
                 prop_assert!(out.aerial.iter().all(|x| x.is_finite()));
             }
             Err(e) => prop_assert_eq!(e.len(), v.len()),
+        }
+    }
+}
+
+mod defocus {
+    //! 디포커스의 검증, 메타, 대칭. 규약 C-05.
+    use super::*;
+
+    fn with(preset: PresetId, defocus: f64) -> Scenario {
+        Scenario {
+            optics: OpticsInput {
+                defocus: Some(defocus),
+                ..Default::default()
+            },
+            ..Scenario::of(preset)
+        }
+    }
+
+    #[test]
+    fn a_value_outside_200_nm_or_not_finite_is_rejected_on_the_defocus_field() {
+        for preset in ALL {
+            for value in [-200.0, -0.5, 0.0, 200.0] {
+                assert!(validate(&with(preset, value)).is_empty(), "{value}");
+            }
+            for value in [-201.0, 201.0, 200.5] {
+                let v = simulate(&with(preset, value)).unwrap_err();
+                assert_eq!(v.len(), 1, "{v:?}");
+                assert_eq!(v[0].field, Some(ParamField::Defocus));
+                assert_eq!(
+                    v[0].error,
+                    LithoError::OutOfRange {
+                        field: ParamField::Defocus,
+                        value,
+                        min: -200.0,
+                        max: 200.0
+                    }
+                );
+            }
+            for value in [f64::NAN, f64::INFINITY] {
+                let v = validate(&with(preset, value));
+                assert_eq!(v.len(), 1, "{v:?}");
+                assert_eq!(
+                    v[0].error,
+                    LithoError::NotFinite {
+                        field: ParamField::Defocus
+                    }
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_wire_name_is_defocus_and_the_meta_echoes_it_with_the_index() {
+        let s: Scenario =
+            serde_json::from_str(r#"{"preset":"dense_ls","optics":{"defocus":-80}}"#).unwrap();
+        assert_eq!(s, with(PresetId::DenseLs, -80.0));
+        let json = serde_json::to_value(optics_catalog()).unwrap();
+        assert_eq!(json["shapes"][1]["controls"][3]["field"], "defocus");
+        for (value, out) in [
+            (0.0, simulate(&Scenario::of(PresetId::DenseLs)).unwrap()),
+            (120.0, simulate(&with(PresetId::DenseLs, 120.0)).unwrap()),
+        ] {
+            assert_eq!(out.meta.optics.defocus_nm, value);
+            assert_eq!(out.meta.optics.immersion_n, 1.44);
+            assert_eq!(out.meta.optics.lambda_nm, 193.0);
+        }
+    }
+
+    #[test]
+    fn defocus_changes_the_statistics_and_its_sign_does_not_c05() {
+        for preset in ALL {
+            let focus = simulate(&Scenario::of(preset)).unwrap().stats;
+            let beyond = simulate(&with(preset, 120.0)).unwrap().stats;
+            let before = simulate(&with(preset, -120.0)).unwrap().stats;
+            assert_ne!(beyond, focus, "{preset:?}");
+            for (a, b) in [
+                (beyond.min, before.min),
+                (beyond.max, before.max),
+                (beyond.center, before.center),
+            ] {
+                assert!(
+                    f64::from((a - b).abs()) <= SYMMETRY_ABS,
+                    "{preset:?}: {beyond:?} {before:?}"
+                );
+            }
         }
     }
 }

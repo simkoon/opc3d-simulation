@@ -52,6 +52,15 @@ const specs: ControlSpec[] = [
     unit: "degree",
     digits: 0,
   },
+  {
+    field: "defocus",
+    default: 0,
+    min: -200,
+    max: 200,
+    step: 1,
+    unit: "nm",
+    digits: null,
+  },
 ];
 
 // 코어의 코드 유니온이 늘면 이 객체가 컴파일 오류를 낸다(소진 검사).
@@ -289,5 +298,36 @@ describe("violationMessage: 조명", () => {
     expect(violationMessage(outOfRange("pole_angle", 100, 15, 90), specs)).toBe(
       "극 열림각 100°: 허용 범위(15~90°) 밖입니다. 범위 안의 값으로 바꾸세요.",
     );
+  });
+});
+
+describe("violationMessage: 디포커스", () => {
+  const defocus = (value: number): Violation => ({
+    field: "defocus",
+    error: {
+      code: "out_of_range",
+      params: { field: "defocus", value, min: -200, max: 200 },
+    },
+  });
+
+  it("범위의 음수 부호는 U+2212이고 단위는 nm다", () => {
+    expect(violationMessage(defocus(201), specs)).toBe(
+      "디포커스 201 nm: 허용 범위(\u2212200~200 nm) 밖입니다. 범위 안의 값으로 바꾸세요.",
+    );
+    expect(violationMessage(defocus(-200.5), specs)).toContain(
+      "디포커스 \u2212200.5 nm",
+    );
+  });
+
+  it("숫자가 아니면 이름과 함께 숫자를 입력하라고 한다", () => {
+    expect(
+      violationMessage(
+        {
+          field: "defocus",
+          error: { code: "not_finite", params: { field: "defocus" } },
+        },
+        specs,
+      ),
+    ).toBe("디포커스: 숫자를 입력해 주세요.");
   });
 });

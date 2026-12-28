@@ -1,8 +1,8 @@
-//! Writes the native aerial image of the default dense L/S scenario to
-//! `target/validation/`, where the Vitest parity test compares the WASM build
-//! against it pixel by pixel.
+//! Writes native aerial images to `target/validation/`, where the Vitest tests
+//! compare the WASM build against them pixel by pixel: the default dense L/S, the
+//! five preset defaults and two scenarios with non-default optics.
 
-use litho_core::{PresetId, Scenario, simulate};
+use litho_core::{OpticsInput, PresetId, Scenario, SourceShape, simulate};
 use std::fs;
 use std::path::PathBuf;
 
@@ -87,6 +87,62 @@ fn dump_default_presets() {
     }
     fs::write(
         dir.join("native_presets.json"),
+        serde_json::to_string_pretty(&serde_json::Value::Object(doc)).unwrap(),
+    )
+    .unwrap();
+}
+
+/// Two scenarios away from the default optics. The file holds each scenario itself,
+/// so `web/src/compute/wasm.parity.test.ts` computes exactly what was computed here.
+#[test]
+fn dump_non_default_optics() {
+    let dir = validation_dir();
+    fs::create_dir_all(&dir).unwrap();
+
+    let scenarios = [
+        (
+            "contact_dipole",
+            Scenario {
+                optics: OpticsInput {
+                    shape: Some(SourceShape::DipoleX),
+                    na: Some(1.10),
+                    defocus: Some(120.0),
+                    ..Default::default()
+                },
+                ..Scenario::of(PresetId::ContactArray)
+            },
+        ),
+        (
+            "l_shape_quasar",
+            Scenario {
+                optics: OpticsInput {
+                    shape: Some(SourceShape::Quasar),
+                    defocus: Some(-80.0),
+                    ..Default::default()
+                },
+                ..Scenario::of(PresetId::LShape)
+            },
+        ),
+    ];
+    let mut doc = serde_json::Map::new();
+    for (name, scenario) in scenarios {
+        let out = simulate(&scenario).expect("the scenario is valid");
+        let mut bytes = Vec::with_capacity(out.aerial.len() * 4);
+        for v in &out.aerial {
+            bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        fs::write(dir.join(format!("native_optics_{name}.f32")), bytes).unwrap();
+        doc.insert(
+            name.to_string(),
+            serde_json::json!({
+                "scenario": scenario,
+                "stats": out.stats,
+                "aerial_len": out.aerial.len(),
+            }),
+        );
+    }
+    fs::write(
+        dir.join("native_optics.json"),
         serde_json::to_string_pretty(&serde_json::Value::Object(doc)).unwrap(),
     )
     .unwrap();

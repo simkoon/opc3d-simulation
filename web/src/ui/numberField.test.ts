@@ -197,3 +197,44 @@ describe("numberField: 한 칸 크기와 자릿수", () => {
     ).toBe("0.90");
   });
 });
+
+describe("numberField: 음수", () => {
+  const typed = (text: string) =>
+    reduceField(reduceField(at(0), { type: "input", text }).state, {
+      type: "enter",
+    });
+
+  it("-120을 확정하면 U+2212 부호로 보인다", () => {
+    const r = typed("-120");
+    expect(r.commit).toBe(-120);
+    expect(r.state.text).toBe("\u2212120");
+  });
+
+  it("보이는 글자를 다시 고쳐도 같은 값으로 읽는다", () => {
+    const shown = typed("-120").state;
+    const same = reduceField(shown, { type: "blur" });
+    expect(same.commit).toBeUndefined();
+    expect(same.state.text).toBe("\u2212120");
+    const edited = reduceField(
+      reduceField(shown, { type: "input", text: "\u2212121" }).state,
+      { type: "enter" },
+    );
+    expect(edited.commit).toBe(-121);
+    expect(edited.state.text).toBe("\u2212121");
+  });
+
+  it("같은 값을 하이픈으로 다시 쳐도 부호가 바뀌어 보인다", () => {
+    const shown = typed("-120").state;
+    const again = reduceField(
+      reduceField(shown, { type: "input", text: "-120" }).state,
+      { type: "blur" },
+    );
+    expect(again.commit).toBeUndefined();
+    expect(again.state.text).toBe("\u2212120");
+  });
+
+  it("부호만 바꾸고 친 글자는 그대로 둔다", () => {
+    expect(typed("-120.50").state.text).toBe("\u2212120.50");
+    expect(typed("-abc").state.text).toBe("-abc");
+  });
+});

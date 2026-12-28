@@ -119,7 +119,13 @@ test("(5) NA를 바꾸고 거부당하고 되돌리는 동안 콘솔에 error가
   expect(consoleErrors).toEqual([]);
 });
 
-const OPTIC_FIELDS = ["sigma_out", "sigma_in", "pole_angle", "na"] as const;
+const OPTIC_FIELDS = [
+  "sigma_out",
+  "sigma_in",
+  "pole_angle",
+  "na",
+  "defocus",
+] as const;
 
 async function commit(page: Page, field: string, text: string) {
   const input = page.getByTestId(`control-${field}-input`);
@@ -139,8 +145,8 @@ async function afterStatsChange(page: Page, act: () => Promise<void>) {
 
 test("(6) 조명 형태마다 그 형태의 컨트롤과 방향만 보인다", async ({ page }) => {
   const groups = [
-    ["conventional", ["sigma_out", "na"], []],
-    ["annular", ["sigma_out", "sigma_in", "na"], []],
+    ["conventional", ["sigma_out", "na", "defocus"], []],
+    ["annular", ["sigma_out", "sigma_in", "na", "defocus"], []],
     ["dipole", OPTIC_FIELDS, ["dipole_x", "dipole_y"]],
     ["quadrupole", OPTIC_FIELDS, ["cquad", "quasar"]],
   ] as const;
@@ -275,4 +281,92 @@ test("(11) 열림각은 nm가 아니라 도로 표시한다", async ({ page }) =
   await expect(error).toContainText("극 열림각 100°");
   await expect(error).toContainText("15~90°");
   await expect(error).not.toContainText("nm");
+});
+
+const MINUS = "\u2212";
+
+test("(12) 고립 라인은 디포커스 0과 200에서 중심 강도가 다르고 되돌리면 처음 값이다", async ({
+  page,
+}) => {
+  await afterStatsChange(page, () =>
+    page.getByTestId("preset-radio-iso_line").click(),
+  );
+  const center = page.getByTestId("stat-center");
+  const focused = await center.innerText();
+
+  await commit(page, "defocus", "200");
+  await expect(center).not.toHaveText(focused);
+  const blurred = await center.innerText();
+  // 초점에서 벗어나면 크롬 선 가운데가 밝아지고 대비가 준다.
+  expect(Number(blurred)).toBeGreaterThan(Number(focused));
+  await expect(page.getByTestId("conditions-panel")).toContainText("200 nm");
+
+  await page.getByTestId("optics-reset").click();
+  await expect(page.getByTestId("control-defocus-input")).toHaveValue("0");
+  await expect(center).toHaveText(focused);
+});
+
+test("(13) 파장 193 nm와 굴절률 1.44는 조건 패널의 고정 값이고 입력이 없다", async ({
+  page,
+}) => {
+  const panel = page.getByTestId("conditions-panel");
+  await expect(panel).toContainText("193 nm");
+  await expect(panel).toContainText(ko["conditions.n"]);
+  await expect(panel).toContainText("1.44 (고정)");
+  await expect(panel.locator("input, button, [role=slider]")).toHaveCount(0);
+});
+
+test("(14) 음수 디포커스는 U+2212로 보이고 다시 고쳐도 같은 값으로 읽힌다", async ({
+  page,
+}) => {
+  const input = page.getByTestId("control-defocus-input");
+  const range = page.getByTestId("control-defocus-range");
+  await expect(range).toHaveText(`허용 범위 ${MINUS}200~200 nm`);
+  // 숫자 전용 키패드에는 빼기 키가 없어 음수를 받는 칸은 글자 키패드를 쓴다.
+  await expect(input).toHaveAttribute("inputmode", "text");
+  await expect(page.getByTestId("control-na-input")).toHaveAttribute(
+    "inputmode",
+    "decimal",
+  );
+
+  const panel = page.getByTestId("conditions-panel");
+  await afterStatsChange(page, () => commit(page, "defocus", "-120"));
+  await expect(input).toHaveValue(`${MINUS}120`);
+  await expect(panel).toContainText(`${MINUS}120 nm`);
+  await input.press("Enter");
+  await expect(input).toHaveValue(`${MINUS}120`);
+  await input.press("ArrowUp");
+  await expect(input).toHaveValue(`${MINUS}119`);
+  await input.press("Shift+ArrowDown");
+  await expect(input).toHaveValue(`${MINUS}129`);
+});
+
+test("(15) 디포커스 슬라이더는 1 nm씩 음수 쪽 끝까지 움직인다", async ({
+  page,
+}) => {
+  const input = page.getByTestId("control-defocus-input");
+  const thumb = page.getByTestId("control-defocus-slider").getByRole("slider");
+  await thumb.focus();
+  await thumb.press("ArrowLeft");
+  await expect(input).toHaveValue(`${MINUS}1`);
+  await thumb.press("Shift+ArrowLeft");
+  await expect(input).toHaveValue(`${MINUS}11`);
+  await thumb.press("Home");
+  await expect(input).toHaveValue(`${MINUS}200`);
+  await expect(thumb).toHaveAttribute("aria-valuenow", "-200");
+  await thumb.press("End");
+  await expect(input).toHaveValue("200");
+  await expect(page.getByTestId("badge-not-computed")).toHaveCount(0);
+});
+
+test("(16) 범위 밖 디포커스는 이유를 적고 계산하지 않는다", async ({
+  page,
+}) => {
+  const before = await stats(page);
+  await commit(page, "defocus", "-201");
+  const error = page.getByTestId("control-defocus-error");
+  await expect(error).toContainText(`디포커스 ${MINUS}201 nm`);
+  await expect(error).toContainText(`${MINUS}200~200 nm`);
+  await expect(page.getByTestId("badge-not-computed")).toBeVisible();
+  expect(await stats(page)).toEqual(before);
 });

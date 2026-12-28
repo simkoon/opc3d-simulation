@@ -80,6 +80,9 @@ describe("formatField", () => {
   });
 
   it("음수 부호는 U+2212다", () => {
+    expect(formatField(-200, null)).toBe("\u2212200");
+    expect(formatField(-120.5, null)).toBe("\u2212120.5");
+    expect(formatField(-0, null)).toBe("0");
     expect(formatField(-5, null)).toBe("\u22125");
     expect(formatField(-0.5, 2)).toBe("\u22120.50");
   });
