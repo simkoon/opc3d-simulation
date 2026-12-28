@@ -14,6 +14,20 @@
 //! Normalization: the result is divided by `sum_s w_s P(s)`, accumulated in f64 in
 //! the same order as the image, so a clear field is exactly 1.0 even if some
 //! source points fall outside the pupil.
+//!
+//! Three shortcuts skip work that cannot change the result. They leave the order of the
+//! source points, the `clear` sum, the normalization and the final f32 cast alone.
+//!
+//! 1. Only rows that have a coefficient inside the shifted pupil get a row transform; the
+//!    other rows stay zero. The row transform writes straight into a transposed buffer.
+//! 2. The intensity is accumulated in that transposed layout and turned back once, after
+//!    the last source point.
+//! 3. A mask with coefficients on the `ky = 0` row only does not vary along y: one row is
+//!    solved and copied to all the others.
+//!
+//! The image equals the one of the Phase 1 solver bit for bit at the default optics:
+//! `tests/optics_identity.rs` runs both on the same machine
+//! (`solver_matches_the_legacy_bits`, `simulate_matches_the_legacy_path`).
 
 use super::fft2::Fft2;
 use super::sample_phase;
@@ -21,6 +35,133 @@ use crate::grid::GridSpec;
 use crate::mask::Spectrum;
 use crate::optics::{OpticalConditions, SourcePoint, pupil_contains};
 use rustfft::num_complex::Complex32;
+
+/// The non-zero coefficients of one row of the spectrum.
+struct Row {
+    /// Row index in the FFT layout.
+    iy: usize,
+    /// Frequency of the row in cycles per nm.
+    fy: f64,
+    /// Column index, x frequency and coefficient of each non-zero entry.
+    entries: Vec<(usize, f64, Complex32)>,
+}
+
+impl Row {
+    /// Fill `line` with the entries that pass the pupil shifted by `s`; `false` if none does.
+    fn through_pupil(&self, s: &SourcePoint, rp: f64, line: &mut [Complex32]) -> bool {
+        line.fill(ZERO);
+        let mut any = false;
+        for &(ix, fx, a) in &self.entries {
+            if pupil_contains(fx + s.fx, self.fy + s.fy, rp) {
+                line[ix] = a;
+                any = true;
+            }
+        }
+        any
+    }
+}
+
+const ZERO: Complex32 = Complex32::new(0.0, 0.0);
+
+/// The non-zero coefficients by row, with the pixel-centre phase (C-04) folded in. They do
+/// not depend on the source point, so only the pupil test runs inside the source loop.
+fn occupied_rows(spectrum: &Spectrum, grid: &GridSpec) -> Vec<Row> {
+    let (nx, ny) = (grid.nx(), grid.ny());
+    let (lx, ly) = (grid.lx_nm(), grid.ly_nm());
+    let (hx, hy) = (((nx - 1) / 2) as i64, ((ny - 1) / 2) as i64);
+    let mut rows = Vec::new();
+    for my in -hy..=hy {
+        let entries: Vec<_> = (-hx..=hx)
+            .filter_map(|mx| {
+                let a = spectrum.at(mx, my);
+                (a.re != 0.0 || a.im != 0.0).then(|| {
+                    (
+                        mx.rem_euclid(nx as i64) as usize,
+                        mx as f64 / lx,
+                        a * sample_phase(mx, my, nx, ny),
+                    )
+                })
+            })
+            .collect();
+        if !entries.is_empty() {
+            rows.push(Row {
+                iy: my.rem_euclid(ny as i64) as usize,
+                fy: my as f64 / ly,
+                entries,
+            });
+        }
+    }
+    rows
+}
+
+/// `sum_s w_s P(s)` in the order of the source points; 1 if no point is inside the pupil.
+fn clear_field(sources: &[SourcePoint], rp: f64) -> f64 {
+    let mut clear = 0.0f64;
+    for s in sources {
+        if pupil_contains(s.fx, s.fy, rp) {
+            clear += s.w;
+        }
+    }
+    if clear > 0.0 { clear } else { 1.0 }
+}
+
+/// Weighted intensity of one row, for a spectrum that has only the `ky = 0` row.
+fn accumulate_one_row(
+    row: &Row,
+    fft: &mut Fft2,
+    nx: usize,
+    sources: &[SourcePoint],
+    rp: f64,
+) -> Vec<f64> {
+    let mut line = vec![ZERO; nx];
+    let mut acc = vec![0.0f64; nx];
+    for s in sources {
+        if !row.through_pupil(s, rp, &mut line) {
+            continue;
+        }
+        fft.inverse_one_row(&mut line);
+        for (o, e) in acc.iter_mut().zip(&line) {
+            *o += s.w * f64::from(e.norm_sqr());
+        }
+    }
+    acc
+}
+
+/// Weighted intensity of the whole grid in the transposed layout `[ix][iy]`.
+fn accumulate_transposed(
+    rows: &[Row],
+    fft: &mut Fft2,
+    nx: usize,
+    ny: usize,
+    sources: &[SourcePoint],
+    rp: f64,
+) -> Vec<f64> {
+    let mut line = vec![ZERO; nx];
+    let mut field = vec![ZERO; nx * ny];
+    let mut acc = vec![0.0f64; nx * ny];
+    for s in sources {
+        field.fill(ZERO);
+        let mut any = false;
+        for row in rows {
+            if !row.through_pupil(s, rp, &mut line) {
+                continue;
+            }
+            any = true;
+            fft.inverse_one_row(&mut line);
+            for (column, &v) in field.chunks_exact_mut(ny).zip(&line) {
+                column[row.iy] = v;
+            }
+        }
+        if !any {
+            continue;
+        }
+        fft.inverse_transposed_columns(&mut field);
+        for (o, e) in acc.iter_mut().zip(&field) {
+            *o += s.w * f64::from(e.norm_sqr());
+        }
+    }
+    acc
+}
 
 /// Aerial intensity on the grid, `[iy][ix]` row-major, clear field = 1.0.
 ///
@@ -41,54 +182,27 @@ pub fn abbe_aerial(
         "spectrum size does not match the grid"
     );
     let rp = optics.pupil_radius();
-    let (lx, ly) = (grid.lx_nm(), grid.ly_nm());
-
-    // Non-zero coefficients with the pixel-centre phase (C-04) folded in. They do not
-    // depend on the source point, so only the pupil test runs inside the source loop.
-    let mut entries: Vec<(usize, f64, f64, Complex32)> = Vec::new();
-    let (hx, hy) = (((nx - 1) / 2) as i64, ((ny - 1) / 2) as i64);
-    for my in -hy..=hy {
-        for mx in -hx..=hx {
-            let a = spectrum.at(mx, my);
-            if a.re == 0.0 && a.im == 0.0 {
-                continue;
-            }
-            let idx = my.rem_euclid(ny as i64) as usize * nx + mx.rem_euclid(nx as i64) as usize;
-            entries.push((
-                idx,
-                mx as f64 / lx,
-                my as f64 / ly,
-                a * sample_phase(mx, my, nx, ny),
-            ));
-        }
-    }
-
+    let rows = occupied_rows(spectrum, grid);
+    let norm = clear_field(sources, rp);
     let mut fft = Fft2::new(nx, ny);
-    let mut buf = vec![Complex32::new(0.0, 0.0); nx * ny];
-    let mut acc = vec![0.0f64; nx * ny];
-    let mut clear = 0.0f64;
-    for s in sources {
-        if pupil_contains(s.fx, s.fy, rp) {
-            clear += s.w;
+    let value = |v: f64| (v / norm) as f32;
+    match rows.as_slice() {
+        [row] if row.iy == 0 => {
+            let acc = accumulate_one_row(row, &mut fft, nx, sources, rp);
+            let line: Vec<f32> = acc.into_iter().map(value).collect();
+            line.repeat(ny)
         }
-        buf.fill(Complex32::new(0.0, 0.0));
-        let mut any = false;
-        for &(idx, fx, fy, a) in &entries {
-            if pupil_contains(fx + s.fx, fy + s.fy, rp) {
-                buf[idx] = a;
-                any = true;
+        _ => {
+            let acc = accumulate_transposed(&rows, &mut fft, nx, ny, sources, rp);
+            let mut image = vec![0.0f32; nx * ny];
+            for (ix, column) in acc.chunks_exact(ny).enumerate() {
+                for (iy, &v) in column.iter().enumerate() {
+                    image[iy * nx + ix] = value(v);
+                }
             }
-        }
-        if !any {
-            continue;
-        }
-        fft.inverse(&mut buf);
-        for (o, e) in acc.iter_mut().zip(&buf) {
-            *o += s.w * f64::from(e.norm_sqr());
+            image
         }
     }
-    let norm = if clear > 0.0 { clear } else { 1.0 };
-    acc.iter().map(|&v| (v / norm) as f32).collect()
 }
 
 #[cfg(test)]

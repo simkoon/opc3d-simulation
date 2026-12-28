@@ -87,6 +87,29 @@ impl Fft2 {
     pub fn inverse(&mut self, buf: &mut [Complex32]) {
         self.transform(buf, true);
     }
+
+    /// The row pass of [`Fft2::inverse`] for a single row of `nx` entries, unscaled.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `line` does not hold `nx` entries.
+    pub fn inverse_one_row(&mut self, line: &mut [Complex32]) {
+        assert_eq!(line.len(), self.nx, "fft row size mismatch");
+        self.inverse_row
+            .process_with_scratch(line, &mut self.scratch);
+    }
+
+    /// The column pass of [`Fft2::inverse`] on a transposed buffer `[ix][iy]`, unscaled:
+    /// `nx` consecutive runs of `ny` entries, each transformed along y.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `buf` does not hold `nx * ny` entries.
+    pub fn inverse_transposed_columns(&mut self, buf: &mut [Complex32]) {
+        assert_eq!(buf.len(), self.nx * self.ny, "fft buffer size mismatch");
+        self.inverse_col
+            .process_with_scratch(buf, &mut self.scratch);
+    }
 }
 
 /// One-shot forward transform; see [`Fft2::forward`].
@@ -145,6 +168,35 @@ mod tests {
         let r = naive_forward(&x, nx, ny);
         for (a, b) in y.iter().zip(&r) {
             assert!((a - b).norm() < 1e-5, "{a} vs {b}");
+        }
+    }
+
+    #[test]
+    fn row_pass_and_transposed_column_pass_give_the_bits_of_inverse() {
+        let (nx, ny) = (54, 35);
+        let mut full = data(nx * ny, 5);
+        // Rows 1, 2, ... stay empty, as in a mask spectrum seen through the pupil.
+        for (iy, row) in full.chunks_mut(nx).enumerate() {
+            if iy % 7 != 0 {
+                row.fill(Complex32::new(0.0, 0.0));
+            }
+        }
+        let mut plan = Fft2::new(nx, ny);
+        let mut transposed = vec![Complex32::new(0.0, 0.0); nx * ny];
+        for iy in (0..ny).step_by(7) {
+            let mut line = full[iy * nx..(iy + 1) * nx].to_vec();
+            plan.inverse_one_row(&mut line);
+            for (ix, &v) in line.iter().enumerate() {
+                transposed[ix * ny + iy] = v;
+            }
+        }
+        plan.inverse_transposed_columns(&mut transposed);
+        plan.inverse(&mut full);
+        for iy in 0..ny {
+            for ix in 0..nx {
+                let (a, b) = (transposed[ix * ny + iy], full[iy * nx + ix]);
+                assert_eq!(a.norm_sqr().to_bits(), b.norm_sqr().to_bits(), "{a} {b}");
+            }
         }
     }
 
