@@ -132,9 +132,9 @@ describe("토큰 짝의 대비", () => {
 const PHASE_2_PAIRS: [string, string, string, number][] = [
   ["컷라인 그래프의 곡선", "ink", "page", 3],
   ["컷라인 그래프의 임계선", "accent", "page", 3],
-  ["퓨필의 광원 채움", "accent", "panel", 3],
-  ["퓨필의 NA 원", "ink", "panel", 3],
-  ["퓨필의 차수 윤곽", "line-control", "panel", 3],
+  ["퓨필의 광원 채움", "accent", "page", 3],
+  ["퓨필의 NA 원", "ink", "page", 3],
+  ["퓨필의 차수 윤곽", "line-control", "page", 3],
   ["퓨필의 채움과 윤곽 후광", "page", "accent", 3],
   ["퓨필 후광 위의 0차 윤곽", "ink", "page", 3],
   ["퓨필 후광 위의 다른 차수 윤곽", "line-control", "page", 3],
