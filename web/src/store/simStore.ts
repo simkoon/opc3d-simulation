@@ -18,6 +18,7 @@ import type {
   ParamField,
   PresetId,
   PresetInfo,
+  PupilData,
   Quality,
   Scenario,
   ShapeGroup,
@@ -46,11 +47,14 @@ let aerialData: Float32Array | null = null;
 let maskData: Float32Array | null = null;
 
 let cutData: CutData | null = null;
+let pupilData: PupilData | null = null;
 
 export const getAerial = (): Float32Array | null => aerialData;
 export const getMask = (): Float32Array | null => maskData;
 /** 마지막 유효 결과의 컷라인 표본. resultVersion이나 cutVersion과 함께 바뀐다. */
 export const getCut = (): CutData | null => cutData;
+/** 마지막 유효 결과의 퓨필 데이터. resultVersion과 함께 바뀐다. */
+export const getPupil = (): PupilData | null => pupilData;
 
 /** 응답이 이 시간 안에 오면 "계산 중" 표시를 깜빡이지 않는다(UI-SPEC). */
 export const COMPUTING_INDICATOR_DELAY_MS = 150;
@@ -556,6 +560,7 @@ function onClientEvent(e: ClientEvent): void {
         aerialData = r.aerial;
         maskData = r.mask ?? null;
         cutData = r.cut ?? null;
+        pupilData = r.pupil ?? null;
         // 끄는 동안의 중간 결과도 그린다. 더 새 요청이 남았으면 아직 계산 중이다.
         useSimStore.setState((s) => ({
           status: e.latest ? "ready" : "recomputing",
@@ -690,5 +695,6 @@ export function resetSimStore(): void {
   aerialData = null;
   maskData = null;
   cutData = null;
+  pupilData = null;
   useSimStore.setState({ ...initialState });
 }

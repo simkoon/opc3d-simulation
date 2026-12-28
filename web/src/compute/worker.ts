@@ -105,6 +105,12 @@ ctx.onmessage = async (e) => {
     if (result.ok) {
       transfer.push(result.aerial.buffer as ArrayBuffer);
       if (result.mask) transfer.push(result.mask.buffer as ArrayBuffer);
+      if (result.pupil) {
+        const { content } = result.pupil;
+        const array =
+          content.kind === "orders" ? content.orders : content.magnitude;
+        transfer.push(array.buffer as ArrayBuffer);
+      }
       const wanted =
         msg.cut ?? catalog.find((p) => p.id === msg.scenario.preset)?.cut;
       const cut = wanted && readCut(wanted, msg.viewMode, result.meta);

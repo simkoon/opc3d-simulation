@@ -48,12 +48,10 @@ test("(1) 밀집 L/S: ±1차는 일부만 통과하고 그림과 글자로 읽�
   await expect(order(page, 0)).toHaveAttribute("data-pass", "full");
   await expect(order(page, 1)).toHaveAttribute("data-pass", "partial");
   await expect(order(page, -1)).toHaveAttribute("data-pass", "partial");
-  // 선폭이 피치의 절반이면 2차는 없다. 3차는 렌즈 밖이다.
+  // 선폭이 피치의 절반이면 2차는 없다. 3차(λf = 4.8)는 코어가 적는 범위(3.3) 밖이다.
   await expect(order(page, 2)).toHaveCount(0);
-  await expect(order(page, 3)).toHaveAttribute("data-pass", "blocked");
-  await expect(lines(page)).toContainText("0차 100% 통과");
-  await expect(lines(page)).toContainText(/±1차 31\.\d% 통과/);
-  await expect(lines(page)).toContainText("±3차 0% 통과");
+  await expect(allOrders(page)).toHaveCount(3);
+  await expect(lines(page)).toHaveText(/^0차 100% 통과 · ±1차 31\.\d% 통과$/);
   await expect(view(page)).toContainText("+1차");
   await expect(view(page)).toContainText("\u22121차");
   await expect(view(page)).toContainText("NA 1.35");
@@ -196,5 +194,6 @@ test("(8) 콘택은 두 방향의 차수를 따로 읽고, 촘촘하면 점을 �
   // 간격이 12px보다 좁으면 상태마다 path 하나다. 차수마다의 요소가 없다.
   await expect(allOrders(page)).toHaveCount(0);
   await expect(view(page).locator("[data-dots]")).toHaveCount(3);
-  await expect(lines(page)).toContainText("(±1, 0)차 100% 통과");
+  // λf = 0.193만큼 옮긴 환형 광원은 대부분 렌즈에 든다.
+  await expect(lines(page)).toContainText(/\(±1, 0\)차 9\d\.\d% 통과/);
 });

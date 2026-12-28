@@ -2,8 +2,8 @@
 
 use js_sys::{Array, Float32Array, Object, Reflect};
 use litho_core::{
-    CutOrientation, Quality, Scenario, Simulator, optics_catalog as core_optics,
-    preset_catalog as core_catalog,
+    CutOrientation, PupilContent, PupilData, Quality, Scenario, Simulator,
+    optics_catalog as core_optics, preset_catalog as core_catalog,
 };
 use serde::Serialize;
 use serde_wasm_bindgen::Serializer;
@@ -30,6 +30,55 @@ fn serializer() -> Serializer {
 
 fn set(obj: &Object, key: &str, value: &JsValue) -> Result<(), JsValue> {
     Reflect::set(obj, &JsValue::from_str(key), value).map(|_| ())
+}
+
+/// 퓨필 데이터를 `{ na, source, content }`로 옮긴다. 차수는 한 개에 여섯 수
+/// `[m, n, x, y, amplitude, pass]`인 `Float32Array` 하나이고, 이어진 스펙트럼은 크기 배열이다.
+fn pupil_value(pupil: &PupilData, ser: &Serializer) -> Result<Object, JsValue> {
+    let content = Object::new();
+    match &pupil.content {
+        PupilContent::Orders { spacing, orders } => {
+            let flat: Vec<f32> = orders
+                .iter()
+                .flat_map(|o| {
+                    [
+                        o.m as f32,
+                        o.n as f32,
+                        o.x as f32,
+                        o.y as f32,
+                        o.amplitude as f32,
+                        o.pass as f32,
+                    ]
+                })
+                .collect();
+            set(&content, "kind", &"orders".into())?;
+            set(&content, "spacing", &(*spacing).into())?;
+            set(&content, "orders", &Float32Array::from(flat.as_slice()))?;
+        }
+        PupilContent::Continuous {
+            nx,
+            ny,
+            step,
+            background,
+            magnitude,
+        } => {
+            set(&content, "kind", &"continuous".into())?;
+            set(&content, "nx", &(*nx as f64).into())?;
+            set(&content, "ny", &(*ny as f64).into())?;
+            set(&content, "step", &(*step).into())?;
+            set(&content, "background", &(*background).into())?;
+            set(
+                &content,
+                "magnitude",
+                &Float32Array::from(magnitude.as_slice()),
+            )?;
+        }
+    }
+    let value = Object::new();
+    set(&value, "na", &pupil.na.into())?;
+    set(&value, "source", &pupil.source.serialize(ser)?)?;
+    set(&value, "content", &content)?;
+    Ok(value)
 }
 
 /// `compute`의 둘째 인자에서 등급을 읽는다. 없으면 `final`이다.
@@ -59,8 +108,8 @@ fn quality_of(options: Option<Object>) -> Result<Quality, JsValue> {
 
 /// 시나리오를 계산한다. `options`는 `{ quality: "preview" | "final" }`이고 생략할 수 있다.
 ///
-/// 성공하면 `{ ok: true, aerial: Float32Array, mask: Float32Array, stats, meta }`(마스크는
-/// aerial과 같은 표시 격자의 면적 커버리지 래스터), 입력 위반이면
+/// 성공하면 `{ ok: true, aerial: Float32Array, mask: Float32Array, stats, meta, pupil }`(마스크는
+/// aerial과 같은 표시 격자의 면적 커버리지 래스터, pupil은 C-15의 퓨필 데이터), 입력 위반이면
 /// `{ ok: false, violations }`를 돌려준다. 시나리오의 형식이 틀리면(알 수 없는 프리셋,
 /// 객체가 아님) JS 예외를 던진다.
 #[wasm_bindgen]
@@ -80,6 +129,7 @@ pub fn compute(scenario: JsValue, options: Option<Object>) -> Result<JsValue, Js
             set(&result, "mask", &Float32Array::from(out.mask.as_slice()))?;
             set(&result, "stats", &out.stats.serialize(&ser)?)?;
             set(&result, "meta", &out.meta.serialize(&ser)?)?;
+            set(&result, "pupil", &pupil_value(&out.pupil, &ser)?.into())?;
         }
         Err(violations) => {
             set(&result, "ok", &JsValue::FALSE)?;

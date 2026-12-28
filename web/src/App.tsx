@@ -23,6 +23,7 @@ import { OpticsControls } from "./ui/OpticsControls";
 import { PlotInteraction, PlotMarks } from "./ui/PlotInteraction";
 import { MaskFacts, PlotPanel, TileBoundary } from "./ui/PlotPanel";
 import { PresetPicker } from "./ui/PresetPicker";
+import { PupilView } from "./ui/PupilView";
 import { Stats } from "./ui/Stats";
 import { StatusChip } from "./ui/StatusChip";
 import { VerifiedBadge } from "./ui/VerifiedBadge";
@@ -218,10 +219,14 @@ export function App() {
                 }
               />
             </div>
-            {/* 둘째 줄. 그래프는 aerial 패널 아래이고 왼쪽 칸은 퓨필 패널(02-10)의 자리다. */}
+            {/* 둘째 줄. 그래프는 aerial 패널 아래, 퓨필 패널은 마스크 아래다. DOM과 좁은 화면에서는
+                그래프가 먼저다. */}
             <div className="grid w-full min-w-0 grid-cols-1 gap-2 min-[900px]:grid-cols-2 min-[900px]:gap-4">
               <div className="min-w-0 min-[900px]:col-start-2 min-[900px]:row-start-1">
                 <CutlineGraph />
+              </div>
+              <div className="min-w-0 min-[900px]:col-start-1 min-[900px]:row-start-1">
+                <PupilView />
               </div>
             </div>
             <ConditionsPanel />

@@ -252,4 +252,32 @@ export const ko = {
     `${p.field} 슬라이더, 단위 도`,
   "control.input_aria_deg": (p: { field: string }) =>
     `${p.field} 숫자 입력, 단위 도`,
+  "panel.pupil.title": "퓨필",
+  "panel.pupil.subtitle": "광원과 회절 차수",
+  "panel.pupil.subtitle_continuous": "광원과 회절 스펙트럼",
+  "pupil.constants": (p: { lambda: string; n: string }) =>
+    `λ ${p.lambda} nm · n ${p.n} (고정)`,
+  "pupil.aria": (p: { shape: string; na: string }) =>
+    `퓨필 뷰. 조명 ${p.shape}, NA ${p.na}.`,
+  "pupil.na": (p: { na: string }) => `NA ${p.na}`,
+  "pupil.order.zero": "0차",
+  "pupil.order.plus": (p: { m: number }) => `+${p.m}차`,
+  "pupil.order.minus": (p: { m: number }) => `−${p.m}차`,
+  "pupil.order_pass": (p: { order: string; percent: string }) =>
+    `${p.order} ${p.percent} 통과`,
+  "pupil.group.line": (p: { m: number }) => `±${p.m}차`,
+  // 콘택의 묶음. 0인 방향에는 ±를 붙이지 않는다.
+  "pupil.group.grid": (p: { m: number; n: number }) =>
+    `(${p.m ? `±${p.m}` : 0}, ${p.n ? `±${p.n}` : 0})차`,
+  "pupil.percent_under": "0.1% 미만",
+  "pupil.percent_over": "99.9% 초과",
+  "pupil.only_zero":
+    "0차만 렌즈를 통과합니다. 간섭할 빛이 없어 상에 명암이 생기지 않습니다.",
+  "pupil.caption":
+    "원은 렌즈가 받는 범위(NA)입니다. 원 안에 채워진 부분만 상을 만듭니다.",
+  "pupil.background": "바탕을 지난 빛",
+  "pupil.continuous":
+    "반복되지 않는 패턴이라 회절광이 차수로 나뉘지 않고 이어집니다.",
+  "pupil.caption_continuous":
+    "밝을수록 그 방향의 빛이 셉니다. 원 밖의 빛도 비스듬한 조명을 받으면 일부가 렌즈에 들어옵니다.",
 } as const;

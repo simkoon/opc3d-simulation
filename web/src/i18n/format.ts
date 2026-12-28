@@ -1,4 +1,6 @@
 // 숫자 표기 규약(UI-SPEC "숫자 표기 규약")의 유일한 구현. 음수 부호는 U+2212다.
+import { t } from "./t";
+
 const MINUS = "\u2212";
 
 function withMinus(text: string): string {
@@ -38,4 +40,16 @@ export const formatFactor = (v: number): string =>
 export function formatField(v: number, digits: number | null): string {
   if (digits === null || Number(v.toFixed(digits)) !== v) return formatDim(v);
   return fixed(v, digits);
+}
+/**
+ * 차수가 렌즈를 지나는 비율(0~1): 소수 1자리 %. 0%와 100%는 정확히 그 값일 때만 정수로 쓰고,
+ * 반올림하면 그렇게 읽힐 일부 통과는 "0.1% 미만"과 "99.9% 초과"다.
+ */
+export function formatPercent(ratio: number): string {
+  if (ratio <= 0) return "0%";
+  if (ratio >= 1) return "100%";
+  const percent = ratio * 100;
+  if (percent < 0.1) return t("pupil.percent_under");
+  if (percent > 99.9) return t("pupil.percent_over");
+  return `${percent.toFixed(1)}%`;
 }

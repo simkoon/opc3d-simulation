@@ -260,7 +260,7 @@ describe("worker의 컷라인", () => {
         viewMode: "roi",
       },
     } as MessageEvent<WorkerRequest>);
-    const array = (content.orders ?? content.magnitude) as Float32Array;
+    const array = "orders" in content ? content.orders : content.magnitude;
     expect(scope.transfers.at(-1)).toContain(array.buffer);
     // 메시지 종류는 늘지 않는다: ready와 result뿐이다.
     expect(scope.posted.map((m) => m.type)).toEqual(["ready", "result"]);

@@ -174,6 +174,42 @@ export interface Stats {
   center: number;
 }
 
+/** 광원의 연결된 조각 하나(고리 부채꼴). 좌표는 방향 사인 λf이고 각도는 +x에서 반시계다(C-15). */
+export interface SourceArc {
+  r_in: number;
+  r_out: number;
+  start_deg: number;
+  span_deg: number;
+}
+
+/** 반복되는 패턴의 회절 차수이거나, 반복되지 않는 패턴의 이어진 스펙트럼이다. */
+export type PupilContent =
+  | {
+      kind: "orders";
+      /** 이웃 차수의 거리 λ/피치 */
+      spacing: number;
+      /** 차수마다 [m, n, x, y, amplitude, pass] 여섯 수 */
+      orders: Float32Array;
+    }
+  | {
+      kind: "continuous";
+      nx: number;
+      /** 끝이 없는 선은 1이다. 빛이 가로축에만 있다. */
+      ny: number;
+      step: number;
+      /** 바탕을 지난 빛(원점의 델타)이 있는가. magnitude에는 없다. */
+      background: boolean;
+      /** 행 우선 [iy][ix], 0행이 -y다. 가장 큰 값이 1이다. */
+      magnitude: Float32Array;
+    };
+
+/** 퓨필 뷰가 그리는 것. 영상을 푼 광원점으로 코어가 센다(C-15). */
+export interface PupilData {
+  na: number;
+  source: SourceArc[];
+  content: PupilContent;
+}
+
 export type ComputeResult =
   | {
       ok: true;
@@ -181,6 +217,7 @@ export type ComputeResult =
       mask?: Float32Array;
       stats: Stats;
       meta: Meta;
+      pupil?: PupilData;
       /** 워커가 붙이는 컷라인 표본. 코어의 compute 결과에는 없다. */
       cut?: CutData;
     }
