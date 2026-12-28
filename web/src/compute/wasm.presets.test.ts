@@ -120,11 +120,17 @@ describe("다섯 프리셋: WASM 계산 시간", () => {
     > = {};
     for (const name of PRESETS) {
       const scenario: Scenario = { preset: name };
+      // 같은 입력을 다시 주면 코어는 들고 있는 영상을 돌려줄 뿐 풀지 않는다(C-14). 재기 전마다
+      // 다른 패턴을 계산해 그 영상을 밀어낸다.
+      const other: Scenario = {
+        preset: name === "dense_ls" ? "iso_line" : "dense_ls",
+      };
       let sourcePoints = 0;
       for (let i = 0; i < WARMUP; i++)
         sourcePoints = mustBeOk(compute(scenario)).meta.source_points;
       const samples: number[] = [];
       for (let i = 0; i < SAMPLES; i++) {
+        compute(other);
         const t0 = performance.now();
         compute(scenario);
         samples.push(performance.now() - t0);
