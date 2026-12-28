@@ -168,6 +168,22 @@ export function Heatmap({
     return () => observer.disconnect();
   }, []);
 
+  // 크기는 그대로인데 배율만 바뀌면(창을 다른 화면으로 옮길 때) 위의 관찰자가 알지 못한다. 조건이
+  // 지금 배율 하나라서 바뀔 때마다 새로 건다.
+  useEffect(() => {
+    let query: MediaQueryList | null = null;
+    const watch = () => {
+      query = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+      query.addEventListener("change", onChange, { once: true });
+    };
+    const onChange = () => {
+      paint.current();
+      watch();
+    };
+    watch();
+    return () => query?.removeEventListener("change", onChange);
+  }, []);
+
   // 스케일 바: 길이는 표시 너비에서, 막대의 px 길이는 같은 표시 너비와 플롯의 실제 크기에서 나온다.
   const barNm = view ? scaleBarLength(2 * view.halfWidth) : 0;
   const barPx = view ? (barNm / (2 * view.halfWidth)) * sizePx : 0;

@@ -237,3 +237,54 @@ test("계산되지 않은 채 패턴을 바꿔도 톤과 고정 치수는 그려
   await expect(tone).toContainText("어두운 바탕");
   await expect(fixed).toContainText("정사각형");
 });
+
+test("화면 배율이 바뀌면 크기가 그대로여도 히트맵을 새 배율로 다시 그린다", async ({
+  page,
+}) => {
+  // 배율 에뮬레이션은 devicePixelRatio와 matches만 바꾸고 change를 보내지 않는다. 진짜 브라우저가
+  // 보내는 그 이벤트를 앱이 걸어 둔 조건에 대신 보낸다.
+  await page.addInitScript(() => {
+    const original = window.matchMedia.bind(window);
+    const lists: MediaQueryList[] = [];
+    window.matchMedia = (query) => {
+      const list = original(query);
+      lists.push(list);
+      return list;
+    };
+    (window as unknown as { __scaleChanged: () => void }).__scaleChanged =
+      () => {
+        for (const list of [...lists]) {
+          if (list.media.startsWith("(resolution") && !list.matches) {
+            list.dispatchEvent(new Event("change"));
+          }
+        }
+      };
+  });
+  await page.reload();
+  await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
+  const canvas = canvasOf(page, "plot-aerial");
+  const ratio = () =>
+    canvas.evaluate((c) => {
+      const el = c as HTMLCanvasElement;
+      return el.width / el.clientWidth;
+    });
+  expect(await ratio()).toBeCloseTo(1, 1);
+  const size = page.viewportSize();
+  if (!size) throw new Error("창 크기를 모른다");
+  const cdp = await page.context().newCDPSession(page);
+  // 두 번 바꿔, 한 번 바뀐 뒤에도 계속 따라오는지 본다.
+  for (const scale of [2, 1.5]) {
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      ...size,
+      deviceScaleFactor: scale,
+      mobile: false,
+    });
+    await expect
+      .poll(() => page.evaluate(() => window.devicePixelRatio))
+      .toBe(scale);
+    await page.evaluate(() =>
+      (window as unknown as { __scaleChanged: () => void }).__scaleChanged(),
+    );
+    await expect.poll(ratio).toBeCloseTo(scale, 1);
+  }
+});
