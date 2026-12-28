@@ -232,6 +232,40 @@ describe("worker의 컷라인", () => {
     expect(scope.posted).toHaveLength(2);
   });
 
+  it.each([
+    ["orders", { kind: "orders", spacing: 1, orders: new Float32Array(6) }],
+    [
+      "continuous",
+      {
+        kind: "continuous",
+        nx: 1,
+        ny: 1,
+        step: 1,
+        background: true,
+        magnitude: new Float32Array(1),
+      },
+    ],
+  ])("퓨필 데이터(%s)의 배열 버퍼도 넘긴다", async (_, content) => {
+    const scope = await loadWorker();
+    const pupil = { na: 1.35, source: [], content };
+    wasm.compute.mockReturnValue({ ...ok(), pupil });
+    wasm.cutline.mockReturnValue(values());
+    await scope.onmessage?.({
+      data: {
+        type: "compute",
+        seq: 1,
+        scenario: { preset: "dense_ls" },
+        quality: "final",
+        cut: null,
+        viewMode: "roi",
+      },
+    } as MessageEvent<WorkerRequest>);
+    const array = (content.orders ?? content.magnitude) as Float32Array;
+    expect(scope.transfers.at(-1)).toContain(array.buffer);
+    // 메시지 종류는 늘지 않는다: ready와 result뿐이다.
+    expect(scope.posted.map((m) => m.type)).toEqual(["ready", "result"]);
+  });
+
   it("전체 보기면 타일 전체를 읽는다", async () => {
     wasm.compute.mockReturnValue(ok());
     wasm.cutline.mockReturnValue(values());

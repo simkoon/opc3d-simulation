@@ -476,3 +476,42 @@ test("(22) 컷라인 그래프는 aerial 패널 아래, 광학 조건 위에 있
     expect(await overflowX(page)).toBeLessThanOrEqual(0);
   }
 });
+
+test("(23) 퓨필 패널은 900px 이상에서 그래프 왼쪽에 나란하고 좁으면 그래프 다음이다", async ({
+  page,
+}) => {
+  const panel = async (title: string) => {
+    const b = await page
+      .locator(`section[aria-labelledby="${title}"]`)
+      .boundingBox();
+    if (!b) throw new Error(`${title}의 위치를 알 수 없다`);
+    return b;
+  };
+  for (const width of [1280, 900]) {
+    await page.setViewportSize({ width, height: 720 });
+    const pupil = await panel("pupil-title");
+    const graph = await panel("cutline-title");
+    expect(pupil.x, `${width}px`).toBeLessThan(graph.x);
+    expect(pupil.y, `${width}px`).toBe(graph.y);
+    expect(pupil.width, `${width}px`).toBeCloseTo(graph.width, 0);
+    // 마스크 패널 아래다.
+    expect(pupil.y).toBeGreaterThan(await bottom(page, "plot-mask"));
+  }
+  await page.setViewportSize({ width: 800, height: 900 });
+  const pupil = await panel("pupil-title");
+  const graph = await panel("cutline-title");
+  expect(pupil.y).toBeGreaterThanOrEqual(graph.y + graph.height);
+  expect(await overflowX(page)).toBeLessThanOrEqual(0);
+  // DOM에서는 그래프가 먼저다.
+  expect(
+    await page.evaluate(() =>
+      document
+        .getElementById("cutline-title")
+        ?.compareDocumentPosition(
+          document.getElementById("pupil-title") as Node,
+        ),
+    ),
+  ).toBe(4);
+  await page.setViewportSize({ width: 360, height: 800 });
+  expect(await overflowX(page)).toBeLessThanOrEqual(0);
+});

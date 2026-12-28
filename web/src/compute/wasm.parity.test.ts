@@ -134,6 +134,42 @@ describe("WASM compute 대 네이티브", () => {
   });
 });
 
+describe("compute의 퓨필 데이터", () => {
+  it("밀집 L/S: 광원 윤곽 하나와 [m, n, x, y, amplitude, pass] 배열이 온다", () => {
+    const { pupil } = mustBeOk(compute(dense));
+    expect(pupil?.na).toBe(1.35);
+    expect(pupil?.source).toEqual([
+      { r_in: 0.7 * 1.35, r_out: 0.9 * 1.35, start_deg: 0, span_deg: 360 },
+    ]);
+    if (pupil?.content.kind !== "orders") throw new Error("차수가 아니다");
+    const { orders, spacing } = pupil.content;
+    expect(orders).toBeInstanceOf(Float32Array);
+    expect(orders.length % 6).toBe(0);
+    expect(spacing).toBeCloseTo(193 / 120, 12);
+    const rows = Array.from({ length: orders.length / 6 }, (_, i) =>
+      orders.subarray(6 * i, 6 * i + 6),
+    );
+    const first = rows.find((r) => r[0] === 1 && r[1] === 0);
+    // 원 두 개의 겹침으로 구한 값은 31.18%다(네이티브 orders 테스트).
+    expect(first?.[5]).toBeGreaterThan(0.307);
+    expect(first?.[5]).toBeLessThan(0.316);
+    expect(rows.find((r) => r[0] === 0)?.[5]).toBe(1);
+  });
+
+  it("라인 엔드: 차수 없이 317 x 197의 스펙트럼 크기가 온다", () => {
+    const { pupil } = mustBeOk(compute({ preset: "line_end" }));
+    if (pupil?.content.kind !== "continuous") {
+      throw new Error("이어진 스펙트럼이 아니다");
+    }
+    const { nx, ny, step, background, magnitude } = pupil.content;
+    expect([nx, ny, background]).toEqual([317, 197, true]);
+    expect(step).toBe(1 / 48);
+    expect(magnitude).toBeInstanceOf(Float32Array);
+    expect(magnitude.length).toBe(nx * ny);
+    expect(magnitude.reduce((a, b) => Math.max(a, b), 0)).toBe(1);
+  });
+});
+
 describe("compute의 계산 등급", () => {
   const l: Scenario = { preset: "l_shape" };
 

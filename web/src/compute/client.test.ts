@@ -2,6 +2,7 @@ import * as fc from "fast-check";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   getAerial,
+  getPupil,
   resetSimStore,
   retryEngine,
   startEngine,
@@ -655,6 +656,39 @@ describe("simStore", () => {
       (v) => v instanceof Float32Array,
     );
     expect(holdsTyped).toBe(false);
+  });
+
+  it("퓨필 데이터는 상태 밖에 두고, 위반은 직전의 것을 지우지 않는다", () => {
+    const { workers, factory } = makeFactory();
+    startEngine(factory);
+    workers[0].emit({ type: "ready", version: "t", catalog: [], optics });
+    expect(getPupil()).toBeNull();
+    const pupil = {
+      na: 1.35,
+      source: [],
+      content: {
+        kind: "orders" as const,
+        spacing: 1,
+        orders: new Float32Array(6),
+      },
+    };
+    workers[0].emit({
+      type: "result",
+      seq: 1,
+      result: { ...okResult(0.2), pupil },
+    });
+    expect(getPupil()).toBe(pupil);
+    expect(Object.values(useSimStore.getState())).not.toContain(pupil);
+
+    useSimStore.getState().setDim("cd", 200);
+    workers[0].emit({
+      type: "result",
+      seq: 2,
+      result: { ok: false, violations: [violation] },
+    });
+    expect(getPupil()).toBe(pupil);
+    resetSimStore();
+    expect(getPupil()).toBeNull();
   });
 
   it("시나리오가 바뀌면 다시 요청하고 recomputing이 된다", () => {

@@ -8,6 +8,7 @@ import {
   formatIntensity,
   formatLegendTick,
   formatLength,
+  formatPercent,
   formatThreshold,
   formatTransmission,
 } from "./format";
@@ -108,5 +109,29 @@ describe("임계값과 도즈", () => {
     expect(formatIntensity(0.225 / 1.1)).toBe("0.2045");
     expect(formatField(1, 2)).toBe("1.00");
     expect(formatField(1.25, 2)).toBe("1.25");
+  });
+});
+
+describe("차수 통과 비율", () => {
+  it("소수 1자리이고 0%와 100%는 정수다", () => {
+    expect(formatPercent(0)).toBe("0%");
+    expect(formatPercent(1)).toBe("100%");
+    expect(formatPercent(0.311601)).toBe("31.2%");
+    expect(formatPercent(0.048039)).toBe("4.8%");
+    expect(formatPercent(0.5)).toBe("50.0%");
+    expect(formatPercent(0.001)).toBe("0.1%");
+    expect(formatPercent(0.999)).toBe("99.9%");
+  });
+
+  it("일부만 통과하는 비율은 0%나 100%로 읽히지 않는다", () => {
+    expect(formatPercent(0.0001)).toBe("0.1% 미만");
+    expect(formatPercent(0.99999)).toBe("99.9% 초과");
+  });
+
+  it("차수 묶음의 이름: 0인 쪽에는 ±를 붙이지 않는다", () => {
+    expect(t("pupil.group.line", { m: 1 })).toBe("±1차");
+    expect(t("pupil.group.grid", { m: 1, n: 0 })).toBe("(±1, 0)차");
+    expect(t("pupil.group.grid", { m: 0, n: 1 })).toBe("(0, ±1)차");
+    expect(t("pupil.group.grid", { m: 2, n: 1 })).toBe("(±2, ±1)차");
   });
 });
