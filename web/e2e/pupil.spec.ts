@@ -197,3 +197,92 @@ test("(8) 콘택은 두 방향의 차수를 따로 읽고, 촘촘하면 점을 �
   // λf = 0.193만큼 옮긴 환형 광원은 대부분 렌즈에 든다.
   await expect(lines(page)).toContainText(/\(±1, 0\)차 9\d\.\d% 통과/);
 });
+
+const image = (page: Page, m: number, n = 0) =>
+  page.getByTestId(`pupil-image-${m}-${n}`);
+const images = (page: Page) => page.locator("[data-testid^='pupil-image-']");
+const caption = (page: Page) => page.locator("#pupil-caption");
+
+test("(9) 라인은 겹쳐도 ±1차의 상을 그려 통과 비율이 어디서 오는지 보인다", async ({
+  page,
+}) => {
+  // 처음 화면: 0차와 ±1차의 상. 겹친 윤곽은 0차의 것이 맨 위다.
+  await expect(images(page)).toHaveCount(3);
+  for (const m of [-1, 1]) await expect(image(page, m)).toBeAttached();
+  const outlines = view(page).locator("[data-testid^='pupil-outline-']");
+  await expect(outlines).toHaveCount(3);
+  await expect(outlines.last()).toHaveAttribute(
+    "data-testid",
+    "pupil-outline-0-0",
+  );
+  await expect(outlines.last().locator(".stroke-ink").first()).toBeAttached();
+  await expect(caption(page)).toHaveText(ko["pupil.caption"]);
+  const panel = page.locator("#pupil-panel");
+  const height = (await panel.boundingBox())?.height;
+
+  // 콘택은 겹치면 0차에만 그린다. 점이 원 밖인 차수도 일부가 들어온다는 말로 바뀐다.
+  await page.getByTestId("preset-radio-contact_array").click();
+  await expect(order(page, 0, 1)).toBeAttached();
+  await expect(images(page)).toHaveCount(1);
+  await expect(outlines).toHaveCount(0);
+  await expect(caption(page)).toHaveText(ko["pupil.caption_undrawn"]);
+  expect((await panel.boundingBox())?.height).toBe(height);
+
+  // 차수가 촘촘한(32px 미만) 라인도 0차에만 그린다.
+  await page.getByTestId("preset-radio-dense_ls").click();
+  await expect(images(page)).toHaveCount(3);
+  await commit(page, "cd", "200");
+  await commit(page, "pitch", "400");
+  await expect(images(page)).toHaveCount(1);
+  await expect(caption(page)).toHaveText(ko["pupil.caption_undrawn"]);
+  expect((await panel.boundingBox())?.height).toBe(height);
+});
+
+/** NA 원의 선에 걸린 차수 이름. 글자 상자는 브라우저가 잰 것이다. */
+const namesOnCircle = (page: Page) =>
+  view(page).evaluate((root) => {
+    const circle = root.querySelector('[data-testid="pupil-na-circle"]');
+    const cx = Number(circle?.getAttribute("cx"));
+    const cy = Number(circle?.getAttribute("cy"));
+    const r = Number(circle?.getAttribute("r"));
+    const names = root.querySelectorAll<SVGTextElement>(
+      '[data-testid^="pupil-name-"]',
+    );
+    const bad: string[] = [];
+    for (const name of names) {
+      const b = name.getBBox();
+      const near = Math.hypot(
+        Math.max(b.x - cx, 0, cx - b.x - b.width),
+        Math.max(b.y - cy, 0, cy - b.y - b.height),
+      );
+      const far = Math.hypot(
+        Math.max(cx - b.x, b.x + b.width - cx),
+        Math.max(cy - b.y, b.y + b.height - cy),
+      );
+      // 원의 선은 2px이라 반지름 양쪽 1px이다.
+      if (near < r + 1 && far > r - 1) bad.push(name.dataset.testid ?? "");
+    }
+    return { count: names.length, bad };
+  });
+
+test("(10) 차수 이름은 라인과 콘택의 어느 피치에서도 NA 원에 걸리지 않는다", async ({
+  page,
+}) => {
+  for (const preset of ["dense_ls", "contact_array"] as const) {
+    await page.getByTestId(`preset-radio-${preset}`).click();
+    // 새 프리셋의 결과가 그려진 다음에 치수를 넣는다.
+    await expect(page.getByTestId("rail-mask")).toContainText(
+      ko[`preset.${preset}.name`],
+    );
+    for (const pitch of [80, 100, 120, 150, 200, 260]) {
+      await commit(page, "cd", String(pitch / 2));
+      await commit(page, "pitch", String(pitch));
+      await expect(page.getByTestId("rail-mask")).toContainText(
+        `피치 ${pitch}, CD ${pitch / 2}`,
+      );
+      const { count, bad } = await namesOnCircle(page);
+      expect(count, `${preset} ${pitch}`).toBeGreaterThanOrEqual(3);
+      expect(bad, `${preset} ${pitch}`).toEqual([]);
+    }
+  }
+});

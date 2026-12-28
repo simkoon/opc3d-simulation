@@ -1,12 +1,18 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
+  hasUndrawnLight,
+  imagedOrders,
   imagesOverlap,
   isGrid,
   nearestGroups,
+  ORIGIN,
   onlyZero,
   outerRadius,
+  PICTURE,
+  PX_PER_UNIT,
   passState,
+  placeNames,
   readOrders,
   sectorPath,
   smallDots,
@@ -157,5 +163,183 @@ describe("가까운 차수 묶음", () => {
         ]),
       ),
     ).toBe(false);
+  });
+});
+
+describe("광원의 상을 그리는 차수", () => {
+  const line = marks([
+    [-2, 0, 0],
+    [-1, 0, 0.3],
+    [0, 0, 1],
+    [1, 0, 0.3],
+    [2, 0, 0],
+  ]);
+  const grid = marks([
+    [0, -1, 0.3],
+    [-1, 0, 0.3],
+    [0, 0, 1],
+    [1, 0, 0.3],
+    [0, 1, 0.3],
+  ]);
+  const names = (list: { m: number; n: number }[]) =>
+    list.map((o) => `${o.m},${o.n}`);
+
+  it("겹치지 않으면 모든 차수에 그린다", () => {
+    expect(imagedOrders(line, 2.5, 1.2)).toEqual(line);
+    expect(imagedOrders(grid, 2.5, 1.2)).toEqual(grid);
+  });
+
+  it("라인은 겹쳐도 이름이 보이는 간격이면 0차와 ±1차에 그린다. 0차가 맨 앞이다", () => {
+    // 32px = 간격 2/3
+    for (const spacing of [193 / 80, 193 / 120, 2 / 3]) {
+      expect(names(imagedOrders(line, spacing, 1.215))).toEqual([
+        "0,0",
+        "-1,0",
+        "1,0",
+      ]);
+    }
+    expect(names(imagedOrders(line, 0.66, 1.215))).toEqual(["0,0"]);
+  });
+
+  it("콘택은 겹치면 0차에만 그린다", () => {
+    expect(names(imagedOrders(grid, 193 / 120, 1.215))).toEqual(["0,0"]);
+  });
+
+  it("상을 그리지 않은 차수의 빛이 렌즈에 들어오는지 본다", () => {
+    expect(hasUndrawnLight(line, imagedOrders(line, 193 / 120, 1.215))).toBe(
+      false,
+    );
+    expect(hasUndrawnLight(grid, imagedOrders(grid, 193 / 120, 1.215))).toBe(
+      true,
+    );
+    // 그리지 않은 차수가 모두 막혀 있으면 아니다.
+    const blocked = grid.map((o) => ({ ...o, pass: o.m || o.n ? 0 : 1 }));
+    expect(hasUndrawnLight(blocked, imagedOrders(blocked, 1, 1.215))).toBe(
+      false,
+    );
+  });
+});
+
+describe("차수 이름의 자리", () => {
+  type Box = { left: number; right: number; top: number; bottom: number };
+  /** 글자가 차지하는 상자. 12px 글자를 브라우저에서 잰 크기에 여유를 둔다. */
+  const textBox = (x: number, y: number, width: number): Box => ({
+    left: x - width / 2,
+    right: x + width / 2,
+    top: y - 12,
+    bottom: y + 3,
+  });
+  const meet = (a: Box, b: Box) =>
+    a.left < b.right &&
+    b.left < a.right &&
+    a.top < b.bottom &&
+    b.top < a.bottom;
+  /** 원의 선(2px)에 닿는가: 상자에서 가장 가까운 거리와 먼 거리 사이에 반지름이 든다. */
+  const touchesCircle = (b: Box, r: number) => {
+    const xs = [b.left - ORIGIN.x, b.right - ORIGIN.x];
+    const ys = [b.top - ORIGIN.y, b.bottom - ORIGIN.y];
+    const near = (v: number[]) => Math.max(v[0], 0, -v[1]);
+    const far = (v: number[]) => Math.max(Math.abs(v[0]), Math.abs(v[1]));
+    return (
+      Math.hypot(near(xs), near(ys)) < r + 1 &&
+      Math.hypot(far(xs), far(ys)) > r - 1
+    );
+  };
+
+  const lattice = (spacing: number, grid: boolean) => {
+    const list = [];
+    for (let n = grid ? -2 : 0; n <= (grid ? 2 : 0); n++) {
+      for (let m = -3; m <= 3; m++) {
+        list.push({ m, n, x: m * spacing, y: n * spacing, pass: 0.5 });
+      }
+    }
+    return list;
+  };
+
+  it("NA 0.60~1.35, 피치 60~1000의 라인과 콘택에서 원, 점, 다른 글자와 겹치지 않는다", () => {
+    const bad: string[] = [];
+    for (let na100 = 60; na100 <= 135; na100++) {
+      const r = (na100 / 100) * PX_PER_UNIT;
+      const na = {
+        left: ORIGIN.x + r * Math.SQRT1_2 + 4,
+        right: ORIGIN.x + r * Math.SQRT1_2 + 4 + 47,
+        top: ORIGIN.y + r * Math.SQRT1_2,
+        bottom: ORIGIN.y + r * Math.SQRT1_2 + 15,
+      };
+      for (let pitch = 60; pitch <= 1000; pitch++) {
+        for (const grid of [false, true]) {
+          const spacing = 193 / pitch;
+          const list = lattice(spacing, grid);
+          const placed = placeNames(list, spacing, na100 / 100);
+          const named =
+            spacing * PX_PER_UNIT < 32
+              ? [list.find((o) => o.m === 0 && o.n === 0)]
+              : list.filter((o) => Math.abs(o.m) + Math.abs(o.n) <= 1);
+          const visible = named.filter((o) => {
+            const p = toPicture(o?.x ?? 0, o?.y ?? 0);
+            return (
+              p.x >= 0 &&
+              p.x <= PICTURE.width &&
+              p.y >= 0 &&
+              p.y <= PICTURE.height
+            );
+          });
+          const at = `NA ${na100 / 100} pitch ${pitch} ${grid ? "grid" : "line"}`;
+          if (placed.length !== visible.length) bad.push(`${at}: 이름의 수`);
+          const boxes = placed.map((l) =>
+            textBox(l.x, l.y, l.mark.m || l.mark.n ? 26 : 18),
+          );
+          boxes.forEach((b, i) => {
+            const { m, n } = placed[i].mark;
+            const where = `${at} (${m},${n})`;
+            if (touchesCircle(b, r)) bad.push(`${where}: 원`);
+            if (
+              b.left < 0 ||
+              b.right > PICTURE.width ||
+              b.top < 0 ||
+              b.bottom > PICTURE.height
+            )
+              bad.push(`${where}: 그림 밖`);
+            if (meet(b, na)) bad.push(`${where}: NA 글자`);
+            if (boxes.some((other, k) => k > i && meet(b, other)))
+              bad.push(`${where}: 다른 이름`);
+            // 간격이 40px 아래면 높은 차수의 점까지 모두 피할 자리가 없을 수 있다. 이름이 있는 점은
+            // 언제나 피한다.
+            const avoid = spacing * PX_PER_UNIT < 40 ? named : list;
+            const dot = avoid.some((o) => {
+              const p = toPicture(o?.x ?? 0, o?.y ?? 0);
+              return meet(b, {
+                left: p.x - 4,
+                right: p.x + 4,
+                top: p.y - 4,
+                bottom: p.y + 4,
+              });
+            });
+            // 간격이 32px보다 좁으면 0차 이름만 있고 이웃 점이 그 밑에 온다. 글자 뒤의 후광이 읽게 한다.
+            if (dot && spacing * PX_PER_UNIT >= 32) bad.push(`${where}: 점`);
+          });
+        }
+      }
+    }
+    expect(bad.slice(0, 20)).toEqual([]);
+    expect(bad.length).toBe(0);
+  });
+
+  it("원에 걸리지 않으면 차수 점의 바깥쪽에 적는다", () => {
+    const spacing = 193 / 120;
+    const list = lattice(spacing, false);
+    const at = (m: number) => {
+      const label = placeNames(list, spacing, 1.35).find((l) => l.mark.m === m);
+      if (!label) throw new Error(`${m}차의 이름이 없다`);
+      return {
+        x: label.x - toPicture(m * spacing, 0).x,
+        y: label.y - ORIGIN.y,
+      };
+    };
+    expect(at(1).x).toBeGreaterThan(0);
+    expect(at(-1).x).toBeLessThan(0);
+    expect(Math.abs(at(1).y)).toBeLessThanOrEqual(5);
+    // 0차는 점 아래다.
+    expect(at(0)).toEqual({ x: 0, y: 16 });
   });
 });

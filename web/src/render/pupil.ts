@@ -11,6 +11,8 @@ export const PICTURE = { width: 317, height: 196 } as const;
 export const ORIGIN = { x: 317 / 2, y: 197 / 2 } as const;
 /** 차수 간격이 이보다 좁으면(px) 점을 작게 그리고 상태마다 묶는다. */
 const SMALL_DOT_SPACING_PX = 12;
+/** 차수 이름을 0차 밖의 것에도 적으려면 필요한 간격(px). 좁으면 글자가 겹친다. */
+const LABEL_SPACING_PX = 32;
 /** orders 줄에 적는 묶음의 수 */
 const GROUPS = 4;
 /** `orders` 배열의 한 차수: [m, n, x, y, amplitude, pass] */
@@ -54,6 +56,201 @@ export function outerRadius(arcs: SourceArc[]): number {
 /** 이웃 차수의 광원 상이 겹치는가. 겹치면 상은 0차에만 그린다. */
 export function imagesOverlap(spacing: number, outer: number): boolean {
   return spacing < 2 * outer;
+}
+
+/**
+ * 광원의 상을 그리는 차수. 상이 겹치지 않으면 모두다. 겹치면 0차에만 그리되, 라인 패턴에서 ±1차의
+ * 이름이 보이는 간격이면 ±1차에도 그린다. 그 차수의 통과 비율이 어디서 나오는지 보이려는 것이다.
+ * 겹칠 때는 0차가 맨 앞이다.
+ */
+export function imagedOrders(
+  marks: OrderMark[],
+  spacing: number,
+  outer: number,
+): OrderMark[] {
+  if (!imagesOverlap(spacing, outer)) return marks;
+  const zero = { m: 0, n: 0, x: 0, y: 0, pass: 1 };
+  if (isGrid(marks) || spacing * PX_PER_UNIT < LABEL_SPACING_PX) return [zero];
+  return [zero, ...marks.filter((o) => Math.abs(o.m) === 1)];
+}
+
+/** 상을 그리지 않은 차수 가운데 빛이 렌즈에 들어오는 것이 있는가 */
+export function hasUndrawnLight(
+  marks: OrderMark[],
+  images: OrderMark[],
+): boolean {
+  return marks.some(
+    (o) =>
+      (o.m !== 0 || o.n !== 0) &&
+      o.pass > 0 &&
+      !images.some((i) => i.m === o.m && i.n === o.n),
+  );
+}
+
+/** 글자나 점이 차지하는 상자(px) */
+interface Box {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+/** 12px 글자를 브라우저에서 잰 크기. 글꼴이 다른 환경을 위해 폭에 2px의 여유를 둔다. */
+const NAME_WIDTH = { zero: 20, other: 28 };
+const NA_WIDTH = 47;
+/** 상자의 높이와, 상자 가운데에서 글자 기준선까지의 거리 */
+const NAME_HEIGHT = 15;
+const BASELINE = 4;
+/** 원의 선(2px)에서 글자가 떨어져야 하는 거리 */
+const RING_CLEAR = 2;
+/** 지름 8px 점의 반지름 */
+const DOT_RADIUS = 4;
+
+function textBox(x: number, baseline: number, width: number): Box {
+  const top = baseline - BASELINE - NAME_HEIGHT / 2 - 0.5;
+  return {
+    left: x - width / 2,
+    right: x + width / 2,
+    top,
+    bottom: top + NAME_HEIGHT,
+  };
+}
+
+const meet = (a: Box, b: Box) =>
+  a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+const insidePicture = (b: Box) =>
+  b.left >= 0 &&
+  b.right <= PICTURE.width &&
+  b.top >= 0 &&
+  b.bottom <= PICTURE.height;
+
+/** 반지름 r인 NA 원의 선이 상자를 지나지 않는가. 상자가 통째로 안이거나 밖이다. */
+function clearOfCircle(b: Box, r: number): boolean {
+  const near = Math.hypot(
+    Math.max(b.left - ORIGIN.x, 0, ORIGIN.x - b.right),
+    Math.max(b.top - ORIGIN.y, 0, ORIGIN.y - b.bottom),
+  );
+  const far = Math.hypot(
+    Math.max(ORIGIN.x - b.left, b.right - ORIGIN.x),
+    Math.max(ORIGIN.y - b.top, b.bottom - ORIGIN.y),
+  );
+  return near >= r + RING_CLEAR || far <= r - RING_CLEAR;
+}
+
+/** 바깥으로 더 밀어 보는 거리(px) */
+const PUSHES = [2, 4, 6, 8, 10, 12, 14, 16, 18, 20];
+
+/**
+ * 점 가운데에서 글자 기준선까지의 옮김 후보. 앞의 것이 먼저다: 점의 바깥쪽, 옆, 안쪽, 대각, 그리고
+ * 원의 선이 점 바로 곁을 지날 때 쓰는 바깥쪽으로 더 민 자리. (ux, uy)는 0차에서 그 차수로 가는
+ * 화면 방향이다(아래가 +y).
+ */
+function offsets(ux: number, uy: number): [number, number][] {
+  const side = DOT_RADIUS + 2 + NAME_WIDTH.other / 2;
+  const below = 16;
+  const above = -8;
+  const middle = BASELINE;
+  if (ux !== 0) {
+    return [
+      [ux * side, middle],
+      [0, below],
+      [0, above],
+      [-ux * side, middle],
+      [ux * side, below],
+      [ux * side, above],
+      [-ux * side, below],
+      [-ux * side, above],
+      ...PUSHES.flatMap((k): [number, number][] => [
+        [ux * (side + k), middle],
+        [ux * (side + k), below],
+        [ux * (side + k), above],
+      ]),
+    ];
+  }
+  const outer = uy > 0 ? below : above;
+  const inner = uy > 0 ? above : below;
+  return [
+    [0, outer],
+    [side, middle],
+    [-side, middle],
+    [0, inner],
+    [side, outer],
+    [-side, outer],
+    [side, inner],
+    [-side, inner],
+    ...PUSHES.flatMap((k): [number, number][] => [
+      [0, outer + uy * k],
+      [side, outer + uy * k],
+      [-side, outer + uy * k],
+    ]),
+  ];
+}
+
+/**
+ * 차수 이름의 자리(글자 가운데의 x와 기준선 y). 0차는 점 아래이고, ±1차는 점의 바깥쪽이 먼저이며
+ * NA 원, 다른 점, 다른 글자에 걸리면 다음 후보로 옮긴다. 점이 그림 밖인 차수는 이름도 적지 않는다.
+ */
+export function placeNames(
+  marks: OrderMark[],
+  spacing: number,
+  na: number,
+): { mark: OrderMark; x: number; y: number }[] {
+  const reach = spacing * PX_PER_UNIT < LABEL_SPACING_PX ? 0 : 1;
+  const r = na * PX_PER_UNIT;
+  const dotOf = (o: OrderMark): Box => {
+    const p = toPicture(o.x, o.y);
+    return {
+      left: p.x - DOT_RADIUS,
+      right: p.x + DOT_RADIUS,
+      top: p.y - DOT_RADIUS,
+      bottom: p.y + DOT_RADIUS,
+    };
+  };
+  const dots = marks.map(dotOf);
+  // 원의 오른쪽 아래에 있는 "NA 1.35"
+  const naLeft = ORIGIN.x + r * Math.SQRT1_2 + 4;
+  const naText = textBox(
+    naLeft + NA_WIDTH / 2,
+    ORIGIN.y + r * Math.SQRT1_2 + 12,
+    NA_WIDTH,
+  );
+  const taken: Box[] = [naText];
+  const names: { mark: OrderMark; x: number; y: number }[] = [];
+  // 0차가 먼저 자리를 잡는다.
+  const named = marks
+    .filter((o) => Math.abs(o.m) + Math.abs(o.n) <= reach)
+    .sort((a, b) => Math.abs(a.m + a.n) - Math.abs(b.m + b.n));
+  const namedDots = named.map(dotOf);
+  for (const mark of named) {
+    const p = toPicture(mark.x, mark.y);
+    if (p.x < 0 || p.x > PICTURE.width || p.y < 0 || p.y > PICTURE.height) {
+      continue;
+    }
+    const zero = mark.m === 0 && mark.n === 0;
+    const width = zero ? NAME_WIDTH.zero : NAME_WIDTH.other;
+    const candidates: [number, number][] = zero
+      ? [[0, 16]]
+      : offsets(Math.sign(mark.m), -Math.sign(mark.n));
+    const at = ([dx, dy]: [number, number]) =>
+      textBox(p.x + dx, p.y + dy, width);
+    const free = (avoid: Box[]) =>
+      candidates.find((c) => {
+        const b = at(c);
+        return (
+          insidePicture(b) &&
+          clearOfCircle(b, r) &&
+          !taken.some((other) => meet(b, other)) &&
+          !avoid.some((dot) => meet(b, dot))
+        );
+      });
+    // 간격이 좁고 원이 점 곁을 지나면 모든 점을 피할 자리가 없다. 그때는 이름이 없는 높은 차수의 점
+    // 위에 적는다. 원, 다른 글자, 이름이 있는 점은 그래도 피한다.
+    const [dx, dy] = free(dots) ?? free(namedDots) ?? candidates[0];
+    taken.push(at([dx, dy]));
+    names.push({ mark, x: p.x + dx, y: p.y + dy });
+  }
+  return names;
 }
 
 export function smallDots(spacing: number): boolean {

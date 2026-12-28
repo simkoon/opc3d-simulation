@@ -5,6 +5,8 @@ import { t } from "../i18n/t";
 import {
   discPath,
   halfDiscPath,
+  hasUndrawnLight,
+  imagedOrders,
   imagesOverlap,
   isGrid,
   nearestGroups,
@@ -16,6 +18,7 @@ import {
   PICTURE,
   PX_PER_UNIT,
   passState,
+  placeNames,
   readOrders,
   sectorPath,
   smallDots,
@@ -29,8 +32,6 @@ import { focusRing } from "./ParamRow";
 // 그림에 그린다. 차수의 위치, 진폭, 통과 비율은 모두 코어가 준 것이다(C-15). 포커스를 받지 않고
 // 값이 바뀌어도 전환 효과 없이 다시 그린다.
 
-/** 차수 이름을 0차 밖의 것에도 적으려면 필요한 간격(px). 좁으면 글자가 겹친다. */
-const LABEL_SPACING_PX = 32;
 /** 빛이 가로축에만 있는 스펙트럼의 띠 높이(px) */
 const BAND_PX = 12;
 const LABEL_DY = 16;
@@ -99,13 +100,16 @@ function orderName({ m, n }: OrderMark): string {
     : t("pupil.order.minus", { m: -k });
 }
 
-/** 차수의 점과 0차, ±1차의 이름 */
-function Orders({ marks, spacing }: { marks: OrderMark[]; spacing: number }) {
-  const named = marks.filter(
-    (o) =>
-      Math.abs(o.m) + Math.abs(o.n) <=
-      (spacing * PX_PER_UNIT < LABEL_SPACING_PX ? 0 : 1),
-  );
+/** 차수의 점과 0차, ±1차의 이름. 이름의 자리는 NA 원을 피해 고른다. */
+function Orders({
+  marks,
+  spacing,
+  na,
+}: {
+  marks: OrderMark[];
+  spacing: number;
+  na: number;
+}) {
   return (
     <>
       {smallDots(spacing) ? (
@@ -126,43 +130,42 @@ function Orders({ marks, spacing }: { marks: OrderMark[]; spacing: number }) {
           );
         })
       )}
-      {named.map((o) => {
-        const { x, y } = toPicture(o.x, o.y);
-        return (
-          <text
-            key={`${o.m},${o.n}`}
-            x={x}
-            y={y + LABEL_DY}
-            textAnchor="middle"
-            {...halo}
-          >
-            {orderName(o)}
-          </text>
-        );
-      })}
+      {placeNames(marks, spacing, na).map(({ mark, x, y }) => (
+        <text
+          key={`${mark.m},${mark.n}`}
+          data-testid={`pupil-name-${mark.m}-${mark.n}`}
+          x={x}
+          y={y}
+          textAnchor="middle"
+          {...halo}
+        >
+          {orderName(mark)}
+        </text>
+      ))}
     </>
   );
 }
 
-/** 광원의 상: 원 안에 든 부분은 채우고 밖은 윤곽만 남긴다. 촘촘하면 0차에만 그린다. */
+/**
+ * 광원의 상: 전체는 1px 윤곽이고 NA 원 안에 든 부분만 채운다. 어느 차수에 그리는지는
+ * `imagedOrders`가 고른다. 겹친 상이 여럿이면 채움이 이어져 보이므로 윤곽을 바탕색 테두리와 함께
+ * 채움 위에 다시 긋는다. 0차의 윤곽은 `ink`이고 맨 위다.
+ */
 function SourceImages({
   pupil,
-  marks,
-  spacing,
+  images,
+  overlaid,
 }: {
   pupil: PupilData;
-  marks: OrderMark[];
-  spacing: number;
+  images: OrderMark[];
+  overlaid: boolean;
 }) {
   const paths = pupil.source.map(sectorPath);
-  const zero = { m: 0, n: 0, x: 0, y: 0 };
-  const images = imagesOverlap(spacing, outerRadius(pupil.source))
-    ? [zero]
-    : marks;
-  const place = ({ x, y }: { x: number; y: number }) => {
+  const place = ({ x, y }: OrderMark) => {
     const p = toPicture(x, y);
     return `translate(${p.x},${p.y})`;
   };
+  const isZero = ({ m, n }: OrderMark) => m === 0 && n === 0;
   return (
     <>
       <clipPath id={CLIP_ID}>
@@ -177,20 +180,44 @@ function SourceImages({
       ))}
       <g clipPath={`url(#${CLIP_ID})`}>
         {images.map((image) => (
-          <g key={`${image.m},${image.n}`} transform={place(image)}>
+          <g
+            key={`${image.m},${image.n}`}
+            data-testid={`pupil-image-${image.m}-${image.n}`}
+            transform={place(image)}
+          >
             {paths.map((d) => (
               <path
                 key={d}
                 d={d}
-                data-testid={
-                  image.m === 0 && image.n === 0 ? "pupil-source" : undefined
-                }
+                data-testid={isZero(image) ? "pupil-source" : undefined}
                 className="fill-accent forced-colors:fill-[Highlight]"
               />
             ))}
           </g>
         ))}
       </g>
+      {/* 0차가 목록의 맨 앞이라 뒤집으면 맨 위에 그려진다. */}
+      {overlaid &&
+        [...images].reverse().map((image) => (
+          <g
+            key={`${image.m},${image.n}`}
+            data-testid={`pupil-outline-${image.m}-${image.n}`}
+            transform={place(image)}
+            fill="none"
+          >
+            {paths.map((d) => (
+              <Fragment key={d}>
+                <path d={d} strokeWidth={3} className="stroke-page" />
+                <path
+                  d={d}
+                  className={
+                    isZero(image) ? "stroke-ink" : "stroke-line-control"
+                  }
+                />
+              </Fragment>
+            ))}
+          </g>
+        ))}
     </>
   );
 }
@@ -236,6 +263,11 @@ function Picture({ pupil, label }: { pupil: PupilData; label: string }) {
   const { content, na } = pupil;
   const marks = content.kind === "orders" ? readOrders(content.orders) : [];
   const r = na * PX_PER_UNIT;
+  const outer = outerRadius(pupil.source);
+  const images =
+    content.kind === "orders"
+      ? imagedOrders(marks, content.spacing, outer)
+      : [];
   return (
     <>
       {content.kind === "continuous" && <Spectrum {...content} />}
@@ -249,7 +281,13 @@ function Picture({ pupil, label }: { pupil: PupilData; label: string }) {
         className="relative block overflow-visible"
       >
         {content.kind === "orders" ? (
-          <SourceImages pupil={pupil} marks={marks} spacing={content.spacing} />
+          <SourceImages
+            pupil={pupil}
+            images={images}
+            overlaid={
+              imagesOverlap(content.spacing, outer) && images.length > 1
+            }
+          />
         ) : (
           <g transform={`translate(${ORIGIN.x},${ORIGIN.y})`}>
             {pupil.source.map(sectorPath).map((d) => (
@@ -273,7 +311,7 @@ function Picture({ pupil, label }: { pupil: PupilData; label: string }) {
           className="stroke-ink forced-colors:stroke-[CanvasText]"
         />
         {content.kind === "orders" ? (
-          <Orders marks={marks} spacing={content.spacing} />
+          <Orders marks={marks} spacing={content.spacing} na={na} />
         ) : (
           content.background && (
             <g>
@@ -336,6 +374,27 @@ function OrdersLine({ pupil }: { pupil: PupilData }) {
   });
 }
 
+/** 캡션 세 가지. 모두 같은 칸에 겹쳐 두어 어느 것이 보여도 패널 높이가 같다. */
+const CAPTIONS = [
+  "pupil.caption",
+  "pupil.caption_undrawn",
+  "pupil.caption_continuous",
+] as const;
+
+function captionOf(pupil: PupilData): (typeof CAPTIONS)[number] {
+  const { content } = pupil;
+  if (content.kind === "continuous") return "pupil.caption_continuous";
+  const marks = readOrders(content.orders);
+  const images = imagedOrders(
+    marks,
+    content.spacing,
+    outerRadius(pupil.source),
+  );
+  return hasUndrawnLight(marks, images)
+    ? "pupil.caption_undrawn"
+    : "pupil.caption";
+}
+
 export function PupilView() {
   const meta = useSimStore((s) => s.meta);
   const notComputed = useSimStore((s) => s.violations.length > 0);
@@ -343,6 +402,7 @@ export function PupilView() {
   useSimStore((s) => s.resultVersion);
   const pupil = getPupil();
   const continuous = pupil?.content.kind === "continuous";
+  const caption = pupil ? captionOf(pupil) : "pupil.caption";
 
   return (
     <section
@@ -408,9 +468,17 @@ export function PupilView() {
       >
         {pupil && <OrdersLine pupil={pupil} />}
       </p>
-      <p id="pupil-caption" className="m-0 text-label text-ink-secondary">
-        {continuous ? t("pupil.caption_continuous") : t("pupil.caption")}
-      </p>
+      <div className="grid text-label text-ink-secondary">
+        {CAPTIONS.map((key) => (
+          <p
+            key={key}
+            id={key === caption ? "pupil-caption" : undefined}
+            className={`col-start-1 row-start-1 m-0 ${key === caption ? "" : "invisible"}`}
+          >
+            {t(key)}
+          </p>
+        ))}
+      </div>
     </section>
   );
 }
