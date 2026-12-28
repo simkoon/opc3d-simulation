@@ -223,7 +223,7 @@ describe("WASM 광학", () => {
     ).toThrow();
   });
 
-  it("화면에 없는 값은 읽지 않고, 안쪽 시그마가 바깥쪽 이상이면 sigma_in 위반이다", () => {
+  it("화면에 없는 값은 읽지 않고, 두 시그마의 차가 하한보다 작으면 sigma_in 위반이다", () => {
     const hidden = compute({
       preset: "dense_ls",
       optics: { shape: "conventional", sigma_in: Number.NaN, pole_angle: 999 },
@@ -236,10 +236,14 @@ describe("WASM 광학", () => {
         field: "sigma_in",
         error: {
           code: "sigma_in_not_less_than_sigma_out",
-          params: { sigma_in: 0.7, sigma_out: 0.6 },
+          params: { sigma_in: 0.7, sigma_out: 0.6, min_difference: 0.01 },
         },
       },
     ]);
+    const ring = (sigma_in: number, sigma_out: number) =>
+      compute({ preset: "dense_ls", optics: { sigma_in, sigma_out } }).ok;
+    expect(ring(0.89, 0.9)).toBe(true);
+    expect(ring(0.89, 0.895)).toBe(false);
   });
 
   it("optics가 없거나 na가 null이어도 기본 NA로 계산한다", () => {

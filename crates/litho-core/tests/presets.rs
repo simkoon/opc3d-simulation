@@ -1104,6 +1104,37 @@ mod illumination {
         assert!(validate(&s).is_empty());
     }
 
+    /// 두 시그마의 차의 하한은 슬라이더의 한 칸인 0.01이다(C-08). 두 값의 차를 배정밀도로
+    /// 구하면 0.01보다 조금 작게 나오는 자리가 있으므로(0.90 - 0.89) 모든 자리를 본다.
+    #[test]
+    fn a_ring_is_at_least_a_hundredth_thick_c08() {
+        let ring = |shape, sigma_in, sigma_out| OpticsInput {
+            shape: Some(shape),
+            sigma_in: Some(sigma_in),
+            sigma_out: Some(sigma_out),
+            ..OpticsInput::default()
+        };
+        let violations = |preset, shape, sin, sout| validate(&with(preset, ring(shape, sin, sout)));
+        for preset in ALL {
+            for shape in SHAPES.into_iter().filter(|s| s.has_sigma_in()) {
+                // 슬라이더와 입력칸은 백분의 일 단위의 십진수를 준다.
+                for k in 30..=91 {
+                    let (sin, sout) = (f64::from(k - 1) / 100.0, f64::from(k) / 100.0);
+                    let v = violations(preset, shape, sin, sout);
+                    assert!(v.is_empty(), "{preset:?} {shape:?} {sin}/{sout}: {v:?}");
+                }
+                for (sin, sout) in [(0.891, 0.9), (0.89, 0.895), (0.3, 0.3), (0.7, 0.6)] {
+                    let v = violations(preset, shape, sin, sout);
+                    assert_eq!(v.len(), 1, "{preset:?} {shape:?} {sin}/{sout}: {v:?}");
+                    let json = serde_json::to_value(&v[0]).unwrap();
+                    assert_eq!(json["field"], "sigma_in");
+                    assert_eq!(json["error"]["code"], "sigma_in_not_less_than_sigma_out");
+                    assert_eq!(json["error"]["params"]["min_difference"], 0.01);
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_meta_echoes_what_the_shape_has() {
         for shape in SHAPES {

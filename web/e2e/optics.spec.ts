@@ -200,7 +200,9 @@ test("(8) 안쪽과 바깥쪽 시그마의 관계 오류는 마지막에 만진 
   const inner = page.getByTestId("control-sigma_in-error");
 
   await commit(page, "sigma_out", "0.60");
-  await expect(outer).toContainText("안쪽 시그마 0.70, 바깥쪽 시그마 0.60");
+  await expect(outer).toContainText(
+    "안쪽 시그마 0.70, 바깥쪽 시그마 0.60: 안쪽이 바깥쪽보다 0.01 이상 작아야 합니다.",
+  );
   await expect(inner).toHaveCount(0);
   await expect(page.getByTestId("badge-not-computed")).toBeVisible();
 
@@ -215,6 +217,22 @@ test("(8) 안쪽과 바깥쪽 시그마의 관계 오류는 마지막에 만진 
     "aria-invalid",
     "true",
   );
+});
+
+test("(8a) 두 시그마의 차는 한 칸(0.01)까지 받아들이고, 링크로 온 더 작은 차는 같은 문장으로 거부한다", async ({
+  page,
+}) => {
+  await afterStatsChange(page, () => commit(page, "sigma_in", "0.89"));
+  await expect(page.getByTestId("control-sigma_in-error")).toHaveCount(0);
+  await expect(page.getByTestId("badge-not-computed")).toHaveCount(0);
+
+  await page.goto(
+    "./?v=1&p=iso_line&cd=60&src=annular&sin=0.89&sout=0.895&na=1.35&z=0&dose=1&view=roi",
+  );
+  await expect(page.getByTestId("control-sigma_in-error")).toContainText(
+    "안쪽 시그마 0.89, 바깥쪽 시그마 0.895: 안쪽이 바깥쪽보다 0.01 이상 작아야 합니다.",
+  );
+  await expect(page.getByTestId("badge-not-computed")).toBeVisible();
 });
 
 test("(9) 해상 한계는 두 방향이 다를 때만 가로와 세로를 따로 보인다", async ({

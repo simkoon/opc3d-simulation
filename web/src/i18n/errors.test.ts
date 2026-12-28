@@ -132,7 +132,7 @@ const samples: Violation[] = [
     field: "sigma_in",
     error: {
       code: "sigma_in_not_less_than_sigma_out",
-      params: { sigma_in: 0.9, sigma_out: 0.8 },
+      params: { sigma_in: 0.9, sigma_out: 0.8, min_difference: 0.01 },
     },
   },
 ];
@@ -276,10 +276,21 @@ describe("violationMessage: 조명", () => {
     error: { code: "out_of_range", params: { field, value, min, max } },
   });
 
-  it("안쪽 시그마가 바깥쪽 이상이면 두 값을 두 자리로 적고 고치는 방법을 말한다", () => {
+  it("두 시그마의 차가 모자라면 두 값과 코어가 준 하한을 적고 고치는 방법을 말한다", () => {
     const last = samples[samples.length - 1];
     expect(violationMessage(last, specs)).toBe(
-      "안쪽 시그마 0.90, 바깥쪽 시그마 0.80: 안쪽이 바깥쪽보다 작아야 합니다. 안쪽을 줄이거나 바깥쪽을 늘리세요.",
+      "안쪽 시그마 0.90, 바깥쪽 시그마 0.80: 안쪽이 바깥쪽보다 0.01 이상 작아야 합니다. 안쪽을 줄이거나 바깥쪽을 늘리세요.",
+    );
+    // 하한은 오류에 실린 값이고, 두 자리보다 자세한 값은 반올림하지 않는다.
+    const close: Violation = {
+      field: "sigma_in",
+      error: {
+        code: "sigma_in_not_less_than_sigma_out",
+        params: { sigma_in: 0.89, sigma_out: 0.895, min_difference: 0.02 },
+      },
+    };
+    expect(violationMessage(close, specs)).toBe(
+      "안쪽 시그마 0.89, 바깥쪽 시그마 0.895: 안쪽이 바깥쪽보다 0.02 이상 작아야 합니다. 안쪽을 줄이거나 바깥쪽을 늘리세요.",
     );
   });
 
