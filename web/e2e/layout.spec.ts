@@ -12,10 +12,8 @@ const PRESETS = [
   "l_shape",
 ] as const;
 
-/** 단계 띠가 들어올 자리. 02-11이 0으로 바꾼다. */
-const RAIL_PX = 48;
-/** 1280 x 720에서 컨트롤과 두 패널이 끝나야 하는 y */
-const FOLD = 720 - RAIL_PX;
+/** 1280 x 720에서 컨트롤과 두 패널이 끝나야 하는 y. 헤더와 단계 띠가 들어온 화면 전체의 높이다. */
+const FOLD = 720;
 
 /** 워커로 보낸 메시지 수를 세는 창. */
 type Probed = Window & { __posted: number };
@@ -514,4 +512,26 @@ test("(23) 퓨필 패널은 900px 이상에서 그래프 왼쪽에 나란하고 
   ).toBe(4);
   await page.setViewportSize({ width: 360, height: 800 });
   expect(await overflowX(page)).toBeLessThanOrEqual(0);
+});
+
+test("(24) 1280 x 720: 띠, 모든 컨트롤, 두 히트맵과 통계가 함께 보인다", async ({
+  page,
+}) => {
+  const expectFold = async (label: string) => {
+    for (const id of [
+      "dose-hint",
+      "stats-anchor",
+      "plot-mask",
+      "plot-aerial",
+    ]) {
+      expect(await bottom(page, id), `${label} ${id}`).toBeLessThanOrEqual(720);
+    }
+    expect(await page.evaluate(() => window.scrollY), label).toBe(0);
+  };
+  const rail = await box(page, "rail");
+  expect([rail.y, rail.height]).toEqual([40, 48]);
+  await expectFold("밀집 L/S");
+  await page.getByTestId("illum-quadrupole").click();
+  await expect(page.getByTestId("control-pole_angle-input")).toBeVisible();
+  await expectFold("쿼드러폴");
 });
