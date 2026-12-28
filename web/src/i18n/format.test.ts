@@ -4,6 +4,7 @@ import {
   formatCoord,
   formatDim,
   formatFactor,
+  formatField,
   formatIntensity,
   formatLegendTick,
   formatLength,
@@ -62,6 +63,25 @@ describe("format", () => {
     expect(formatDim(60)).toBe("60");
     expect(formatDim(60.5)).toBe("60.5");
     expect(formatDim(-5)).toBe("\u22125");
+  });
+});
+
+describe("formatField", () => {
+  it("자릿수가 있으면 맞추고, 더 자세한 값은 반올림하지 않는다", () => {
+    expect(formatField(1.2, 2)).toBe("1.20");
+    expect(formatField(0.6, 2)).toBe("0.60");
+    expect(formatField(0.905, 2)).toBe("0.905");
+    expect(formatField(1.2345, 2)).toBe("1.2345");
+  });
+
+  it("자릿수가 없으면 입력값 그대로다", () => {
+    expect(formatField(60, null)).toBe("60");
+    expect(formatField(60.5, null)).toBe("60.5");
+  });
+
+  it("음수 부호는 U+2212다", () => {
+    expect(formatField(-5, null)).toBe("\u22125");
+    expect(formatField(-0.5, 2)).toBe("\u22120.50");
   });
 });
 

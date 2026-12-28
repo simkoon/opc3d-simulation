@@ -4,6 +4,7 @@ import type {
   ComputeRequest,
   ComputeResult,
   Meta,
+  OpticsInfo,
   PresetInfo,
   WorkerRequest,
   WorkerResponse,
@@ -12,6 +13,8 @@ import {
   COMPUTING_INDICATOR_DELAY_MS,
   getMask,
   resetSimStore,
+  scenarioOptic,
+  selectControlSpecs,
   startEngine,
   stopEngine,
   useSimStore,
@@ -43,12 +46,42 @@ const catalog: PresetInfo[] = [
     boundary: "periodic",
     anchor_nm: [0, 0],
     controls: [
-      { field: "pitch", default: 100, min: 50, max: 900 },
-      { field: "cd", default: 40, min: 5, max: 700 },
+      {
+        field: "pitch",
+        default: 100,
+        min: 50,
+        max: 900,
+        step: 1,
+        unit: "nm",
+        digits: null,
+      },
+      {
+        field: "cd",
+        default: 40,
+        min: 5,
+        max: 700,
+        step: 1,
+        unit: "nm",
+        digits: null,
+      },
     ],
     fixed: {},
   },
 ];
+
+const optics: OpticsInfo = {
+  controls: [
+    {
+      field: "na",
+      default: 1.2,
+      min: 0.5,
+      max: 1.2,
+      step: 0.01,
+      unit: "none",
+      digits: 2,
+    },
+  ],
+};
 
 const ok = (center: number): ComputeResult => ({
   ok: true,
@@ -65,7 +98,7 @@ function boot() {
     return w;
   });
   const w = workers[0];
-  w.emit({ type: "ready", version: "t", catalog });
+  w.emit({ type: "ready", version: "t", catalog, optics });
   w.emit({ type: "result", seq: 1, result: ok(0.1) });
   return w;
 }
@@ -180,5 +213,54 @@ describe("simStore 치수 상태", () => {
       result: { ...(ok(0.2) as Extract<ComputeResult, { ok: true }>), mask },
     });
     expect(getMask()).toBe(mask);
+  });
+});
+
+describe("simStore 광학 상태", () => {
+  const scenarioOf = (w: FakeWorker) => computeOf(w.posted.at(-1)).scenario;
+
+  it("ready가 광학 카탈로그를 스토어에 싣는다", () => {
+    boot();
+    expect(useSimStore.getState().opticsInfo).toEqual(optics);
+  });
+
+  it("selectControlSpecs는 지금 프리셋의 컨트롤 뒤에 광학 컨트롤을 붙인다", () => {
+    boot();
+    const specs = selectControlSpecs(useSimStore.getState());
+    expect(specs.map((c) => c.field)).toEqual(["pitch", "cd", "na"]);
+  });
+
+  it("setOptic은 NaN과 범위 밖 값도 그대로 시나리오에 넣어 요청한다", () => {
+    const w = boot();
+    const { setOptic } = useSimStore.getState();
+    expect(scenarioOptic(useSimStore.getState().scenario, "na")).toBe(
+      undefined,
+    );
+    setOptic("na", 0.8);
+    expect(scenarioOf(w)).toEqual({ preset: "dense_ls", optics: { na: 0.8 } });
+    expect(scenarioOptic(useSimStore.getState().scenario, "na")).toBe(0.8);
+    expect(useSimStore.getState().status).toBe("recomputing");
+    setOptic("na", Number.NaN);
+    expect(scenarioOf(w).optics?.na).toBeNaN();
+    setOptic("na", 9);
+    expect(scenarioOf(w).optics?.na).toBe(9);
+  });
+
+  it("setPreset과 resetDims는 광학을 남긴다", () => {
+    const w = boot();
+    useSimStore.getState().setOptic("na", 0.9);
+    useSimStore.getState().setDim("cd", 70);
+    useSimStore.getState().resetDims();
+    expect(scenarioOf(w)).toEqual({ preset: "dense_ls", optics: { na: 0.9 } });
+    useSimStore.getState().setPreset("l_shape");
+    expect(scenarioOf(w)).toEqual({ preset: "l_shape", optics: { na: 0.9 } });
+  });
+
+  it("resetOptics는 치수를 남기고 광학만 지운다", () => {
+    const w = boot();
+    useSimStore.getState().setDim("cd", 70);
+    useSimStore.getState().setOptic("na", 0.9);
+    useSimStore.getState().resetOptics();
+    expect(scenarioOf(w)).toEqual({ preset: "dense_ls", cd_nm: 70 });
   });
 });

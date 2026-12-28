@@ -1,7 +1,31 @@
 import { describe, expect, it } from "vitest";
-import type { LithoError, Violation } from "../compute/types";
+import type { ControlSpec, LithoError, Violation } from "../compute/types";
 import { errorKey, violationMessage } from "./errors";
 import { ko } from "./ko";
+
+// 코어의 카탈로그가 주는 모양. 문장은 단위와 자릿수를 여기서 찾는다.
+const dim = (field: "pitch" | "cd"): ControlSpec => ({
+  field,
+  default: 0,
+  min: 0,
+  max: 0,
+  step: 1,
+  unit: "nm",
+  digits: null,
+});
+const specs: ControlSpec[] = [
+  dim("pitch"),
+  dim("cd"),
+  {
+    field: "na",
+    default: 1.35,
+    min: 0.6,
+    max: 1.35,
+    step: 0.01,
+    unit: "none",
+    digits: 2,
+  },
+];
 
 // 코어의 코드 유니온이 늘면 이 객체가 컴파일 오류를 낸다(소진 검사).
 const allCodes: Record<LithoError["code"], true> = {
@@ -80,53 +104,61 @@ describe("errorKey", () => {
 describe("violationMessage", () => {
   it("모든 코드가 비어 있지 않은 문장이 되고 params의 숫자가 들어간다", () => {
     for (const v of samples) {
-      const text = violationMessage(v);
+      const text = violationMessage(v, specs);
       expect(text.length, v.error.code).toBeGreaterThan(10);
       expect(text).not.toMatch(/undefined|NaN|\[object/);
     }
   });
 
   it("cd_not_less_than_pitch 문장은 두 값과 고치는 방법을 담는다", () => {
-    expect(violationMessage(samples[0])).toBe(
+    expect(violationMessage(samples[0], specs)).toBe(
       "CD 120 nm, 피치 120 nm: CD는 피치보다 작아야 합니다. CD를 줄이거나 피치를 늘리세요.",
     );
   });
 
   it("out_of_range 문장에 params의 min과 max가 들어가고 다른 숫자는 만들어 내지 않는다", () => {
-    const text = violationMessage(samples[1]);
+    const text = violationMessage(samples[1], specs);
     expect(text).toBe(
       "CD 5 nm: 허용 범위(10~800 nm) 밖입니다. 범위 안의 값으로 바꾸세요.",
     );
     // params를 바꾸면 문장의 범위도 따라 바뀐다(범위 상수가 TypeScript에 없다는 증거).
-    const other = violationMessage({
-      field: "pitch",
-      error: {
-        code: "out_of_range",
-        params: { field: "pitch", value: 59, min: 61, max: 999 },
+    const other = violationMessage(
+      {
+        field: "pitch",
+        error: {
+          code: "out_of_range",
+          params: { field: "pitch", value: 59, min: 61, max: 999 },
+        },
       },
-    });
+      specs,
+    );
     expect(other).toContain("61~999");
     expect(other).toContain("피치 59 nm");
   });
 
   it("not_finite 문장은 숫자를 입력하라고 안내한다", () => {
-    expect(violationMessage(samples[2])).toBe("피치: 숫자를 입력해 주세요.");
+    expect(violationMessage(samples[2], specs)).toBe(
+      "피치: 숫자를 입력해 주세요.",
+    );
   });
 
   it("픽셀 크기는 소수 2자리까지만 보인다", () => {
-    expect(violationMessage(samples[3])).toContain("계산 픽셀 40.96 nm");
-    expect(violationMessage(samples[3])).toContain("35.74 nm");
+    expect(violationMessage(samples[3], specs)).toContain("계산 픽셀 40.96 nm");
+    expect(violationMessage(samples[3], specs)).toContain("35.74 nm");
   });
 
   it("out_of_range의 입력값은 반올림하지 않고 그대로 보인다", () => {
     const outOfRange = (value: number): string =>
-      violationMessage({
-        field: "pitch",
-        error: {
-          code: "out_of_range",
-          params: { field: "pitch", value, min: 60, max: 1000 },
+      violationMessage(
+        {
+          field: "pitch",
+          error: {
+            code: "out_of_range",
+            params: { field: "pitch", value, min: 60, max: 1000 },
+          },
         },
-      });
+        specs,
+      );
     const below = outOfRange(59.996);
     expect(below).toContain("피치 59.996 nm");
     expect(below).not.toContain("피치 60 nm");
@@ -136,22 +168,46 @@ describe("violationMessage", () => {
   });
 
   it("cd_not_less_than_pitch의 두 입력값은 다르게 보인다", () => {
-    const text = violationMessage({
-      field: "cd",
-      error: {
-        code: "cd_not_less_than_pitch",
-        params: { cd_nm: 120.004, pitch_nm: 120 },
+    const text = violationMessage(
+      {
+        field: "cd",
+        error: {
+          code: "cd_not_less_than_pitch",
+          params: { cd_nm: 120.004, pitch_nm: 120 },
+        },
       },
-    });
+      specs,
+    );
     expect(text).toContain("CD 120.004 nm, 피치 120 nm");
   });
 
   it("알 수 없는 코드는 코드 이름이 든 error.unknown 문장이 된다", () => {
-    const text = violationMessage({
-      field: null,
-      error: { code: "something_new", params: {} },
-    } as unknown as Violation);
+    const text = violationMessage(
+      {
+        field: null,
+        error: { code: "something_new", params: {} },
+      } as unknown as Violation,
+      specs,
+    );
     expect(text).toContain("알 수 없는 오류");
     expect(text).toContain("(코드: something_new)");
+  });
+});
+
+describe("violationMessage: 단위가 없는 컨트롤", () => {
+  it("NA 위반은 nm 없이 두 자리로 적는다", () => {
+    const text = violationMessage(
+      {
+        field: "na",
+        error: {
+          code: "out_of_range",
+          params: { field: "na", value: 1.36, min: 0.6, max: 1.35 },
+        },
+      },
+      specs,
+    );
+    expect(text).toBe(
+      "NA 1.36: 허용 범위(0.60~1.35) 밖입니다. 범위 안의 값으로 바꾸세요.",
+    );
   });
 });

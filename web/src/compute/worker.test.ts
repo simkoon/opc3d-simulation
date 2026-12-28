@@ -8,6 +8,7 @@ const wasm = vi.hoisted(() => ({
   compute: vi.fn(),
   engine_version: vi.fn<() => string>(),
   preset_catalog: vi.fn<() => unknown>(),
+  optics_catalog: vi.fn<() => unknown>(),
   sample_aerial: vi.fn<(x: number, y: number) => number | undefined>(),
 }));
 
@@ -16,10 +17,12 @@ vi.mock("../wasm-pkg/litho_wasm.js", () => ({
   compute: wasm.compute,
   engine_version: wasm.engine_version,
   preset_catalog: wasm.preset_catalog,
+  optics_catalog: wasm.optics_catalog,
   sample_aerial: wasm.sample_aerial,
 }));
 
 const catalog = [{ id: "dense_ls" }];
+const optics = { controls: [{ field: "na" }] };
 
 interface FakeScope {
   posted: WorkerResponse[];
@@ -49,6 +52,7 @@ beforeEach(() => {
   wasm.compute.mockReset();
   wasm.engine_version.mockReset().mockReturnValue("9.9.9");
   wasm.preset_catalog.mockReset().mockReturnValue(catalog);
+  wasm.optics_catalog.mockReset().mockReturnValue(optics);
   wasm.sample_aerial.mockReset();
 });
 
@@ -81,10 +85,10 @@ describe("worker 초기화", () => {
     ]);
   });
 
-  it("정상이면 버전과 카탈로그가 든 ready 하나를 보낸다", async () => {
+  it("정상이면 버전과 두 카탈로그가 든 ready 하나를 보낸다", async () => {
     const scope = await loadWorker();
     expect(scope.posted).toEqual([
-      { type: "ready", version: "9.9.9", catalog },
+      { type: "ready", version: "9.9.9", catalog, optics },
     ]);
   });
 

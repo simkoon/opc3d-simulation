@@ -2,8 +2,13 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
-import { compute, initSync, preset_catalog } from "../wasm-pkg/litho_wasm.js";
-import type { ComputeResult, PresetInfo, Scenario } from "./types";
+import {
+  compute,
+  initSync,
+  optics_catalog,
+  preset_catalog,
+} from "../wasm-pkg/litho_wasm.js";
+import type { ComputeResult, OpticsInfo, PresetInfo, Scenario } from "./types";
 
 // WASM 경계에서 구조화 오류가 네이티브(crates/litho-core/tests/grid_errors.rs)와 같은
 // 코드와 params로 나오는지 본다(PHYS-04, T-01-01). 검증은 코어에만 있다.
@@ -77,9 +82,10 @@ describe("WASM preset_catalog", () => {
     expect(dense?.tone).toBe("bright_field");
     expect(dense?.boundary).toBe("periodic");
     expect(dense?.anchor_nm).toEqual([0, 0]);
+    const nm = { step: 1, unit: "nm", digits: null };
     expect(dense?.controls).toEqual([
-      { field: "pitch", default: 120, min: 60, max: 1000 },
-      { field: "cd", default: 60, min: 10, max: 800 },
+      { field: "pitch", default: 120, min: 60, max: 1000, ...nm },
+      { field: "cd", default: 60, min: 10, max: 800, ...nm },
     ]);
     expect(Object.getPrototypeOf(dense)).toBe(Object.prototype);
     expect(dense?.fixed).toEqual({});
@@ -129,5 +135,51 @@ describe("WASM preset_catalog", () => {
       r.meta.display_grid[0] * r.meta.display_grid[1],
     );
     expect(r.mask?.every((v) => v >= 0 && v <= 1)).toBe(true);
+  });
+});
+
+describe("WASM 광학", () => {
+  it("optics_catalog가 NA 컨트롤을 일반 객체로 준다", () => {
+    const info = optics_catalog() as OpticsInfo;
+    expect(Object.getPrototypeOf(info)).toBe(Object.prototype);
+    expect(info).toEqual({
+      controls: [
+        {
+          field: "na",
+          default: 1.35,
+          min: 0.6,
+          max: 1.35,
+          step: 0.01,
+          unit: "none",
+          digits: 2,
+        },
+      ],
+    });
+  });
+
+  it("optics가 없거나 na가 null이어도 기본 NA로 계산한다", () => {
+    for (const s of [
+      { preset: "dense_ls" },
+      { preset: "dense_ls", optics: {} },
+      { preset: "dense_ls", optics: { na: null } },
+      { preset: "dense_ls", optics: { na: undefined } },
+      { preset: "dense_ls", optics: undefined },
+    ]) {
+      const r = compute(s) as ComputeResult;
+      expect(r.ok, JSON.stringify(s)).toBe(true);
+      if (r.ok) expect(r.meta.optics.na).toBe(1.35);
+    }
+  });
+
+  it("NA가 범위 밖이면 na 필드의 out_of_range다", () => {
+    const v = violationsOf({ preset: "dense_ls", optics: { na: 1.36 } });
+    expect(v).toHaveLength(1);
+    expect(v[0].field).toBe("na");
+    expect(v[0].error.params).toEqual({
+      field: "na",
+      value: 1.36,
+      min: 0.6,
+      max: 1.35,
+    });
   });
 });

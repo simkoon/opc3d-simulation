@@ -150,3 +150,50 @@ describe("sliderValue", () => {
     expect(sliderValue(Number.NaN, 10, 800)).toBe(10);
   });
 });
+
+describe("numberField: 한 칸 크기와 자릿수", () => {
+  const na = { step: 0.01, digits: 2 };
+  const key = (key: "ArrowUp" | "ArrowDown", shift = false) =>
+    ({ type: "key", key, shift }) as const;
+
+  it("방향키는 한 칸, Shift는 열 칸을 움직인다", () => {
+    const down = reduceField(initialFieldState(1.35, 2), key("ArrowDown"), na);
+    expect(down.commit).toBe(1.34);
+    expect(down.state.text).toBe("1.34");
+    const down10 = reduceField(
+      initialFieldState(1.35, 2),
+      key("ArrowDown", true),
+      na,
+    );
+    expect(down10.commit).toBe(1.25);
+    expect(down10.state.text).toBe("1.25");
+    const up = reduceField(initialFieldState(1.1, 2), key("ArrowUp"), na);
+    expect(up.commit).toBe(1.11);
+  });
+
+  it("칸의 글자는 자릿수를 맞추고, 더 자세히 넣은 값은 그대로 둔다", () => {
+    expect(initialFieldState(1.2, 2).text).toBe("1.20");
+    const commit = (text: string) =>
+      reduceField(
+        reduceField(initialFieldState(1.35, 2), { type: "input", text }, na)
+          .state,
+        { type: "enter" },
+        na,
+      );
+    expect(commit("0.8").state.text).toBe("0.80");
+    expect(commit("0.905").state.text).toBe("0.905");
+    // 값이 같아 확정은 없어도 글자는 맞춘다.
+    const same = commit("1.3500");
+    expect(same.commit).toBeUndefined();
+    expect(same.state.text).toBe("1.35");
+    // 숫자가 아니면 친 글자를 남긴다.
+    expect(commit("abc").state.text).toBe("abc");
+    expect(
+      reduceField(
+        initialFieldState(1.35, 2),
+        { type: "external", value: 0.9 },
+        na,
+      ).state.text,
+    ).toBe("0.90");
+  });
+});
