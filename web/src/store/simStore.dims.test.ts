@@ -11,6 +11,7 @@ import type {
 } from "../compute/types";
 import {
   COMPUTING_INDICATOR_DELAY_MS,
+  getAerial,
   getMask,
   resetSimStore,
   scenarioOptic,
@@ -283,5 +284,53 @@ describe("simStore 광학 상태", () => {
     answer(w);
     useSimStore.getState().resetOptics();
     expect(scenarioOf(w)).toEqual({ preset: "dense_ls", cd_nm: 70 });
+  });
+});
+
+describe("simStore 끄는 동안의 결과", () => {
+  /** 요청 둘을 보낸다. 2번은 워커에 나가고 3번은 기다리므로 2번의 결과는 중간 결과다. */
+  function dragging() {
+    const w = boot();
+    useSimStore.getState().setOptic("na", 1.1);
+    useSimStore.getState().setOptic("na", 1.0);
+    return w;
+  }
+
+  it("중간 결과는 배열, 통계, resultVersion을 바꾸고 recomputing으로 남는다", () => {
+    const w = dragging();
+    const aerial = new Float32Array([0.5]);
+    w.emit({
+      type: "result",
+      seq: 2,
+      result: {
+        ...(ok(0.5) as Extract<ComputeResult, { ok: true }>),
+        aerial,
+      },
+    });
+    const s = useSimStore.getState();
+    expect(s.status).toBe("recomputing");
+    expect(s.stats?.center).toBe(0.5);
+    expect(s.resultVersion).toBe(2);
+    expect(getAerial()).toBe(aerial);
+  });
+
+  it("마지막 요청의 결과가 오면 ready가 된다", () => {
+    const w = dragging();
+    w.emit({ type: "result", seq: 2, result: ok(0.5) });
+    w.emit({ type: "result", seq: 3, result: ok(0.6) });
+    const s = useSimStore.getState();
+    expect(s.status).toBe("ready");
+    expect(s.stats?.center).toBe(0.6);
+  });
+
+  it("중간 결과가 오면 계산 중 표시의 150ms를 다시 잰다", () => {
+    const w = dragging();
+    vi.advanceTimersByTime(COMPUTING_INDICATOR_DELAY_MS - 50);
+    w.emit({ type: "result", seq: 2, result: ok(0.5) });
+    // 마지막 요청 뒤로는 150ms가 지났지만 결과가 그 사이에 도착했다.
+    vi.advanceTimersByTime(COMPUTING_INDICATOR_DELAY_MS - 1);
+    expect(useSimStore.getState().showComputing).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(useSimStore.getState().showComputing).toBe(true);
   });
 });
