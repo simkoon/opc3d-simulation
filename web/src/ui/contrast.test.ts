@@ -127,6 +127,34 @@ describe("토큰 짝의 대비", () => {
   );
 });
 
+// Phase 2가 더한 그림의 짝(컷라인 그래프, 퓨필 뷰, 알림 줄, 단계 띠). 위의 토큰 짝과 값이 겹쳐도
+// 어느 요소의 것인지 이름으로 남긴다. 곡선과 임계선은 서로를 색이 아니라 점선으로 구분한다.
+const PHASE_2_PAIRS: [string, string, string, number][] = [
+  ["컷라인 그래프의 곡선", "ink", "page", 3],
+  ["컷라인 그래프의 임계선", "accent", "page", 3],
+  ["퓨필의 광원 채움", "accent", "panel", 3],
+  ["퓨필의 NA 원", "ink", "panel", 3],
+  ["퓨필의 차수 윤곽", "line-control", "panel", 3],
+  ["퓨필의 채움과 윤곽 후광", "page", "accent", 3],
+  ["퓨필 후광 위의 0차 윤곽", "ink", "page", 3],
+  ["퓨필 후광 위의 다른 차수 윤곽", "line-control", "page", 3],
+  ["알림 줄의 띠와 아이콘", "warning", "raised", 3],
+  ["알림 줄의 글자", "ink", "raised", 4.5],
+  ["띠의 준비 중 글자", "ink-secondary", "page", 4.5],
+  ["띠의 준비 중 글자(빗금 위)", "ink-secondary", "panel", 4.5],
+];
+
+describe("Phase 2 그림의 짝", () => {
+  it.each(PHASE_2_PAIRS)(
+    "%s: %s / %s가 %f:1 이상이다",
+    (_, front, back, least) => {
+      expect(contrast(opaque(front), opaque(back))).toBeGreaterThanOrEqual(
+        least,
+      );
+    },
+  );
+});
+
 describe("히트맵 위의 선", () => {
   for (const [name, lut] of LUTS) {
     it.each(OVERLAY_CORES)(
