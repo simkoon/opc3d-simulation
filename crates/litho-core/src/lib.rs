@@ -27,12 +27,14 @@ pub use mask::{MAX_RECTS, Mask, Rect, Spectrum, mask_spectrum, rasterize, spectr
 pub use optics::{OpticalConditions, SourcePoint, SourceShape, annular_points, source_points};
 pub use optics::{defocus_phase, pupil_contains};
 pub use presets::{
-    Boundary, ControlSpec, CutoffPitch, Dims, ImageSampler, Meta, MetaOptics, OpticsInfo,
-    OpticsInput, PresetId, PresetInfo, Quality, Scenario, ShapeGroup, ShapeInfo, SimOutput, Stats,
-    Tone, Unit, mask_of, optics_catalog, preset_catalog, simulate, simulate_with_extrema,
-    simulate_with_extrema_audit, simulate_with_sampler, validate,
+    Boundary, CUT_POINTS, ControlSpec, CutOrientation, CutPosition, CutoffPitch, Dims,
+    ImageSampler, Meta, MetaOptics, OpticsInfo, OpticsInput, PresetId, PresetInfo, Quality,
+    Scenario, ShapeGroup, ShapeInfo, SimOutput, Stats, Tone, Unit, mask_of, optics_catalog,
+    preset_catalog, simulate, simulate_with_extrema, simulate_with_extrema_audit,
+    simulate_with_sampler, validate,
 };
 pub use rustfft::num_complex::{Complex32, Complex64};
+pub use simulator::Simulator;
 pub use units::{CyclesPerNm, Magnification, MaskNm, Px, WaferNm};
 
 /// 크레이트 버전 문자열(`CARGO_PKG_VERSION`).

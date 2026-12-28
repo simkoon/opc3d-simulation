@@ -11,6 +11,7 @@
 //! 최댓값은 부호를 뒤집어 같은 절차를 쓴다.
 
 use super::fft2::Fft2;
+use crate::error::Axis;
 use rustfft::num_complex::{Complex32, Complex64};
 use std::ops::Range;
 
@@ -393,6 +394,17 @@ fn with_samples(display: &[f32], lowest: [f64; 2]) -> (f32, f32) {
     (min.min(lowest[0] as f32), max.max(-lowest[1] as f32))
 }
 
+/// 픽셀 중심 위상(C-04)을 되돌린 합성 위상. `turns`는 읽는 위치까지의 주기 수이고
+/// `offset`은 표본 원점의 몫([`offset`])이다. 두 축의 인자를 더해 넣어도 된다.
+fn phase(turns: f64, offset: f64) -> f64 {
+    std::f64::consts::TAU * turns - std::f64::consts::PI * offset
+}
+
+/// 표본 `n`개인 축에서 지수 `k`의 표본 원점 몫(C-04).
+fn offset(k: i64, n: usize) -> f64 {
+    k as f64 * (1.0 / n as f64 - 1.0)
+}
+
 /// 한 영상의 대역 제한 보간. 스펙트럼은 [`BandLimited::new`]에서 한 번 만든다.
 pub struct BandLimited {
     nx: usize,
@@ -498,6 +510,65 @@ impl BandLimited {
         d.iter().map(|z| z.re).collect()
     }
 
+    /// 한 직선 위의 `n`개 보간값. `along`은 직선이 뻗은 축이고 다른 좌표는
+    /// `position_nm`에 고정된다. 점은 `from`부터 `to`까지 양 끝을 포함한 등간격이다.
+    ///
+    /// 고정된 축의 합을 먼저 접고 점마다 남은 축만 더한다. 위상은
+    /// [`sample`](Self::sample)과 같은 식이다.
+    ///
+    /// # Panics
+    ///
+    /// `n < 2`면 panic한다.
+    pub fn line(
+        &self,
+        lx_nm: f64,
+        ly_nm: f64,
+        along: Axis,
+        position_nm: f64,
+        (from, to): (f64, f64),
+        n: usize,
+    ) -> Vec<f32> {
+        assert!(n >= 2, "a line needs both ends");
+        let (hx, hy) = self.half_band();
+        let horizontal = along == Axis::X;
+        let ((h_along, n_along, l_along), (h_across, n_across, l_across)) = if horizontal {
+            ((hx, self.nx, lx_nm), (hy, self.ny, ly_nm))
+        } else {
+            ((hy, self.ny, ly_nm), (hx, self.nx, lx_nm))
+        };
+        let folded: Vec<(f64, f64)> = (-h_along..=h_along)
+            .map(|k| {
+                let mut sum = (0.0f64, 0.0f64);
+                for q in -h_across..=h_across {
+                    let v = if horizontal {
+                        self.coefficient(k, q)
+                    } else {
+                        self.coefficient(q, k)
+                    };
+                    let (sin, cos) =
+                        phase(q as f64 * position_nm / l_across, offset(q, n_across)).sin_cos();
+                    sum.0 += v.re as f64 * cos - v.im as f64 * sin;
+                    sum.1 += v.re as f64 * sin + v.im as f64 * cos;
+                }
+                sum
+            })
+            .collect();
+        (0..n)
+            .map(|i| {
+                let u = i as f64 / (n - 1) as f64;
+                let t = from * (1.0 - u) + to * u;
+                (-h_along..=h_along)
+                    .zip(&folded)
+                    .map(|(k, &(re, im))| {
+                        let (sin, cos) =
+                            phase(k as f64 * t / l_along, offset(k, n_along)).sin_cos();
+                        re * cos - im * sin
+                    })
+                    .sum::<f64>() as f32
+            })
+            .collect()
+    }
+
     /// 타일 중심에서 잰 `(x_nm, y_nm)`의 보간값. 타일 크기는 `lx_nm` x `ly_nm`이다.
     pub fn sample(&self, lx_nm: f64, ly_nm: f64, x_nm: f64, y_nm: f64) -> f32 {
         let (nx, ny) = (self.nx, self.ny);
@@ -506,12 +577,10 @@ impl BandLimited {
         for ky in -hy..=hy {
             for kx in -hx..=hx {
                 let v = self.coefficient(kx, ky);
-                // 픽셀 중심 위상(C-04)을 되돌린 뒤 (x, y)에서 합성한다.
-                let ang = std::f64::consts::TAU
-                    * (kx as f64 * x_nm / lx_nm + ky as f64 * y_nm / ly_nm)
-                    - std::f64::consts::PI
-                        * (kx as f64 * (1.0 / nx as f64 - 1.0)
-                            + ky as f64 * (1.0 / ny as f64 - 1.0));
+                let ang = phase(
+                    kx as f64 * x_nm / lx_nm + ky as f64 * y_nm / ly_nm,
+                    offset(kx, nx) + offset(ky, ny),
+                );
                 sum += v.re as f64 * ang.cos() - v.im as f64 * ang.sin();
             }
         }

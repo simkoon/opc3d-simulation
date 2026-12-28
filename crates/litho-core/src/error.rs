@@ -25,6 +25,8 @@ pub enum ParamField {
     PoleAngle,
     /// Distance of the wafer plane from focus.
     Defocus,
+    /// Relative exposure dose.
+    Dose,
 }
 
 /// Grid axis.

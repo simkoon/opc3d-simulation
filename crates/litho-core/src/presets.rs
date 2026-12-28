@@ -11,7 +11,7 @@
 //! The optical settings the user may change belong to the scenario ([`OpticsInput`]).
 //! Everything else stays at the ICCAD-13 reference (C-08).
 
-use crate::error::{LithoError, ParamField, Violation};
+use crate::error::{Axis, LithoError, ParamField, Violation};
 use crate::grid::{DISPLAY_UPSAMPLE, GridSpec};
 use crate::imaging::{BandLimited, Extrema, abbe_aerial, abbe_unit_cell};
 use crate::mask::{Mask, Rect, mask_spectrum, rasterize};
@@ -75,6 +75,41 @@ pub const DEFOCUS_DEFAULT_NM: f64 = OpticalConditions::ICCAD13.defocus_nm;
 /// The interval is also well inside the sampling limit of the 4096 nm tile, about
 /// 760 nm (C-05).
 pub const DEFOCUS_RANGE: (f64, f64) = (-200.0, 200.0);
+/// Default relative dose, the one of the ICCAD-13 reference.
+pub const DOSE_DEFAULT: f64 = OpticalConditions::ICCAD13.dose;
+/// Allowed relative dose. It moves the threshold line from 0.45 down to 0.15.
+pub const DOSE_RANGE: (f64, f64) = (0.50, 1.50);
+/// 레지스트 임계값. clear field = 1.0인 강도의 단위다(C-14).
+///
+/// OPC Studio의 ICCAD-13 조건에 적힌 값이다. 그 값은 clear field가 0.9515인 영상에 맞춘
+/// 것이라 이 엔진의 영상(clear field = 1.0)에 그대로 옮기면 같은 조건이 아니다. Phase 3의
+/// 레지스트 모델이 이어받을 때까지의 임시 값이고, "도즈 1.0에서 그린 치수대로 인쇄된다"는
+/// 뜻이 아니다.
+pub const RESIST_THRESHOLD: f64 = 0.225;
+/// 컷라인 한 줄의 표본 수. 양 끝을 포함한다.
+///
+/// 가장 넓은 구간인 4096 nm에서 간격 8 nm다. 세기의 가장 짧은 주기 `lambda / (2 NA)`(71 nm)
+/// 보다 충분히 촘촘하다. 밖에서 점 수를 정하지 못한다.
+pub const CUT_POINTS: usize = 513;
+
+/// 컷라인의 방향. 아무 각도는 없다(D-23).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CutOrientation {
+    /// y가 고정이고 x를 따라 읽는다.
+    Horizontal,
+    /// x가 고정이고 y를 따라 읽는다.
+    Vertical,
+}
+
+/// 컷라인의 자리.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct CutPosition {
+    /// 방향.
+    pub orientation: CutOrientation,
+    /// 고정된 좌표(타일 중심 기준 웨이퍼 nm). 가로선이면 y, 세로선이면 x다.
+    pub position_nm: f64,
+}
 
 /// Which preset to simulate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -149,6 +184,8 @@ pub struct OpticsInput {
     pub na: Option<f64>,
     /// Defocus in nm, positive with the wafer beyond focus along the light (C-05).
     pub defocus: Option<f64>,
+    /// Relative dose. It does not enter the image, only the threshold line (C-14).
+    pub dose: Option<f64>,
 }
 
 /// 계산의 등급(P-02). 물리 입력이 아니라 요청의 성질이라 [`Scenario`]에 넣지 않는다.
@@ -282,6 +319,18 @@ pub struct Meta {
     pub cutoff_pitch_nm: Option<CutoffPitch>,
     /// Optical conditions.
     pub optics: MetaOptics,
+    /// 레지스트 임계값(임시 값, C-14).
+    pub threshold: f64,
+    /// 강도에 긋는 임계선 `임계값 ÷ 도즈`. 화면이 나누지 않는다.
+    pub threshold_over_dose: f64,
+}
+
+impl Meta {
+    /// 영상을 둔 채 도즈만 바꾼다(C-14).
+    pub(crate) fn set_dose(&mut self, dose: f64) {
+        self.optics.dose = dose;
+        self.threshold_over_dose = self.threshold / dose;
+    }
 }
 
 /// A computed aerial image on the display grid.
@@ -388,6 +437,8 @@ pub struct PresetInfo {
     pub controls: Vec<ControlSpec>,
     /// Read-only dimensions of the pattern, by name.
     pub fixed: BTreeMap<&'static str, f64>,
+    /// 이 패턴을 고르면 컷라인이 처음 놓이는 자리.
+    pub cut: CutPosition,
 }
 
 /// Every preset in display order.
@@ -469,6 +520,16 @@ const DEFOCUS_CONTROL: ControlSpec = ControlSpec {
     digits: None,
 };
 
+const DOSE_CONTROL: ControlSpec = ControlSpec {
+    field: ParamField::Dose,
+    default: DOSE_DEFAULT,
+    min: DOSE_RANGE.0,
+    max: DOSE_RANGE.1,
+    step: 0.01,
+    unit: Unit::None,
+    digits: Some(2),
+};
+
 /// Every illumination shape in display order.
 const SHAPE_ORDER: [SourceShape; 6] = [
     SourceShape::Conventional,
@@ -503,6 +564,7 @@ fn optics_controls_of(shape: SourceShape) -> Vec<ControlSpec> {
     }
     controls.push(NA_CONTROL);
     controls.push(DEFOCUS_CONTROL);
+    controls.push(DOSE_CONTROL);
     controls
 }
 
@@ -562,6 +624,21 @@ fn fixed_of(id: PresetId) -> BTreeMap<&'static str, f64> {
     fixed
 }
 
+/// 컷라인의 처음 자리(02-UI-SPEC "컷라인").
+fn cut_of(id: PresetId) -> CutPosition {
+    let (orientation, position_nm) = match id {
+        // 두 선 끝을 지난다.
+        PresetId::LineEnd => (CutOrientation::Vertical, 0.0),
+        // 세로 팔의 가운데. y = 0은 가로 팔의 가장자리와 겹친다.
+        PresetId::LShape => (CutOrientation::Horizontal, L_ARM_VERTICAL_NM / 2.0),
+        _ => (CutOrientation::Horizontal, 0.0),
+    };
+    CutPosition {
+        orientation,
+        position_nm,
+    }
+}
+
 /// Every preset the engine can simulate, with its controls.
 pub fn preset_catalog() -> Vec<PresetInfo> {
     PRESET_ORDER
@@ -573,6 +650,7 @@ pub fn preset_catalog() -> Vec<PresetInfo> {
             anchor_nm: [0.0, 0.0],
             controls: controls_of(id),
             fixed: fixed_of(id),
+            cut: cut_of(id),
         })
         .collect()
 }
@@ -613,6 +691,7 @@ fn optics_of(s: &Scenario) -> OpticalConditions {
         sigma_in: read(ParamField::SigmaIn, 0.0),
         pole_angle_deg: read(ParamField::PoleAngle, POLE_ANGLE_DEFAULT_DEG),
         defocus_nm: read(ParamField::Defocus, DEFOCUS_DEFAULT_NM),
+        dose: read(ParamField::Dose, DOSE_DEFAULT),
         ..OpticalConditions::ICCAD13
     }
 }
@@ -628,8 +707,14 @@ fn value_of(s: &Scenario, spec: &ControlSpec) -> f64 {
         ParamField::SigmaIn => s.optics.sigma_in,
         ParamField::PoleAngle => s.optics.pole_angle,
         ParamField::Defocus => s.optics.defocus,
+        ParamField::Dose => s.optics.dose,
     };
     given.unwrap_or(spec.default)
+}
+
+/// 시나리오의 도즈. 검사를 통과한 시나리오에서 쓴다.
+pub(crate) fn dose_of(s: &Scenario) -> f64 {
+    optics_of(s).dose
 }
 
 /// Check a scenario; every violation is returned, none are computed around.
@@ -915,6 +1000,33 @@ impl ImageSampler {
         (x_nm.abs() <= lx / 2.0 && y_nm.abs() <= ly / 2.0)
             .then(|| self.band.sample(lx, ly, x_nm, y_nm))
     }
+
+    /// 컷라인 한 줄의 [`CUT_POINTS`]개 강도. `from_nm`부터 `to_nm`까지 양 끝을 포함한
+    /// 등간격이고 [`sample`](Self::sample)과 같은 영상이다(C-13).
+    ///
+    /// 자리나 구간이 타일 밖이거나 유한하지 않거나, 끝이 시작보다 크지 않으면 `None`이다.
+    pub fn line(
+        &self,
+        orientation: CutOrientation,
+        position_nm: f64,
+        from_nm: f64,
+        to_nm: f64,
+    ) -> Option<Vec<f32>> {
+        let [lx, ly] = self.tile_nm;
+        let (along, across, axis) = match orientation {
+            CutOrientation::Horizontal => (lx, ly, Axis::X),
+            CutOrientation::Vertical => (ly, lx, Axis::Y),
+        };
+        // NaN은 비교가 거짓이라 여기서 걸러진다.
+        let inside = position_nm.abs() <= across / 2.0
+            && from_nm.abs() <= along / 2.0
+            && to_nm.abs() <= along / 2.0
+            && from_nm < to_nm;
+        inside.then(|| {
+            self.band
+                .line(lx, ly, axis, position_nm, (from_nm, to_nm), CUT_POINTS)
+        })
+    }
 }
 
 /// 등급을 받는 [`simulate`]. 결과의 영상을 읽는 [`ImageSampler`]를 함께 돌려준다.
@@ -1023,6 +1135,8 @@ fn compute(s: &Scenario, quality: Quality) -> Result<Computed, Vec<Violation>> {
                 dose: optics.dose,
                 magnification: optics.magnification,
             },
+            threshold: RESIST_THRESHOLD,
+            threshold_over_dose: RESIST_THRESHOLD / optics.dose,
         },
     };
     Ok(Computed { out, extrema, band })

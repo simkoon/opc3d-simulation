@@ -1,4 +1,135 @@
+//! 마지막으로 푼 영상을 들고 있다가, 도즈만 다른 요청에는 다시 풀지 않고 메타만 새로 쓴다.
 //! see docs/CONVENTIONS.md C-13, C-14
+
+use crate::error::Violation;
+use crate::optics::SourceShape;
+use crate::presets::{
+    CutOrientation, ImageSampler, OpticsInput, PresetId, Quality, Scenario, SimOutput, dose_of,
+    simulate_with_sampler, validate,
+};
+
+/// 영상을 정하는 입력: 도즈를 뺀 시나리오 전부다. 수는 비트로 견주므로, 그 형태가 읽지 않는
+/// 값에 NaN이 남아 있어도 같은 입력으로 안다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ImageKey {
+    preset: PresetId,
+    shape: Option<SourceShape>,
+    values: [Option<u64>; 8],
+}
+
+impl ImageKey {
+    fn of(s: &Scenario) -> Self {
+        // 필드를 모두 풀어 쓴다. 새 입력이 생기면 여기서 컴파일이 멈춘다.
+        let Scenario {
+            preset,
+            pitch_nm,
+            cd_nm,
+            gap_nm,
+            optics,
+        } = *s;
+        let OpticsInput {
+            shape,
+            sigma_out,
+            sigma_in,
+            pole_angle,
+            na,
+            defocus,
+            dose: _,
+        } = optics;
+        let values = [
+            pitch_nm, cd_nm, gap_nm, sigma_out, sigma_in, pole_angle, na, defocus,
+        ];
+        Self {
+            preset,
+            shape,
+            values: values.map(|v| v.map(f64::to_bits)),
+        }
+    }
+}
+
+struct Held {
+    key: ImageKey,
+    out: SimOutput,
+    sampler: ImageSampler,
+}
+
+impl Held {
+    /// 이 영상이 그 입력과 등급의 답이 되는가. 최종 영상은 미리보기 요청에도 쓴다.
+    fn answers(&self, key: ImageKey, quality: Quality) -> bool {
+        self.key == key && (self.out.meta.quality == Quality::Final || quality == Quality::Preview)
+    }
+}
+
+/// [`simulate_with_sampler`]에 영상 재사용을 더한 계산기(C-14).
+#[derive(Default)]
+pub struct Simulator {
+    held: Option<Held>,
+    /// 마지막 계산이 입력 위반으로 끝났다. 그동안 읽기는 `None`이다.
+    rejected: bool,
+    /// 영상을 새로 푼 횟수.
+    #[cfg(test)]
+    solves: usize,
+}
+
+impl Simulator {
+    /// 영상이 없는 계산기.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// 시나리오를 계산한다. 도즈를 뺀 입력이 들고 있는 영상과 같고 그 영상의 등급으로
+    /// 충분하면 결상을 다시 풀지 않는다. 이때 결과의 `meta.quality`는 들고 있는 영상의 것이다.
+    pub fn compute(&mut self, s: &Scenario, quality: Quality) -> Result<SimOutput, Vec<Violation>> {
+        let violations = validate(s);
+        self.rejected = !violations.is_empty();
+        if self.rejected {
+            // 영상은 남긴다. 다음 유효한 도즈가 다시 쓴다.
+            return Err(violations);
+        }
+        let key = ImageKey::of(s);
+        let held = match self.held.take() {
+            Some(held) if held.answers(key, quality) => held,
+            _ => match simulate_with_sampler(s, quality) {
+                Ok((out, sampler)) => {
+                    #[cfg(test)]
+                    {
+                        self.solves += 1;
+                    }
+                    Held { key, out, sampler }
+                }
+                Err(violations) => {
+                    self.rejected = true;
+                    return Err(violations);
+                }
+            },
+        };
+        let mut out = held.out.clone();
+        out.meta.set_dose(dose_of(s));
+        self.held = Some(held);
+        Ok(out)
+    }
+
+    fn image(&self) -> Option<&ImageSampler> {
+        let held = self.held.as_ref().filter(|_| !self.rejected)?;
+        Some(&held.sampler)
+    }
+
+    /// [`ImageSampler::sample`]. 영상이 없거나 마지막 계산이 위반이면 `None`이다.
+    pub fn sample(&self, x_nm: f64, y_nm: f64) -> Option<f32> {
+        self.image()?.sample(x_nm, y_nm)
+    }
+
+    /// [`ImageSampler::line`]. 영상이 없거나 마지막 계산이 위반이면 `None`이다.
+    pub fn line(
+        &self,
+        orientation: CutOrientation,
+        position_nm: f64,
+        from_nm: f64,
+        to_nm: f64,
+    ) -> Option<Vec<f32>> {
+        self.image()?.line(orientation, position_nm, from_nm, to_nm)
+    }
+}
 
 #[cfg(test)]
 mod tests {
