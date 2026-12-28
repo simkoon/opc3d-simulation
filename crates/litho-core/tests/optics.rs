@@ -828,6 +828,65 @@ mod defocus {
         assert!(least > REJECTED, "defocus changed nothing: {least:e}");
     }
 
+    /// 가운데 부근 64점에서 `|엔진 - f64 직접 합|`의 최댓값. 광원점은 둘이 같다.
+    fn f64_sum_error(mask: &Mask, grid: &GridSpec, o: &OpticalConditions, count: usize) -> f64 {
+        const OFFSETS: [isize; 8] = [-7, -4, -2, -1, 0, 1, 3, 6];
+        let reference = rf::RefMask {
+            background: mask.background().re,
+            rects: mask
+                .rects()
+                .iter()
+                .map(|r| rf::RefRect {
+                    x0: r.x0,
+                    y0: r.y0,
+                    x1: r.x1,
+                    y1: r.y1,
+                    value: r.value.re,
+                })
+                .collect(),
+            cell: mask.cell_nm(),
+        };
+        let (nx, ny) = (grid.nx(), grid.ny());
+        let pixels: Vec<(usize, usize)> = OFFSETS
+            .iter()
+            .flat_map(|&dy| {
+                OFFSETS.iter().map(move |&dx| {
+                    (
+                        (nx / 2).wrapping_add_signed(dx),
+                        (ny / 2).wrapping_add_signed(dy),
+                    )
+                })
+            })
+            .collect();
+        let centre = |i: usize, l: f64, n: usize| -l / 2.0 + (i as f64 + 0.5) * l / n as f64;
+        let points: Vec<(f64, f64)> = pixels
+            .iter()
+            .map(|&(ix, iy)| (centre(ix, grid.lx_nm(), nx), centre(iy, grid.ly_nm(), ny)))
+            .collect();
+        let sources = source_points(o, count);
+        let engine = abbe_aerial(&mask_spectrum(mask, grid, o), grid, &sources, o);
+        let src: Vec<rf::Src> = sources
+            .iter()
+            .map(|s| rf::Src {
+                fx: s.fx,
+                fy: s.fy,
+                w: s.w,
+            })
+            .collect();
+        let optics = rf::Optics {
+            na: o.na,
+            sigma_in: o.sigma_in,
+            sigma_out: o.sigma_out,
+            defocus_nm: o.defocus_nm,
+            ..rf::Optics::ICCAD13
+        };
+        rf::aerial_at(&reference, &optics, &src, &points)
+            .iter()
+            .zip(&pixels)
+            .map(|(v, &(ix, iy))| (f64::from(engine[iy * nx + ix]) - v).abs())
+            .fold(0.0, f64::max)
+    }
+
     /// FFT 없이 직접 합한 f64 기준과 같은 광원점에서 비교한다.
     #[test]
     fn the_engine_matches_the_f64_direct_sum_c05() {
@@ -837,7 +896,6 @@ mod defocus {
             ("contact", PresetId::ContactArray, Some(120.0), 768),
             ("line_end", PresetId::LineEnd, None, 144),
         ];
-        const OFFSETS: [isize; 8] = [-7, -4, -2, -1, 0, 1, 3, 6];
         let mut failures = Vec::new();
         for (name, preset, pitch, count) in cases {
             let mask = mask_at(preset, pitch);
@@ -845,39 +903,6 @@ mod defocus {
                 Some(p) => GridSpec::periodic(p, &O).expect("grid"),
                 None => GridSpec::isolated(&O).expect("grid"),
             };
-            let cell = mask.cell_nm();
-            let reference = rf::RefMask {
-                background: mask.background().re,
-                rects: mask
-                    .rects()
-                    .iter()
-                    .map(|r| rf::RefRect {
-                        x0: r.x0,
-                        y0: r.y0,
-                        x1: r.x1,
-                        y1: r.y1,
-                        value: r.value.re,
-                    })
-                    .collect(),
-                cell,
-            };
-            let (nx, ny) = (grid.nx(), grid.ny());
-            let pixels: Vec<(usize, usize)> = OFFSETS
-                .iter()
-                .flat_map(|&dy| {
-                    OFFSETS.iter().map(move |&dx| {
-                        (
-                            (nx / 2).wrapping_add_signed(dx),
-                            (ny / 2).wrapping_add_signed(dy),
-                        )
-                    })
-                })
-                .collect();
-            let centre = |i: usize, l: f64, n: usize| -l / 2.0 + (i as f64 + 0.5) * l / n as f64;
-            let points: Vec<(f64, f64)> = pixels
-                .iter()
-                .map(|&(ix, iy)| (centre(ix, grid.lx_nm(), nx), centre(iy, grid.ly_nm(), ny)))
-                .collect();
             let mut worst = 0.0f64;
             for shape in [SourceShape::DipoleX, SourceShape::Conventional] {
                 for z in [-200.0, 120.0] {
@@ -885,25 +910,7 @@ mod defocus {
                         defocus_nm: z,
                         ..shaped(shape)
                     };
-                    let sources = source_points(&o, count);
-                    let spectrum = mask_spectrum(&mask, &grid, &o);
-                    let engine = abbe_aerial(&spectrum, &grid, &sources, &o);
-                    let src: Vec<rf::Src> = sources
-                        .iter()
-                        .map(|s| rf::Src {
-                            fx: s.fx,
-                            fy: s.fy,
-                            w: s.w,
-                        })
-                        .collect();
-                    let optics = rf::Optics {
-                        defocus_nm: z,
-                        ..rf::Optics::ICCAD13
-                    };
-                    let want = rf::aerial_at(&reference, &optics, &src, &points);
-                    for (&(ix, iy), v) in pixels.iter().zip(&want) {
-                        worst = worst.max((f64::from(engine[iy * nx + ix]) - v).abs());
-                    }
+                    worst = worst.max(f64_sum_error(&mask, &grid, &o, count));
                 }
             }
             println!("f64 direct sum, {name}: {worst:e}");
@@ -917,6 +924,89 @@ mod defocus {
                 worst,
                 tol::F32_VS_F64,
                 "C-05: the whole path with its own phase formula and no FFT",
+            ));
+            if worst > tol::F32_VS_F64 {
+                failures.push(format!("{name}: {worst:e}"));
+            }
+        }
+        assert!(failures.is_empty(), "{failures:?}");
+    }
+
+    /// 같은 비교를 NA 1.35 밖에서 한다. 격자는 앱처럼 NA의 상한(1.35)으로 정한다.
+    #[test]
+    fn the_engine_matches_the_f64_direct_sum_at_other_na_c05() {
+        // (이름, 프리셋, (피치, CD), 형태, 안쪽과 바깥쪽 시그마, 열림각, NA, 디포커스, 광원점 수)
+        let cases = [
+            (
+                "dense_na_085",
+                PresetId::DenseLs,
+                (Some(300.0), 150.0),
+                SourceShape::Annular,
+                (0.5, 0.8),
+                35.0,
+                0.85,
+                150.0,
+                768,
+            ),
+            (
+                "contact_na_060",
+                PresetId::ContactArray,
+                (Some(500.0), 250.0),
+                SourceShape::Quasar,
+                (0.3, 0.95),
+                50.0,
+                0.60,
+                -200.0,
+                768,
+            ),
+            (
+                "l_shape_na_110",
+                PresetId::LShape,
+                (None, 200.0),
+                SourceShape::DipoleY,
+                (0.6, 0.9),
+                60.0,
+                1.10,
+                -90.0,
+                144,
+            ),
+        ];
+        let mut failures = Vec::new();
+        for (name, preset, (pitch, cd), shape, (s_in, s_out), angle, na, z, count) in cases {
+            let mask = mask_of(&Scenario {
+                pitch_nm: pitch,
+                cd_nm: Some(cd),
+                ..Scenario::of(preset)
+            })
+            .expect("a preset mask");
+            let grid = match pitch {
+                Some(p) => GridSpec::periodic(p, &O).expect("grid"),
+                None => GridSpec::isolated(&O).expect("grid"),
+            };
+            let o = OpticalConditions {
+                na,
+                defocus_nm: z,
+                ..lit(shape, s_in, s_out, angle)
+            };
+            // 이 NA의 영상이어야 비교에 뜻이 있다.
+            let at_reference_na = OpticalConditions { na: O.na, ..o };
+            let moved = max_diff(
+                &image(&mask, &grid, &o, count),
+                &image(&mask, &grid, &at_reference_na, count),
+            );
+            assert!(moved > REJECTED, "{name}: the NA changed only {moved:e}");
+            let worst = f64_sum_error(&mask, &grid, &o, count);
+            println!("f64 direct sum, {name}: {worst:e}, change from NA 1.35 {moved:e}");
+            summary::record(Entry::at_most(
+                &format!("optics.f64_{name}"),
+                REQ,
+                &format!(
+                    "max |f32 engine - f64 direct sum|, {name}, {shape:?} {s_in}/{s_out}, \
+                     NA {na:.2}, z = {z} nm, S {count}"
+                ),
+                worst,
+                tol::F32_VS_F64,
+                "C-05: the whole path away from NA 1.35, with no FFT",
             ));
             if worst > tol::F32_VS_F64 {
                 failures.push(format!("{name}: {worst:e}"));

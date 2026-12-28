@@ -92,7 +92,7 @@ node scripts/update-readme-validation.mjs --check                               
 
 표는 `scripts/update-readme-validation.mjs`가 `target/validation/summary.json`에서 만든다. 손으로 고치지 않는다. 실측값은 유효숫자 2자리이고 기계마다 끝자리가 다를 수 있어서, CI는 항목 id와 허용오차만 요약과 비교한다.
 
-#### 통과 기준 (127개)
+#### 통과 기준 (130개)
 
 | 항목 | 요구사항 | 측정량 | 허용오차 | 실측값 | 근거 |
 |---|---|---|---|---|---|
@@ -151,6 +151,9 @@ node scripts/update-readme-validation.mjs --check                               
 | `optics.defocus_two_beam_flipped_sign` | IMG-02 | negative control: max \|engine - closed form of the flipped sign\|, z = 100 nm | ≥ 1e-2 | 0.4 | C-05: the opposite sign must not pass the check |
 | `optics.defocus_two_beam_oblique` | IMG-02 | max \|engine - closed form\|, source sigma +0.8, L/S 100 nm, z = 100 nm | ≤ 1e-5 | 1.2e-7 | C-01, C-05: the sign of the phase moves the image |
 | `optics.defocus_z_symmetry` | IMG-02 | max \|I(+150 nm) - I(-150 nm)\|, L shape, 6 shapes, S 144 | ≤ 1e-6 | 1.2e-7 | C-05: real mask and point-symmetric source |
+| `optics.f64_contact_na_060` | IMG-02 | max \|f32 engine - f64 direct sum\|, contact_na_060, Quasar 0.3/0.95, NA 0.60, z = -200 nm, S 768 | ≤ 1e-5 | 4.6e-8 | C-05: the whole path away from NA 1.35, with no FFT |
+| `optics.f64_dense_na_085` | IMG-02 | max \|f32 engine - f64 direct sum\|, dense_na_085, Annular 0.5/0.8, NA 0.85, z = 150 nm, S 768 | ≤ 1e-5 | 5.8e-9 | C-05: the whole path away from NA 1.35, with no FFT |
+| `optics.f64_l_shape_na_110` | IMG-02 | max \|f32 engine - f64 direct sum\|, l_shape_na_110, DipoleY 0.6/0.9, NA 1.10, z = -90 nm, S 144 | ≤ 1e-5 | 3.7e-8 | C-05: the whole path away from NA 1.35, with no FFT |
 | `optics_clear_field_f32` | IMG-01 | max \|I - 1\|, 6 shapes x NA 0.60/1.00/1.35 x 3 tiles x S 144/768 | ≤ 1e-6 | 0 | C-02, C-08: the image is divided by the weight that passes the pupil |
 | `optics_cutoff_annular_x_blocked` | IMG-01 | max - min, L/S pitch 0.5% under the Annular limit | ≤ 1e-6 | 0 | C-05: no first order reaches the pupil |
 | `optics_cutoff_annular_x_open` | IMG-01 | max - min, L/S pitch 3% over the Annular limit | ≥ 1e-3 | 0.023 | C-05: the outermost source points pass a first order |
