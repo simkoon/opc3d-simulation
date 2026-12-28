@@ -1371,3 +1371,110 @@ mod quadrature {
         }
     }
 }
+
+/// 미리보기 영상이 최종 영상과 얼마나 다른가(P-02, APP-02). 한도는 색 다섯 칸이다(C-12).
+/// 점 수는 C-08이다.
+mod preview {
+    use super::*;
+    use litho_core::{
+        OpticsInput, PresetId, Quality, Scenario, simulate, simulate_with_sampler,
+    };
+
+    /// (이름, 프리셋, 피치, CD)
+    type Case = (&'static str, PresetId, Option<f64>, f64);
+
+    const CONTACTS: [Case; 4] = [
+        ("contact 172/95", PresetId::ContactArray, Some(172.0), 95.0),
+        ("contact 955/525", PresetId::ContactArray, Some(955.0), 525.0),
+        ("contact 955/480", PresetId::ContactArray, Some(955.0), 480.0),
+        ("contact 120/60", PresetId::ContactArray, Some(120.0), 60.0),
+    ];
+    const PLANES: [Case; 4] = [
+        ("L 90", PresetId::LShape, None, 90.0),
+        ("L 60", PresetId::LShape, None, 60.0),
+        ("line end 60/100", PresetId::LineEnd, None, 60.0),
+        ("line end 90/100", PresetId::LineEnd, None, 90.0),
+    ];
+    /// (이름, 형태, 안쪽 시그마, 바깥쪽 시그마)
+    const LIGHTS: [(&str, SourceShape, f64, f64); 6] = [
+        ("annular 0.70/0.90", SourceShape::Annular, 0.7, 0.9),
+        ("disc 0.95", SourceShape::Conventional, 0.0, 0.95),
+        ("disc 0.30", SourceShape::Conventional, 0.0, 0.30),
+        ("dipole X", SourceShape::DipoleX, 0.7, 0.9),
+        ("C-quad", SourceShape::Cquad, 0.7, 0.9),
+        ("Quasar", SourceShape::Quasar, 0.7, 0.9),
+    ];
+
+    fn max_diff(a: &[f32], b: &[f32]) -> f64 {
+        assert_eq!(a.len(), b.len());
+        a.iter()
+            .zip(b)
+            .map(|(x, y)| f64::from((x - y).abs()))
+            .fold(0.0, f64::max)
+    }
+
+    /// 모든 조건의 최악 표시 영상 차를 남기고 단언한다. 화면에 보일 수 있는 것은 타일
+    /// 전체이므로 타일 전체를 견준다.
+    fn check(id: &str, cases: &[Case]) {
+        let mut worst = (0.0f64, String::new());
+        let mut over = Vec::new();
+        let mut conditions = 0;
+        for &(name, preset, pitch, cd) in cases {
+            for (light, shape, sigma_in, sigma_out) in LIGHTS {
+                for (na, z) in [(1.35, 0.0), (1.35, 200.0), (0.60, 0.0)] {
+                    let s = Scenario {
+                        pitch_nm: pitch,
+                        cd_nm: Some(cd),
+                        optics: OpticsInput {
+                            shape: Some(shape),
+                            sigma_out: Some(sigma_out),
+                            sigma_in: shape.has_sigma_in().then_some(sigma_in),
+                            na: Some(na),
+                            defocus: Some(z),
+                            ..OpticsInput::default()
+                        },
+                        ..Scenario::of(preset)
+                    };
+                    let low = simulate_with_sampler(&s, Quality::Preview)
+                        .unwrap_or_else(|v| panic!("{name} {light}: {v:?}"))
+                        .0;
+                    let full = simulate(&s).expect("final");
+                    assert_eq!(low.meta.quality, Quality::Preview, "{name} {light}");
+                    let error = max_diff(&low.aerial, &full.aerial);
+                    let label = format!("{name}, {light}, NA {na}, z {z}");
+                    println!("{id} | {label} | S {} | {error:.3e}", low.meta.source_points);
+                    conditions += 1;
+                    if error > tol::PREVIEW_ABS {
+                        over.push(format!("{label}: {error:.3e}"));
+                    }
+                    if error > worst.0 {
+                        worst = (error, format!("{label} (S {})", low.meta.source_points));
+                    }
+                }
+            }
+        }
+        println!("{id}: worst {:.3e} at {}", worst.0, worst.1);
+        summary::record(Entry::at_most(
+            id,
+            "APP-02",
+            &format!(
+                "max |preview - final| over {conditions} conditions; worst at {}",
+                worst.1
+            ),
+            worst.0,
+            tol::PREVIEW_ABS,
+            "C-12: five colour steps of the 0 to 1.2 scale, whole display image",
+        ));
+        assert!(over.is_empty(), "{}: {over:#?}", over.len());
+    }
+
+    #[test]
+    fn contact_previews_stay_within_five_colour_steps_c08_c12() {
+        check("preview_vs_final_contact", &CONTACTS);
+    }
+
+    #[test]
+    fn line_end_and_l_previews_stay_within_five_colour_steps_c08_c12() {
+        check("preview_vs_final_2d", &PLANES);
+    }
+}

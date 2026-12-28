@@ -9,8 +9,8 @@ mod support;
 
 use litho_core::{
     Boundary, ControlSpec, CutoffPitch, GridSpec, LithoError, OpticalConditions, OpticsInput,
-    ParamField, PresetId, PresetInfo, Scenario, ShapeGroup, SourceShape, TileKind, Tone, Unit,
-    mask_of, optics_catalog, preset_catalog, simulate, validate,
+    ParamField, PresetId, PresetInfo, Quality, Scenario, ShapeGroup, SourceShape, TileKind, Tone,
+    Unit, mask_of, optics_catalog, preset_catalog, simulate, simulate_with_sampler, validate,
 };
 use proptest::prelude::*;
 use support::tolerances::{CUTOFF_CONTRAST, SYMMETRY_ABS};
@@ -1136,6 +1136,120 @@ proptest! {
         match simulate(&s) {
             Ok(_) => prop_assert!(v.is_empty()),
             Err(e) => prop_assert_eq!(e.len(), v.len()),
+        }
+    }
+}
+
+/// 계산 등급(P-02). 미리보기는 격자가 아니라 광원점 수를 줄이고, 줄일 것이 없으면 결과를
+/// 최종으로 적는다. 점 수는 C-08이다.
+mod quality {
+    use super::*;
+
+    const PRESETS: [PresetId; 5] = [
+        PresetId::DenseLs,
+        PresetId::IsoLine,
+        PresetId::LineEnd,
+        PresetId::ContactArray,
+        PresetId::LShape,
+    ];
+
+    fn preview(s: &Scenario) -> litho_core::SimOutput {
+        simulate_with_sampler(s, Quality::Preview).unwrap().0
+    }
+
+    #[test]
+    fn simulate_is_the_final_grade() {
+        assert_eq!(Quality::default(), Quality::Final);
+        for p in PRESETS {
+            let s = default_of(p);
+            let out = simulate(&s).unwrap();
+            assert_eq!(out.meta.quality, Quality::Final, "{p:?}");
+            assert_eq!(
+                out,
+                simulate_with_sampler(&s, Quality::Final).unwrap().0,
+                "{p:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_grades_are_written_in_lower_case() {
+        assert_eq!(serde_json::to_value(Quality::Preview).unwrap(), "preview");
+        assert_eq!(serde_json::to_value(Quality::Final).unwrap(), "final");
+    }
+
+    #[test]
+    fn a_preview_takes_fewer_source_points_only_where_the_final_is_slow_c08() {
+        for (p, count, grade) in [
+            (PresetId::DenseLs, 6120, Quality::Final),
+            (PresetId::IsoLine, 6120, Quality::Final),
+            (PresetId::ContactArray, 768, Quality::Preview),
+            (PresetId::LineEnd, 140, Quality::Preview),
+            (PresetId::LShape, 140, Quality::Preview),
+        ] {
+            let m = preview(&default_of(p)).meta;
+            assert_eq!((m.source_points, m.quality), (count, grade), "{p:?}");
+        }
+        // 콘택의 미리보기 수는 피치와 무관하다.
+        for pitch in [480.0, 481.0, 955.0] {
+            let s = scenario(PresetId::ContactArray, Some(pitch), None, None);
+            assert_eq!(preview(&s).meta.source_points, 768, "{pitch}");
+        }
+    }
+
+    /// 점 수가 요청과 조금 다른 극 형태에서도 등급의 판정은 같다.
+    #[test]
+    fn every_shape_marks_the_grade_by_the_same_rule() {
+        for shape in optics_catalog().shapes {
+            for p in PRESETS {
+                let s = Scenario {
+                    optics: OpticsInput {
+                        shape: Some(shape.id),
+                        ..OpticsInput::default()
+                    },
+                    ..default_of(p)
+                };
+                let (low, full) = (preview(&s), simulate(&s).unwrap());
+                let slow = !matches!(p, PresetId::DenseLs | PresetId::IsoLine);
+                let context = format!("{p:?} {:?}", shape.id);
+                if slow {
+                    assert_eq!(low.meta.quality, Quality::Preview, "{context}");
+                    assert!(
+                        low.meta.source_points * 4 < full.meta.source_points,
+                        "{context}: {} {}",
+                        low.meta.source_points,
+                        full.meta.source_points
+                    );
+                } else {
+                    // 최종이라고 적은 미리보기는 최종과 비트까지 같다.
+                    assert_eq!(low, full, "{context}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_preview_keeps_the_grid_and_the_mask() {
+        for p in PRESETS {
+            let (low, full) = (preview(&default_of(p)), simulate(&default_of(p)).unwrap());
+            assert_eq!(low.meta.grid, full.meta.grid, "{p:?}");
+            assert_eq!(low.meta.display_grid, full.meta.display_grid, "{p:?}");
+            assert_eq!(low.mask, full.mask, "{p:?}");
+        }
+    }
+
+    #[test]
+    fn the_same_scenario_and_grade_give_the_same_bits() {
+        for p in [PresetId::ContactArray, PresetId::LShape] {
+            let s = default_of(p);
+            let (a, sampler) = simulate_with_sampler(&s, Quality::Preview).unwrap();
+            let b = preview(&s);
+            assert_eq!(a, b, "{p:?}");
+            let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(&a.aerial), bits(&b.aerial), "{p:?}");
+            // 읽기값은 화면에 있는 미리보기 영상의 것이다(C-13).
+            assert_eq!(sampler.sample(0.0, 0.0), Some(a.stats.center), "{p:?}");
+            assert_ne!(a.aerial, simulate(&s).unwrap().aerial, "{p:?}");
         }
     }
 }

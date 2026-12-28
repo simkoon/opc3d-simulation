@@ -137,3 +137,18 @@ describe("worker의 한 점 읽기", () => {
     ]);
   });
 });
+
+describe("worker의 계산 등급", () => {
+  it.each(["preview", "final"] as const)(
+    "compute 요청의 등급(%s)을 그대로 넘긴다",
+    async (quality) => {
+      const scope = await loadWorker();
+      wasm.compute.mockReturnValue({ ok: false, violations: [] });
+      const scenario = { preset: "l_shape" as const };
+      await scope.onmessage?.({
+        data: { type: "compute", seq: 1, scenario, quality },
+      } as MessageEvent<WorkerRequest>);
+      expect(wasm.compute.mock.calls).toEqual([[scenario, { quality }]]);
+    },
+  );
+});

@@ -129,6 +129,50 @@ describe("WASM compute 대 네이티브", () => {
   });
 });
 
+describe("compute의 계산 등급", () => {
+  const l: Scenario = { preset: "l_shape" };
+
+  it("options가 없거나 등급이 없으면 final이다", () => {
+    for (const options of [undefined, null, {}, { quality: undefined }]) {
+      const { meta } = mustBeOk(compute(l, options));
+      expect(meta.quality).toBe("final");
+      expect(meta.source_points).toBe(1140);
+    }
+  });
+
+  it("느린 패턴의 미리보기는 광원점이 적고 스스로 preview라고 말한다", () => {
+    const low = mustBeOk(compute(l, { quality: "preview" }));
+    expect(low.meta.quality).toBe("preview");
+    expect(low.meta.source_points).toBe(140);
+    expect(low.aerial.length).toBe(mustBeOk(compute(l)).aerial.length);
+  });
+
+  it("줄일 것이 없는 패턴의 미리보기는 final이고 최종과 비트까지 같다", () => {
+    const low = mustBeOk(compute(dense, { quality: "preview" }));
+    const full = mustBeOk(compute(dense));
+    expect(low.meta.quality).toBe("final");
+    expect(low.aerial).toEqual(full.aerial);
+    expect(low.stats).toEqual(full.stats);
+  });
+
+  it("모르는 등급, 모르는 항목, 객체가 아닌 options는 JS 예외다", () => {
+    for (const options of [
+      { quality: "draft" },
+      { quality: null },
+      { quality: "final", cutline: 1 },
+      { source_points: 100000 },
+      "preview",
+      1,
+      [],
+    ]) {
+      expect(
+        () => compute(l, options as object),
+        JSON.stringify(options),
+      ).toThrow();
+    }
+  });
+});
+
 describe("WASM 대 네이티브: 기본값이 아닌 광학", () => {
   interface Entry {
     scenario: Scenario;

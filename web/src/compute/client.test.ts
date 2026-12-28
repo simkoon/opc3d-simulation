@@ -195,6 +195,47 @@ describe("ComputeClient: 한 번에 하나", () => {
   });
 });
 
+describe("ComputeClient: 계산 등급", () => {
+  it("request()의 등급이 워커 메시지에 있고, 주지 않으면 final이다", () => {
+    const { workers, client } = boot();
+    const w = workers[0];
+    client.request({ preset: "l_shape" }, "preview");
+    expect(computeOf(w.posted.at(-1)).quality).toBe("preview");
+    w.emit({ type: "result", seq: 1, result: okFor("l_shape", 0.1) });
+    client.request({ preset: "l_shape" });
+    expect(computeOf(w.posted.at(-1)).quality).toBe("final");
+  });
+
+  it("기다리는 동안 덮어쓴 요청은 마지막의 등급으로 나간다", () => {
+    const { workers, client } = boot();
+    const w = workers[0];
+    client.request({ preset: "l_shape" }, "preview");
+    client.request({ preset: "l_shape", cd_nm: 70 }, "preview");
+    client.request({ preset: "l_shape", cd_nm: 70 }, "final");
+    w.emit({ type: "result", seq: 1, result: okFor("l_shape", 0.1) });
+    expect(w.posted.map((m) => computeOf(m).quality)).toEqual([
+      "preview",
+      "final",
+    ]);
+  });
+
+  it.each(["preview", "final"] as const)(
+    "다시 만든 워커와 retry()는 마지막 요청의 등급(%s)으로 계산한다",
+    (quality) => {
+      const { workers, client } = boot();
+      client.request({ preset: "l_shape" }, quality);
+      workers[0].emit({ type: "fatal", seq: 1, message: "trap" });
+      workers[1].emit({ type: "ready", version: "t", catalog: [], optics });
+      expect(computeOf(workers[1].posted[0]).quality).toBe(quality);
+
+      workers[1].emit({ type: "fatal", seq: 1, message: "trap again" });
+      client.retry();
+      workers[2].emit({ type: "ready", version: "t", catalog: [], optics });
+      expect(computeOf(workers[2].posted[0]).quality).toBe(quality);
+    },
+  );
+});
+
 describe("ComputeClient: ready", () => {
   it("ready 이벤트가 광학 카탈로그를 넘긴다", () => {
     const { workers, factory } = makeFactory();
@@ -257,6 +298,7 @@ describe("ComputeClient: ready 이벤트 안의 요청", () => {
         type: "compute",
         seq: 2,
         scenario: { preset: "dense_ls", pitch_nm: 150 },
+        quality: "final",
       },
     ]);
   });
@@ -466,6 +508,7 @@ describe("ComputeClient: 응답을 다 받은 뒤의 retry()", () => {
     type: "compute",
     seq: 1,
     scenario: { preset: "dense_ls", pitch_nm: 130 },
+    quality: "final",
   };
 
   // 유휴 상태에서 두 번 죽어 engine-crashed가 된 뒤 retry()까지.
@@ -714,7 +757,12 @@ describe("ComputeClient: 한 점 읽기", () => {
     expect(w.posted).toEqual([]);
     w.emit({ type: "ready", version: "t", catalog: [], optics });
     expect(w.posted).toEqual([
-      { type: "compute", seq: 1, scenario: { preset: "dense_ls" } },
+      {
+        type: "compute",
+        seq: 1,
+        scenario: { preset: "dense_ls" },
+        quality: "final",
+      },
     ]);
     w.emit({ type: "result", seq: 1, result: okResult(0.2) });
     client.sample(1, 0);
