@@ -6,5 +6,6 @@
 
 pub mod legacy_abbe;
 pub mod reference_f64;
+pub mod standalone_f64;
 pub mod summary;
 pub mod tolerances;

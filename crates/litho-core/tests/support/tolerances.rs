@@ -47,6 +47,13 @@ pub const F32_VS_F64: f64 = 1e-5;
 /// under the 5e-3 quadrature cap; C-12.
 pub const QUADRATURE_ABS: f64 = 4e-3;
 
+/// Isolated pattern as solved (a long row for the line, a pupil of limited reach for line
+/// end and L shape) against the pattern alone, absolute, clear field = 1, within +-600 nm
+/// of the centre: the limit set for CORE-CR-01, the size of [`QUADRATURE_ABS`], whose
+/// error is part of the difference. A condition over it is a finding, not a reason to
+/// widen it; C-12.
+pub const ISOLATION_ABS: f64 = 4e-3;
+
 /// Mirror symmetry of a centre-symmetric mask, absolute. The D4-closed source
 /// makes the image symmetric in exact arithmetic; what is left is f32 rounding; C-12.
 pub const SYMMETRY_ABS: f64 = 1e-6;
