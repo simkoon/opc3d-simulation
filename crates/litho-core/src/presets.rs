@@ -13,7 +13,7 @@
 
 use crate::error::{LithoError, ParamField, Violation};
 use crate::grid::{DISPLAY_UPSAMPLE, GridSpec};
-use crate::imaging::{BandLimited, Extrema, abbe_aerial};
+use crate::imaging::{BandLimited, Extrema, abbe_aerial, abbe_unit_cell};
 use crate::mask::{Mask, Rect, mask_spectrum, rasterize};
 use crate::optics::{
     OpticalConditions, SOURCE_ANGLES_ISOLATED, SOURCE_ANGLES_PERIODIC, SOURCE_RINGS_ISOLATED,
@@ -892,11 +892,16 @@ fn compute(s: &Scenario) -> Result<Computed, Vec<Violation>> {
         dims,
         cutoff_pitch_nm,
     } = layout(s, &optics)?;
-    let spectrum = mask_spectrum(&mask, &grid, &optics);
-    let aerial = abbe_aerial(&spectrum, &grid, &sources, &optics);
     let (nx, ny) = (grid.nx(), grid.ny());
     // 표시 격자, 기준점 값, 극값은 모두 이 객체 하나에서 나온다(C-13).
-    let band = BandLimited::new(&aerial, nx, ny);
+    let band = if s.preset == PresetId::ContactArray {
+        // 접점 배열은 두 축으로 반복되므로 한 주기만 풀고 계수를 타일로 옮긴다(C-10).
+        let cell = abbe_unit_cell(&mask, &sources, &optics, NA_RANGE.1).map_err(unowned)?;
+        BandLimited::from_unit_cell(&cell.intensity, cell.samples, grid.repeats(), nx, ny)
+    } else {
+        let spectrum = mask_spectrum(&mask, &grid, &optics);
+        BandLimited::new(&abbe_aerial(&spectrum, &grid, &sources, &optics), nx, ny)
+    };
     let display = band.upsample(DISPLAY_UPSAMPLE);
     // The anchor is evaluated on the band-limited interpolant, not on the display grid:
     // bilinear lookup on a 8.9 nm grid would lose about 3% of the modulation.

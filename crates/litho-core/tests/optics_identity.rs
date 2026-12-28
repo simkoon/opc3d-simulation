@@ -1,9 +1,12 @@
 //! 기본 광학의 영상이 Phase 1의 풀이와 비트까지 같은지 본다(D-15).
-//! 규약 C-02(FFT 정규화)와 C-08(퓨필과 광원).
+//! 규약 C-02(FFT 정규화), C-08(퓨필과 광원), C-10(콘택의 한 주기 풀이).
 //!
 //! 커밋한 해시와 비교하지 않는다. rustfft는 CPU마다 다른 SIMD 경로를 고르므로 한 기계의
 //! 해시가 다른 기계에서 다를 수 있다. 옛 풀이(`support/legacy_abbe.rs`)를 같은 기계에서
-//! 함께 돌려 비교한다. 허용오차는 없다. 모든 값은 `f32::to_bits`로 비교한다.
+//! 함께 돌려 비교한다. 풀이 함수의 비교에는 허용오차가 없다. 모든 값을 `f32::to_bits`로
+//! 비교한다. `simulate`의 비교만 콘택 두 시나리오에서 `CELL_ABS` 안이면 통과한다.
+//! `simulate`가 콘택을 한 주기만 풀어 FFT 길이가 타일 풀이와 다르기 때문이다(조사에서
+//! 1.7e-7 이하로 쟀다. 여기의 더 큰 치수에서는 4.2e-7까지 나온다).
 
 mod support;
 
@@ -18,6 +21,10 @@ use litho_core::{
 use support::legacy_abbe::legacy_abbe_aerial;
 
 const O: OpticalConditions = OpticalConditions::ICCAD13;
+/// 셀 풀이와 타일 풀이의 절대 차 상한(clear field = 1). 두 풀이는 FFT 길이가 달라
+/// 비트까지 같지 않다. 조사에서 1.7e-7 이하로 쟀고, `unit_cell`의 네 치수에서는 4.2e-7까지
+/// 나왔다.
+const CELL_ABS: f64 = 1e-6;
 
 /// 비교하는 시나리오: 이름, 프리셋, 피치, CD, 간격.
 type Case = (
@@ -139,14 +146,25 @@ fn simulate_matches_the_legacy_path() {
 
         let out = simulate(&scenario_of(case)).expect("a valid scenario");
         assert_eq!(out.meta.source_points, sources.len(), "{}", case.0);
-        assert_same_bits(case.0, &out.aerial, &display);
-        assert_eq!(
-            out.stats.center.to_bits(),
-            center.to_bits(),
-            "{}: center {:e} vs legacy {center:e}",
-            case.0,
-            out.stats.center
-        );
+        if case.1 == PresetId::ContactArray {
+            assert_eq!(out.aerial.len(), display.len(), "{}", case.0);
+            let worst = out
+                .aerial
+                .iter()
+                .zip(&display)
+                .map(|(&a, &b)| f64::from((a - b).abs()))
+                .fold(f64::from((out.stats.center - center).abs()), f64::max);
+            assert!(worst <= CELL_ABS, "{}: {worst:e}", case.0);
+        } else {
+            assert_same_bits(case.0, &out.aerial, &display);
+            assert_eq!(
+                out.stats.center.to_bits(),
+                center.to_bits(),
+                "{}: center {:e} vs legacy {center:e}",
+                case.0,
+                out.stats.center
+            );
+        }
     }
 }
 
@@ -170,9 +188,8 @@ mod unit_cell {
     use super::*;
     use litho_core::{SourceShape, abbe_unit_cell, source_points};
 
-    /// 셀 풀이와 타일 풀이의 절대 차 상한(clear field = 1). 두 풀이는 FFT 길이가 달라
-    /// 비트까지 같지 않다. 조사에서 1.7e-7 이하로 쟀다.
-    const CELL_ABS: f64 = 1e-6;
+    /// 콘택에서 엔진이 `source_points`에 요청하는 점 수.
+    const ENGINE_POINTS: usize = 768;
     /// `(피치, CD)` nm. 셀 표본 수는 4, 5, 14, 27이다.
     const CONTACTS: [(f64, f64); 4] = [
         (120.0, 60.0),
@@ -243,7 +260,8 @@ mod unit_cell {
                 let s = contact(pitch, cd, &optics);
                 let out = simulate(&s).expect("a valid contact array");
                 let grid = GridSpec::periodic(pitch, &O).unwrap();
-                let sources = source_points(&optics, out.meta.source_points);
+                // `source_points`는 요청한 수의 근처를 준다. 엔진이 요청한 수를 그대로 준다.
+                let sources = source_points(&optics, ENGINE_POINTS);
                 assert_eq!(sources.len(), out.meta.source_points, "{pitch}/{cd} {name}");
                 let mask = mask_of(&s).unwrap();
                 let (display, stats) = tile_solution(&grid, &mask, &optics, &sources);
@@ -272,7 +290,7 @@ mod unit_cell {
         for (pitch, cd) in CONTACTS {
             let grid = GridSpec::periodic(pitch, &O).unwrap();
             let mask = mask_of(&contact(pitch, cd, &O)).unwrap();
-            let sources = source_points(&O, 768);
+            let sources = source_points(&O, ENGINE_POINTS);
             let (display, _) = tile_solution(&grid, &mask, &O, &sources);
             let cell = abbe_unit_cell(&mask, &sources, &O, O.na).unwrap();
             let m = cell.samples;
@@ -298,7 +316,7 @@ mod unit_cell {
 
     #[test]
     fn the_cell_samples_cover_the_intensity_band() {
-        let sources = source_points(&O, 768);
+        let sources = source_points(&O, ENGINE_POINTS);
         for (pitch, samples) in [(60.0, 4), (120.0, 4), (156.0, 5), (480.0, 14), (955.0, 27)] {
             let mask = mask_of(&contact(pitch, pitch / 2.0, &O)).unwrap();
             let cell = abbe_unit_cell(&mask, &sources, &O, O.na).unwrap();

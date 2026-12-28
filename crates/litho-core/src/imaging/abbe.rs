@@ -33,11 +33,16 @@
 //! The image equals the one of the Phase 1 solver bit for bit at the default optics:
 //! `tests/optics_identity.rs` runs both on the same machine
 //! (`solver_matches_the_legacy_bits`, `simulate_matches_the_legacy_path`).
+//!
+//! A pattern that repeats along both axes can be solved on one unit cell instead of the
+//! whole tile ([`abbe_unit_cell`]); `BandLimited::from_unit_cell` carries the result to
+//! the tile (C-10).
 
 use super::fft2::Fft2;
 use super::sample_phase;
-use crate::grid::GridSpec;
-use crate::mask::Spectrum;
+use crate::error::LithoError;
+use crate::grid::{GridSpec, TileKind, smooth_ceil};
+use crate::mask::{Mask, Spectrum, mask_spectrum};
 use crate::optics::{OpticalConditions, PhaseTable, SourcePoint, pupil_contains};
 use rustfft::num_complex::Complex32;
 
@@ -228,6 +233,52 @@ pub fn abbe_aerial(
             image
         }
     }
+}
+
+/// The aerial image of one unit cell, `samples` x `samples`, `[iy][ix]` row-major with
+/// pixel-centre samples relative to the cell centre (C-04).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct CellImage {
+    /// Samples along each side.
+    pub samples: usize,
+    /// Intensity, clear field = 1.0.
+    pub intensity: Vec<f32>,
+}
+
+/// Samples along a cell side of length `pitch_nm`: `floor(4 NA P / lambda) + 1`, at least
+/// 4, rounded up to a length the FFT handles well.
+///
+/// The field is band-limited to `NA/lambda`, so the intensity has no frequency above
+/// `2 NA/lambda` and `floor(2 NA P / lambda)` harmonics on each side hold all of it.
+fn cell_samples(pitch_nm: f64, na: f64, lambda_nm: f64) -> usize {
+    let n = (4.0 * na * pitch_nm / lambda_nm).floor() as usize + 1;
+    smooth_ceil(n.max(4))
+}
+
+/// Aerial image of one unit cell of the pattern that repeats `mask`'s cell (C-10).
+///
+/// `grid_na` sets the number of samples and is the upper NA bound, as for the tile grid,
+/// so the cell does not change with the NA; the spectrum and the solver use `optics`.
+/// The result is not bit for bit the tile solution: the transforms are shorter.
+///
+/// # Errors
+///
+/// The error of [`GridSpec::new`] if the cell needs more samples than a grid may have.
+pub fn abbe_unit_cell(
+    mask: &Mask,
+    sources: &[SourcePoint],
+    optics: &OpticalConditions,
+    grid_na: f64,
+) -> Result<CellImage, LithoError> {
+    let (cx, cy) = mask.cell_nm();
+    let samples = cell_samples(cx.max(cy), grid_na, optics.lambda_nm);
+    let grid = GridSpec::new(cx, cy, samples, samples, TileKind::Periodic, optics)?;
+    let spectrum = mask_spectrum(mask, &grid, optics);
+    Ok(CellImage {
+        samples,
+        intensity: abbe_aerial(&spectrum, &grid, sources, optics),
+    })
 }
 
 #[cfg(test)]

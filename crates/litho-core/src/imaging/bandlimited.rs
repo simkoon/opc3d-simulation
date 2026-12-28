@@ -414,6 +414,51 @@ impl BandLimited {
         Self { nx, ny, c }
     }
 
+    /// 한 주기 `m` x `m` 영상에서, 그것이 `repeats`번 반복하는 `nx` x `ny` 타일 영상의
+    /// 스펙트럼을 만든다(C-10). 타일 격자의 영상을 [`new`](Self::new)에 준 것과 같은
+    /// 객체가 된다.
+    ///
+    /// 셀의 고조파 `k`는 타일 지수 `k·repeats`에 놓이고 나머지는 0이다. 셀과 타일은
+    /// 둘 다 픽셀 중심에서 표본을 잡지만(C-04) 픽셀 크기가 달라 위치가 다르다. 그래서
+    /// 셀의 표본 위상을 되돌리고 타일의 것을 곱한다. 짝수 표본의 Nyquist 지수는 버린다.
+    /// 타일 격자의 대역 밖에 놓이는 고조파도 버린다. 셀의 표본 수가 세기의 대역보다
+    /// 많을 때 생기며 값은 반올림 수준이다.
+    ///
+    /// # Panics
+    ///
+    /// `cell.len() != m * m`이면 panic한다.
+    pub fn from_unit_cell(
+        cell: &[f32],
+        m: usize,
+        repeats: (usize, usize),
+        nx: usize,
+        ny: usize,
+    ) -> Self {
+        let small = Self::new(cell, m, m);
+        let mut c = vec![Complex32::new(0.0, 0.0); nx * ny];
+        let (hx, hy) = small.half_band();
+        let (rx, ry) = (repeats.0 as i64, repeats.1 as i64);
+        let (tx_max, ty_max) = (((nx - 1) / 2) as i64, ((ny - 1) / 2) as i64);
+        // 지수 1에서 타일 표본 위상과 셀 표본 위상의 차.
+        let turn = |r: i64, n: usize| {
+            std::f64::consts::PI * (r as f64 * (1.0 / n as f64 - 1.0) - (1.0 / m as f64 - 1.0))
+        };
+        let (wx, wy) = (turn(rx, nx), turn(ry, ny));
+        for ky in -hy..=hy {
+            for kx in -hx..=hx {
+                let (tx, ty) = (kx * rx, ky * ry);
+                if tx.abs() > tx_max || ty.abs() > ty_max {
+                    continue;
+                }
+                let ang = wx * kx as f64 + wy * ky as f64;
+                let ph = Complex32::new(ang.cos() as f32, ang.sin() as f32);
+                c[ty.rem_euclid(ny as i64) as usize * nx + tx.rem_euclid(nx as i64) as usize] =
+                    small.coefficient(kx, ky) * ph;
+            }
+        }
+        Self { nx, ny, c }
+    }
+
     /// 대역 안 부호 있는 지수의 최댓값 `(hx, hy)`. 짝수 격자의 Nyquist는 빠진다.
     fn half_band(&self) -> (i64, i64) {
         (((self.nx - 1) / 2) as i64, ((self.ny - 1) / 2) as i64)
