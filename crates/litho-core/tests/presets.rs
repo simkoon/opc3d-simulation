@@ -509,6 +509,161 @@ fn in_range_scenario(preset: PresetId, a: f64, b: f64) -> Scenario {
     s
 }
 
+/// 컨트롤 하나에 넣는 값. 대부분은 범위 안(양 끝 포함)이라 풀이까지 간다.
+#[derive(Clone, Copy, Debug)]
+enum Pick {
+    /// 비워 둔다.
+    Empty,
+    /// 범위를 0에서 1로 볼 때의 자리.
+    Inside(f64),
+    Low,
+    High,
+    /// 임의의 f64. NaN, 무한대, 비정규 수도 나온다.
+    Any(f64),
+}
+
+fn pick() -> impl Strategy<Value = Pick> {
+    prop_oneof![
+        3 => Just(Pick::Empty),
+        6 => (0.0f64..1.0).prop_map(Pick::Inside),
+        3 => Just(Pick::Low),
+        3 => Just(Pick::High),
+        1 => proptest::num::f64::ANY.prop_map(Pick::Any),
+    ]
+}
+
+impl Pick {
+    fn value(self, min: f64, max: f64) -> Option<f64> {
+        match self {
+            Pick::Empty => None,
+            Pick::Inside(t) => Some((min + t * (max - min)).clamp(min, max)),
+            Pick::Low => Some(min),
+            Pick::High => Some(max),
+            Pick::Any(v) => Some(v),
+        }
+    }
+}
+
+/// `limit`보다 작은 가장 큰 f64. 서로 순서가 있는 두 값이 맞닿는 자리다.
+fn just_below(limit: f64) -> f64 {
+    f64::from_bits(limit.to_bits() - 1)
+}
+
+/// 앞의 값이 범위 안이면 그 바로 아래까지, 아니면 자기 범위의 끝까지.
+fn upper(own_max: f64, limit: Option<f64>, limit_range: (f64, f64)) -> f64 {
+    match limit {
+        Some(l) if l >= limit_range.0 && l <= limit_range.1 => own_max.min(just_below(l)),
+        _ => own_max,
+    }
+}
+
+fn any_preset() -> impl Strategy<Value = PresetId> {
+    proptest::sample::select(ALL.to_vec())
+}
+
+/// 프리셋이 쓰지 않는 칸에도 값을 넣는다. 그 값은 읽히지 않아야 한다.
+fn any_dimensions() -> impl Strategy<Value = Scenario> {
+    (any_preset(), pick(), pick(), pick()).prop_map(|(preset, p, c, g)| {
+        let range = |f: ParamField| {
+            info(preset)
+                .controls
+                .iter()
+                .find(|s| s.field == f)
+                .map_or((0.0, 500.0), |s| (s.min, s.max))
+        };
+        let pitch_range = range(ParamField::Pitch);
+        let pitch = p.value(pitch_range.0, pitch_range.1);
+        let (cd_min, cd_max) = range(ParamField::Cd);
+        let cd_max = if fields(preset).contains(&ParamField::Pitch) {
+            upper(cd_max, pitch, pitch_range)
+        } else {
+            cd_max
+        };
+        let (gap_min, gap_max) = range(ParamField::Gap);
+        scenario(
+            preset,
+            pitch,
+            c.value(cd_min, cd_max),
+            g.value(gap_min, gap_max),
+        )
+    })
+}
+
+/// 형태가 읽지 않는 칸에도 값을 넣는다.
+fn any_optics() -> impl Strategy<Value = Scenario> {
+    let shapes: Vec<SourceShape> = optics_catalog().shapes.iter().map(|s| s.id).collect();
+    (
+        any_preset(),
+        proptest::sample::select(shapes),
+        [pick(), pick(), pick(), pick(), pick(), pick()],
+    )
+        .prop_map(|(preset, shape, [out, inner, angle, na, defocus, dose])| {
+            let range = |f: ParamField| {
+                optics_catalog()
+                    .shapes
+                    .iter()
+                    .flat_map(|s| s.controls.clone())
+                    .find(|c| c.field == f)
+                    .map(|c| (c.min, c.max))
+                    .expect("an optical control")
+            };
+            let of = |p: Pick, f: ParamField| p.value(range(f).0, range(f).1);
+            let sigma_out = of(out, ParamField::SigmaOut);
+            let (in_min, in_max) = range(ParamField::SigmaIn);
+            let in_max = upper(in_max, sigma_out, range(ParamField::SigmaOut));
+            Scenario {
+                optics: OpticsInput {
+                    shape: Some(shape),
+                    sigma_out,
+                    sigma_in: inner.value(in_min, in_max),
+                    pole_angle: of(angle, ParamField::PoleAngle),
+                    na: of(na, ParamField::Na),
+                    defocus: of(defocus, ParamField::Defocus),
+                    dose: of(dose, ParamField::Dose),
+                },
+                ..Scenario::of(preset)
+            }
+        })
+}
+
+/// 치수와 NA를 함께 바꾼다.
+fn any_dimensions_and_na() -> impl Strategy<Value = Scenario> {
+    (any_dimensions(), any_optics()).prop_map(|(s, o)| Scenario {
+        optics: OpticsInput {
+            na: o.optics.na,
+            ..Default::default()
+        },
+        ..s
+    })
+}
+
+/// 거절된 입력은 풀이에 닿지 않으므로, 아래 성질 테스트의 입력은 대부분 받아들여져야 한다.
+/// 거절되는 것도 있어야 한다.
+#[test]
+fn most_generated_scenarios_reach_the_solver() {
+    use proptest::strategy::ValueTree;
+    use proptest::test_runner::TestRunner;
+    fn accepted(strategy: impl Strategy<Value = Scenario>) -> f64 {
+        const N: usize = 1000;
+        let mut runner = TestRunner::deterministic();
+        let count = (0..N)
+            .filter(|_| {
+                let s = strategy.new_tree(&mut runner).expect("a value").current();
+                validate(&s).is_empty()
+            })
+            .count();
+        count as f64 / N as f64
+    }
+    for (name, share) in [
+        ("dimensions", accepted(any_dimensions())),
+        ("optics", accepted(any_optics())),
+        ("dimensions and NA", accepted(any_dimensions_and_na())),
+    ] {
+        println!("accepted, {name}: {share}");
+        assert!((0.5..0.95).contains(&share), "{name}: {share}");
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(16))]
 
@@ -552,13 +707,7 @@ proptest! {
     }
 
     #[test]
-    fn no_preset_panics_on_arbitrary_numbers(
-        which in 0usize..5,
-        p in prop_oneof![any::<f64>(), 0.0f64..1100.0],
-        c in prop_oneof![any::<f64>(), 0.0f64..900.0],
-        g in prop_oneof![any::<f64>(), 0.0f64..500.0],
-    ) {
-        let s = scenario(ALL[which], Some(p), Some(c), Some(g));
+    fn no_preset_panics_on_arbitrary_numbers(s in any_dimensions()) {
         let v = validate(&s);
         match simulate(&s) {
             Ok(_) => prop_assert!(v.is_empty()),
@@ -1014,34 +1163,7 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(32))]
 
     #[test]
-    fn no_preset_panics_on_an_arbitrary_illumination(
-        which in 0usize..5,
-        shape in prop_oneof![
-            Just(SourceShape::Conventional),
-            Just(SourceShape::Annular),
-            Just(SourceShape::DipoleX),
-            Just(SourceShape::DipoleY),
-            Just(SourceShape::Cquad),
-            Just(SourceShape::Quasar),
-        ],
-        sigma_out in optical(0.3..=0.95),
-        sigma_in in optical(0.0..=0.9),
-        pole_angle in optical(15.0..=90.0),
-        defocus in optical(-200.0..=200.0),
-        dose in optical(0.5..=1.5),
-    ) {
-        let s = Scenario {
-            optics: OpticsInput {
-                shape: Some(shape),
-                sigma_out,
-                sigma_in,
-                pole_angle,
-                na: None,
-                defocus,
-                dose,
-            },
-            ..Scenario::of(ALL[which])
-        };
+    fn no_preset_panics_on_an_arbitrary_illumination(s in any_optics()) {
         let v = validate(&s);
         match simulate(&s) {
             Ok(out) => {
@@ -1138,34 +1260,11 @@ mod defocus {
     }
 }
 
-/// 비움, 범위 안의 값, 임의의 f64.
-fn optical(range: std::ops::RangeInclusive<f64>) -> impl Strategy<Value = Option<f64>> {
-    prop_oneof![
-        Just(None),
-        range.prop_map(Some),
-        proptest::num::f64::ANY.prop_map(Some),
-    ]
-}
-
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(32))]
 
     #[test]
-    fn no_preset_panics_on_an_arbitrary_na(
-        which in 0usize..5,
-        pitch in prop_oneof![proptest::num::f64::ANY, 100.0f64..400.0],
-        cd in prop_oneof![proptest::num::f64::ANY, 10.0f64..90.0],
-        na in prop_oneof![proptest::num::f64::ANY, 0.6f64..=1.35],
-    ) {
-        let s = Scenario {
-            pitch_nm: Some(pitch),
-            cd_nm: Some(cd),
-            optics: OpticsInput {
-                na: Some(na),
-                ..Default::default()
-            },
-            ..Scenario::of(ALL[which])
-        };
+    fn no_preset_panics_on_an_arbitrary_na(s in any_dimensions_and_na()) {
         let v = validate(&s);
         match simulate(&s) {
             Ok(_) => prop_assert!(v.is_empty()),
