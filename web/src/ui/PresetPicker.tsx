@@ -40,7 +40,12 @@ export function PresetPicker() {
       aria-labelledby="preset-title"
       className="flash flex flex-col gap-1 [--flash-inset:-4px] [--flash-radius:4px]"
     >
-      <h2 id="preset-title" className="m-0 text-body font-semibold">
+      {/* 링크 알림의 버튼이 사라질 때 포커스를 옮겨 오는 곳이다. */}
+      <h2
+        id="preset-title"
+        tabIndex={-1}
+        className={`m-0 text-body font-semibold ${focusRing}`}
+      >
         {t("preset.group")}
       </h2>
       {!catalog ? (

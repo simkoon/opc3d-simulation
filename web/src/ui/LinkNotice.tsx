@@ -12,6 +12,17 @@ const MESSAGES: Record<LinkNoticeKind, Extract<Key, `link.${string}`>> = {
 };
 
 /**
+ * 누른 버튼은 알림과 함께 사라진다. 버튼에 포커스가 있었으면 바로 다음 묶음(패턴 선택)의 제목으로
+ * 옮긴다. 엔진이 멈춘 화면에도 있는 자리다. 마우스로 눌러 포커스가 다른 곳에 있으면 건드리지 않는다.
+ */
+function leaveNotice(button: HTMLButtonElement): void {
+  if (document.activeElement !== button) return;
+  document
+    .querySelector<HTMLElement>("#preset-title")
+    ?.focus({ preventScroll: true });
+}
+
+/**
  * 단계 띠와 본문 사이의 알림 한 줄(02-UI-SPEC "잘못된 링크"). 닫을 때까지 남는다. 알림이 읽히도록
  * status 영역은 늘 두고 글자만 넣는다. 알림이 없으면 높이를 차지하지 않는다.
  */
@@ -41,7 +52,10 @@ export function LinkNotice() {
           <button
             type="button"
             data-testid="link-open-default"
-            onClick={openDefault}
+            onClick={(e) => {
+              leaveNotice(e.currentTarget);
+              openDefault();
+            }}
             className={`press h-11 shrink-0 cursor-pointer rounded-sm border border-line-control bg-panel px-2 py-0 text-body text-ink hover:bg-raised compact:h-7 ${focusRing}`}
           >
             {t("link.open_default")}
@@ -51,7 +65,10 @@ export function LinkNotice() {
           <button
             type="button"
             aria-label={t("notice.close")}
-            onClick={close}
+            onClick={(e) => {
+              leaveNotice(e.currentTarget);
+              close();
+            }}
             className={`press inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-sm border-0 bg-transparent p-0 text-ink hover:bg-panel compact:size-7 ${focusRing}`}
           >
             <CloseIcon />

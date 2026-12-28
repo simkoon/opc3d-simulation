@@ -314,6 +314,44 @@ test.describe("잘못된 링크", () => {
     await expect.poll(() => param(page, "na")).toBe("1.35");
   });
 
+  test("(7b) 알림의 버튼을 키보드로 누르면 포커스가 바로 다음 묶음의 제목으로 간다", async ({
+    page,
+  }) => {
+    const title = page.locator("#preset-title");
+    await page.goto("./?p=nope");
+    await expect(notice(page)).toBeVisible();
+    await page.getByRole("button", { name: ko["notice.close"] }).focus();
+    await page.keyboard.press("Enter");
+    await expect(notice(page)).toHaveCount(0);
+    await expect(title).toBeFocused();
+    // 이어서 Tab을 누르면 알림 다음에 있던 패턴 선택이다.
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("preset-radio-dense_ls")).toBeFocused();
+
+    await page.goto("./?na=2");
+    const button = page.getByTestId("link-open-default");
+    await expect(button).toBeVisible();
+    await button.focus();
+    await page.keyboard.press("Enter");
+    await expect(notice(page)).toHaveCount(0);
+    await expect(title).toBeFocused();
+  });
+
+  test("(7c) 알림의 버튼에 포커스가 없었으면 옮기지 않는다", async ({
+    page,
+  }) => {
+    await page.goto("./?p=nope");
+    await expect(notice(page)).toBeVisible();
+    const input = page.getByTestId("control-cd-input");
+    await input.focus();
+    // 눌러도 포커스를 받지 않는 브라우저(Safari)와 같다.
+    await page
+      .getByRole("button", { name: ko["notice.close"] })
+      .evaluate((b) => (b as HTMLButtonElement).click());
+    await expect(notice(page)).toHaveCount(0);
+    await expect(input).toBeFocused();
+  });
+
   test("(8) 모르는 항목: 빼고 나머지 값으로 계산하며 항목은 주소에 남는다", async ({
     page,
   }) => {
