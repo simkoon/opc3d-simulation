@@ -6,7 +6,7 @@ import { useSimStore, useView } from "../store/simStore";
 import { Minimap } from "./Minimap";
 import { focusRing } from "./ParamRow";
 
-const itemClass = `press h-11 min-w-11 cursor-pointer border border-line-control bg-panel px-4 py-0 text-body font-semibold text-ink hover:bg-raised data-[state=on]:border-accent data-[state=on]:bg-accent data-[state=on]:text-on-accent data-[state=on]:hover:bg-accent motion-reduce:data-[state=on]:active:text-ink compact:h-7 ${focusRing}`;
+const itemClass = `press h-11 min-w-11 cursor-pointer border border-line-control bg-panel px-4 py-0 text-body font-semibold text-ink hover:bg-raised data-[state=on]:border-accent data-[state=on]:bg-accent data-[state=on]:text-on-accent data-[state=on]:hover:bg-accent compact:h-7 ${focusRing}`;
 
 /**
  * 본문 맨 위의 한 줄. 두 패널이 공유하는 표시 영역을 바꾼다(관심 영역 또는 계산 타일 전체).

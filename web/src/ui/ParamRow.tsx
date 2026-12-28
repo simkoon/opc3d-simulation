@@ -61,11 +61,16 @@ export function ParamRowSkeleton({
   return (
     <div data-testid={testId} aria-hidden="true" className="flex flex-col">
       {Array.from({ length: rows }, (_, i) => (
-        // 자리 막대는 순서가 바뀌지 않고 상태가 없다.
+        // 자리 막대는 순서가 바뀌지 않고 상태가 없다. 줄의 높이는 실제 줄과 같고, 막대는 줄보다
+        // 얇아 이웃 줄과 붙지 않는다.
         // biome-ignore lint/suspicious/noArrayIndexKey: 막대에는 id가 없다
         <div key={i} className="flex flex-col gap-1">
-          <div className="h-4 w-24 rounded-sm bg-panel" />
-          <div className="h-11 w-full rounded-sm bg-panel compact:h-6" />
+          <div className="flex h-4 items-center">
+            <div className="h-3 w-24 rounded-sm bg-panel" />
+          </div>
+          <div className="flex h-11 items-center compact:h-6">
+            <div className="h-4 w-full rounded-sm bg-panel" />
+          </div>
         </div>
       ))}
     </div>
@@ -121,8 +126,8 @@ export function ParamRow({
           value={[sliderValue(value, spec.min, spec.max)]}
           onValueChange={([v]) => onChange(v)}
         >
-          <Slider.Track className="relative h-1 grow rounded-full bg-line-control">
-            <Slider.Range className="absolute h-full rounded-full bg-accent" />
+          <Slider.Track className="relative h-1 grow rounded-full bg-line-control forced-colors:bg-[CanvasText]">
+            <Slider.Range className="absolute h-full rounded-full bg-accent forced-colors:bg-[Highlight]" />
           </Slider.Track>
           <Slider.Thumb
             aria-label={

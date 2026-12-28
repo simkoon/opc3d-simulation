@@ -204,7 +204,7 @@ export function Heatmap({
       {view && barNm > 0 && (
         <div
           data-testid={scalebarTestId}
-          className="pointer-events-none absolute bottom-2 left-2 flex items-center gap-2 bg-overlay-chip px-2 py-1 text-label font-semibold text-overlay-line"
+          className="pointer-events-none absolute bottom-2 left-2 flex items-center gap-2 bg-overlay-chip px-2 py-1 text-label font-semibold text-overlay-line forced-color-adjust-none"
         >
           <span
             aria-hidden="true"

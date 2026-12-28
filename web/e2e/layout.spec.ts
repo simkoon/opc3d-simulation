@@ -325,3 +325,57 @@ test("(17) 광학 조건 구역은 본문 맨 아래의 두 열이고 입력 요
     page.getByTestId("conditions-panel").locator("input, button"),
   ).toHaveCount(0);
 });
+
+/** 요소를 누른 채의 transform을 읽고, 누름이 동작이 되지 않게 밖에서 뗀다. */
+async function transformWhilePressed(page: Page, testId: string) {
+  const b = await box(page, testId);
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  const target = page.getByTestId(testId);
+  // 전환(100ms)이 끝날 때까지 기다린다.
+  await expect
+    .poll(() => target.evaluate((el) => el.getAnimations().length))
+    .toBe(0);
+  const value = await target.evaluate((el) => getComputedStyle(el).transform);
+  await page.mouse.move(2, 2);
+  await page.mouse.up();
+  return value;
+}
+
+test("(18) 누르면 0.96으로 눌리고 aria-disabled와 움직임 줄이기에서는 눌리지 않는다", async ({
+  page,
+}) => {
+  const pressed = "matrix(0.96, 0, 0, 0.96, 0, 0)";
+  for (const id of ["view-full", "preset-radio-iso_line"]) {
+    expect(await transformWhilePressed(page, id), id).toBe(pressed);
+  }
+  expect(await transformWhilePressed(page, "controls-reset")).toBe("none");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  expect(await transformWhilePressed(page, "view-full")).toBe("none");
+});
+
+test("(19) 강제 색 모드에서 선택 테두리와 슬라이더 트랙이 남는다", async ({
+  page,
+}) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  await expect(page.getByTestId("preset-radio-dense_ls")).toHaveCSS(
+    "border-top-width",
+    "2px",
+  );
+  await expect(page.getByTestId("view-roi")).toHaveCSS(
+    "border-top-width",
+    "2px",
+  );
+  // 트랙과 채워진 구간이 바탕과 같은 색이 되면 슬라이더가 사라진다.
+  const colors = await page.getByTestId("control-cd-slider").evaluate((el) => {
+    const bg = (e: Element) => getComputedStyle(e).backgroundColor;
+    const track = el.firstElementChild as Element;
+    return {
+      canvas: bg(document.body),
+      track: bg(track),
+      range: bg(track.firstElementChild as Element),
+    };
+  });
+  expect(colors.track).not.toBe(colors.canvas);
+  expect(colors.range).not.toBe(colors.canvas);
+});

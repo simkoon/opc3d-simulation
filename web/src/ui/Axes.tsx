@@ -8,8 +8,9 @@ export type PanelId = "mask" | "aerial";
 /** 눈금선이 플롯 바깥쪽으로 나가는 길이(px) */
 const TICK_LENGTH_PX = 4;
 /** y축 영역의 너비와 x축 영역의 높이(px). 레이아웃은 PlotPanel이 같은 값으로 잡는다. */
-export const Y_AXIS_WIDTH_PX = 56;
-export const X_AXIS_HEIGHT_PX = 48;
+export const Y_AXIS_WIDTH_PX = 48;
+/** 눈금 16px + 축 제목 16px */
+export const X_AXIS_HEIGHT_PX = 32;
 
 // 눈금 위치는 플롯 한 변에 대한 백분율이다. 플롯은 CSS로 크기가 바뀌지만 축 SVG는 같은 폭(높이)을
 // 가지므로 측정 없이 같은 비율로 놓인다.
@@ -48,7 +49,7 @@ export function AxisX({ panel, view }: AxisProps) {
               <text
                 data-tick={v}
                 x={x}
-                y={TICK_LENGTH_PX + 14}
+                y={TICK_LENGTH_PX + 10}
                 textAnchor="middle"
                 fill="currentColor"
                 className="text-label"
@@ -68,6 +69,7 @@ export function AxisX({ panel, view }: AxisProps) {
 
 /**
  * 플롯 왼쪽의 y축. 위쪽이 +y다. 축 제목은 플롯 위쪽의 빈 줄에 가로로 둔다(회전하지 않는다).
+ * 맨 위 눈금 숫자의 위 절반이 그 줄에 걸리므로 제목은 4px 더 올린다.
  * 이 요소는 플롯과 같은 높이이고, 제목은 요소 위쪽 바깥에 놓인다.
  */
 export function AxisY({ panel, view }: AxisProps) {
@@ -78,7 +80,7 @@ export function AxisY({ panel, view }: AxisProps) {
       data-testid={`axis-y-${panel}`}
       className="absolute inset-0 text-label text-ink-secondary"
     >
-      <span className="absolute -top-6 right-0 font-semibold">
+      <span className="absolute -top-5 right-0 font-semibold">
         {t("axis.y")}
       </span>
       <svg

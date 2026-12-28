@@ -17,12 +17,13 @@ const tiles = [
   { key: "center", label: "stats.center" },
 ] as const;
 
+/** 바탕 없이 1px 세로선으로 나눈 세 칸과 그 아래의 기준 줄 하나. */
 export function Stats({ stats, stale, preset }: StatsProps) {
   return (
-    <div className="flex flex-col gap-2">
-      <div className="grid grid-cols-3 gap-2">
+    <div className="flex flex-col gap-1">
+      <div className="grid grid-cols-3 divide-x divide-line">
         {tiles.map(({ key, label }) => (
-          <div key={key} className="bg-panel px-4 py-2">
+          <div key={key} className="flex min-w-0 flex-col gap-1 px-2">
             <div className="text-label font-semibold text-ink-secondary">
               {t(label)}
             </div>
@@ -37,20 +38,18 @@ export function Stats({ stats, stale, preset }: StatsProps) {
           </div>
         ))}
       </div>
-      <div className="flex justify-between gap-2 text-label text-ink-secondary">
+      {/* 넓을 때는 한 줄이고 좁으면 줄을 바꾼다. */}
+      <div className="flex min-h-4 flex-wrap items-center justify-between gap-x-2 text-label text-ink-secondary">
         <span>{t("stats.scope")}</span>
         {stale && stats && (
           <span data-testid="stats-stale">{t("stats.stale")}</span>
         )}
+        {preset && (
+          <p data-testid="stats-anchor" className="m-0">
+            {t("stats.anchor", { anchor: presetAnchor(preset) })}
+          </p>
+        )}
       </div>
-      {preset && (
-        <p
-          data-testid="stats-anchor"
-          className="m-0 text-label text-ink-secondary"
-        >
-          {t("stats.anchor", { anchor: presetAnchor(preset) })}
-        </p>
-      )}
     </div>
   );
 }

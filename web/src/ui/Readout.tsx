@@ -9,7 +9,7 @@ import { getMask, useReadCursor, useSimStore } from "../store/simStore";
 import type { PanelId } from "./Axes";
 
 /**
- * 패널 아래의 읽기값 줄(높이 24px 고정). 떠다니는 툴팁은 만들지 않는다(D-04).
+ * 패널 아래의 읽기값 줄(높이 20px 고정). 떠다니는 툴팁은 만들지 않는다(D-04).
  * 강도는 워커가 통계와 같은 대역 제한 보간으로 읽은 값이고(C-13), 투과율은 마스크 래스터의 양선형
  * 보간이다. 계산되지 않음 상태에서는 흐려진 옛 값을 읽지 않는다.
  */
@@ -57,7 +57,7 @@ export function Readout({ panel }: { panel: PanelId }) {
       data-testid={`readout-${panel}`}
       aria-live={focused ? "polite" : "off"}
       aria-atomic="true"
-      className="flex h-6 items-center text-label text-ink-secondary"
+      className="flex h-5 items-center text-label text-ink-secondary"
     >
       {text}
     </div>

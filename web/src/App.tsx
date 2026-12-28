@@ -55,7 +55,6 @@ export function App() {
   const reason = notComputed ? violationMessage(violations[0], specs) : "";
 
   // 상태 슬롯: 재계산은 150ms 뒤에만, 첫 계산 전의 상태는 바로 보인다.
-  const computingText = t("status.computing");
   const slot =
     showComputing || status === "computing-first" ? (
       <span
@@ -63,12 +62,14 @@ export function App() {
         className="flex items-center gap-1 text-label text-ink-secondary"
       >
         <Spinner />
-        {computingText}
+        {t("status.computing")}
       </span>
-    ) : status === "engine-loading" ? (
-      <span className="text-label text-ink-secondary">
-        {t("status.loading_engine")}
-      </span>
+    ) : null;
+
+  // 엔진을 불러오는 동안에는 두 플롯 안에 그 사실을 적는다. 상태 슬롯에는 들어가지 않는 길이다.
+  const loading =
+    status === "engine-loading" ? (
+      <p className="m-0">{t("status.loading_engine")}</p>
     ) : null;
 
   const fieldErrors = buildFieldErrors(violations);
@@ -82,16 +83,18 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-page text-body text-ink">
-      <header className="bg-page">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-4 min-[900px]:px-6">
-          <div>
+      {/* 촘촘할 때 한 줄 40px. 좁거나 터치면 버튼 줄이 제목 아래로 내려간다. */}
+      <header className="border-b border-line bg-page compact:h-10">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-4 px-4 py-1 compact:h-full compact:flex-nowrap compact:py-0">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-4">
             <h1
               data-testid="app-title"
               className="m-0 text-heading font-semibold"
             >
               {t("app.title")}
             </h1>
-            <p className="m-0 text-body text-ink-secondary">
+            {/* 900~1279px에서는 부제를 숨긴다(UI-SPEC). */}
+            <p className="m-0 text-body text-ink-secondary min-[900px]:max-xl:hidden">
               {t("app.subtitle")}
             </p>
           </div>
@@ -103,15 +106,17 @@ export function App() {
         {announcement}
       </p>
 
-      {/* 반응형(UI-SPEC): 1280px 이상은 사이드바 320px + 본문, 900~1279px은 사이드바가 본문 위의 가로 띠
-          (왼쪽 패턴 선택, 오른쪽 치수와 그 아래 광학), 900px 미만은 한 열. 페이지는 최대 1440px에 가운데 정렬이다. */}
-      <main className="mx-auto flex max-w-[1440px] flex-col gap-6 px-4 py-6 min-[900px]:px-6 xl:flex-row xl:gap-8">
-        <aside className="grid w-full max-w-[480px] grid-cols-1 gap-6 min-[900px]:max-w-none min-[900px]:grid-cols-2 min-[900px]:items-start xl:flex xl:w-80 xl:shrink-0 xl:flex-col">
-          <PresetPicker />
-          <div className="flex min-w-0 flex-col gap-6">
+      {/* 반응형(UI-SPEC): 1280px 이상은 사이드바 320px + 본문, 900~1279px은 사이드바가 본문 위의 두 열
+          (왼쪽 패턴 선택과 치수, 오른쪽 광학), 900px 미만은 한 열. 페이지는 최대 1440px에 가운데 정렬이다. */}
+      <main className="mx-auto flex max-w-[1440px] flex-col gap-4 px-4 pt-2 pb-8 max-[900px]:max-w-[600px] xl:flex-row">
+        {/* 1280px 이상에서는 화면에 붙어 따라온다. 길어지면 사이드바만 스크롤한다. 4px 안쪽 여유(p-1)는
+            포커스 링 자리이고 -m-1이 상쇄해 내용 폭은 320px다. */}
+        <aside className="grid w-full min-w-0 grid-cols-1 gap-4 min-[900px]:grid-cols-2 min-[900px]:items-start xl:sticky xl:top-1 xl:-m-1 xl:flex xl:max-h-[calc(100dvh-8px)] xl:w-[328px] xl:shrink-0 xl:flex-col xl:items-stretch xl:self-start xl:overflow-y-auto xl:p-1">
+          <div className="flex min-w-0 flex-col gap-4">
+            <PresetPicker />
             <Controls fieldErrors={fieldErrors} />
-            <OpticsControls fieldErrors={fieldErrors} />
           </div>
+          <OpticsControls fieldErrors={fieldErrors} />
         </aside>
 
         {failed || crashed ? (
@@ -121,11 +126,11 @@ export function App() {
             onRetry={retryEngine}
           />
         ) : (
-          <div className="flex w-full min-w-0 flex-col gap-6">
+          <div className="flex w-full min-w-0 flex-col gap-2">
             <ViewToolbar />
             {/* 마스크(왼쪽)와 aerial(오른쪽)은 같은 틀, 같은 플롯 크기로 나란히 놓는다(D-01).
                 900px 미만에서는 세로로 쌓고, 툴바는 그래도 패널 위에 한 번만 온다. */}
-            <div className="grid w-full min-w-0 grid-cols-1 gap-6 min-[900px]:grid-cols-2">
+            <div className="grid w-full min-w-0 grid-cols-1 gap-2 min-[900px]:grid-cols-2 min-[900px]:gap-4">
               <PlotPanel
                 panel="mask"
                 view={view}
@@ -154,6 +159,7 @@ export function App() {
                         />
                       ) : null
                     }
+                    empty={loading}
                   />
                 }
                 below={<MaskFacts tone={meta?.tone ?? null} />}
@@ -185,7 +191,8 @@ export function App() {
                       ) : null
                     }
                     empty={
-                      notComputed ? (
+                      loading ??
+                      (notComputed ? (
                         <>
                           <p className="m-0 font-semibold text-ink">
                             {t("empty.heading")}
@@ -194,7 +201,7 @@ export function App() {
                         </>
                       ) : (
                         <p className="m-0">{t("empty.initial")}</p>
-                      )
+                      ))
                     }
                   />
                 }

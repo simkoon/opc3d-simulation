@@ -6,8 +6,14 @@ import { t } from "../i18n/t";
 import { AERIAL_DISPLAY_MAX } from "../render/lut";
 import { tileRectInPlot, type View, type ViewMeta } from "../render/view";
 import { useSimStore } from "../store/simStore";
-import { AxisX, AxisY, type PanelId, X_AXIS_HEIGHT_PX } from "./Axes";
-import { Legend } from "./Legend";
+import {
+  AxisX,
+  AxisY,
+  type PanelId,
+  X_AXIS_HEIGHT_PX,
+  Y_AXIS_WIDTH_PX,
+} from "./Axes";
+import { LEGEND_WIDTH_PX, Legend } from "./Legend";
 import { OVERLAY_WIDTHS, OverlayRect } from "./PlotInteraction";
 import { Readout } from "./Readout";
 
@@ -24,6 +30,14 @@ interface PlotPanelProps {
   /** 플롯 아래 자리: 마스크 패널은 톤 타일, aerial 패널은 통계 타일 */
   below: ReactNode;
 }
+
+/**
+ * 플롯 한 변의 최대 크기(02-UI-SPEC "픽셀 예산"). 창이 낮아도 두 패널이 한 화면에 든다.
+ * 352px는 1280 x 720에서 플롯 위아래에 쌓이는 것의 높이다.
+ */
+const PLOT_MAX = "clamp(280px, calc(100dvh - 352px), 480px)";
+/** y축 열, 플롯, 범례 열. 패널이 좁으면 플롯이 줄고, 플롯이 상한에 닿으면 세 열이 가운데에 모인다. */
+const PLOT_COLUMNS = `${Y_AXIS_WIDTH_PX}px minmax(0, ${PLOT_MAX}) ${LEGEND_WIDTH_PX}px`;
 
 // 마스크 패널과 aerial 패널이 같은 구조와 같은 플롯 크기를 쓰게 하는 틀이다(D-01).
 export function PlotPanel({
@@ -42,17 +56,25 @@ export function PlotPanel({
         })
       : t("legend.mask.caption");
   return (
-    <section className="flex w-full min-w-0 flex-col gap-2">
-      <div className="flex min-h-12 items-start justify-between gap-2">
-        <div>
-          <h2 className="m-0 text-body font-semibold">{title}</h2>
-          <p className="m-0 text-body text-ink-secondary">{subtitle}</p>
+    <section className="flex w-full min-w-0 flex-col rounded-lg border border-line bg-panel p-2">
+      <div className="flex h-5 items-center justify-between gap-2">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <h2 className="m-0 shrink-0 text-body font-semibold">{title}</h2>
+          <p className="m-0 truncate text-body text-ink-secondary">
+            {subtitle}
+          </p>
         </div>
-        <div className="min-h-5 w-[120px] shrink-0">{slot}</div>
+        {/* 상태 자리는 폭이 고정이라 글자가 바뀌어도 제목이 밀리지 않는다. */}
+        {panel === "aerial" && (
+          <div className="flex w-28 shrink-0 justify-end">{slot}</div>
+        )}
       </div>
-      {/* 위쪽 24px(pt-6)는 y축 제목과 범례 제목이 들어가는 빈 줄이다. 열 너비는 y축 56px, 범례 48px. */}
-      <div className="pt-6">
-        <div className="grid grid-cols-[56px_minmax(0,480px)_48px]">
+      {/* 위쪽 16px(pt-4)는 y축 제목과 범례 제목이 들어가는 빈 줄이다. */}
+      <div className="mt-1 pt-4">
+        <div
+          className="grid justify-center"
+          style={{ gridTemplateColumns: PLOT_COLUMNS }}
+        >
           <div className="relative">
             {view && <AxisY panel={panel} view={view} />}
           </div>
@@ -67,7 +89,7 @@ export function PlotPanel({
           <div />
         </div>
       </div>
-      {/* 읽기값 줄은 높이 24px로 고정한다. */}
+      {/* 읽기값 줄은 높이 20px로 고정한다. */}
       <Readout panel={panel} />
       <p
         data-testid={`legend-caption-${panel}`}
@@ -75,7 +97,7 @@ export function PlotPanel({
       >
         {caption}
       </p>
-      {below}
+      <div className="mt-1">{below}</div>
     </section>
   );
 }

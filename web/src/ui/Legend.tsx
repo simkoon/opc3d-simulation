@@ -4,7 +4,9 @@ import { formatAxisTick, formatLegendTick } from "../i18n/format";
 import { t } from "../i18n/t";
 import { AERIAL_DISPLAY_MAX, aerialLut, maskLut } from "../render/lut";
 
-/** 막대의 너비(px). 범례 열(PlotPanel의 48px) 안에서 막대 16px, 눈금선, 눈금 숫자가 이어진다. */
+/** 범례 열의 너비(px). PlotPanel의 격자가 같은 값을 쓴다. */
+export const LEGEND_WIDTH_PX = 48;
+/** 막대의 너비(px). 범례 열 안에서 막대 16px, 눈금선, 눈금 숫자가 이어진다. */
 const BAR_WIDTH_PX = 16;
 const TICK_LENGTH_PX = 4;
 const EMPHASIS_TICK_LENGTH_PX = 8;
@@ -100,7 +102,7 @@ function TickLabel({ tick, top }: { tick: LegendTick; top: string }) {
       <span
         aria-hidden="true"
         style={{ left: BAR_WIDTH_PX, width: tickLength }}
-        className="absolute h-px bg-ink-secondary"
+        className="absolute h-px bg-ink-secondary forced-colors:bg-[CanvasText]"
       />
       {tick.emphasis ? (
         <Tooltip.Root>
@@ -132,7 +134,7 @@ export function Legend({ kind }: LegendProps) {
   const lut = kind === "aerial" ? aerialLut : maskLut;
   return (
     <div data-testid={`legend-${kind}`} className="absolute inset-0">
-      <span className="absolute -top-6 left-0 text-label font-semibold text-ink-secondary">
+      <span className="absolute -top-5 left-0 text-label font-semibold whitespace-nowrap text-ink-secondary">
         {t(kind === "aerial" ? "legend.aerial.title" : "legend.mask.title")}
       </span>
       <LutBar lut={lut} />

@@ -48,7 +48,7 @@ function OpticalConditions({ meta }: { meta: Meta | null }) {
     <section
       data-testid="conditions-panel"
       aria-labelledby="conditions-title"
-      className="flex flex-col gap-2 bg-panel px-4 py-4"
+      className="flex flex-col gap-2 rounded-lg border border-line bg-panel p-2"
     >
       <h2 id="conditions-title" className="m-0 text-body font-semibold">
         {t("conditions.title")}
@@ -110,7 +110,7 @@ function ComputeInfo({
     <section
       data-testid="compute-info"
       aria-labelledby="compute-title"
-      className="flex flex-col gap-2 bg-panel px-4 py-4"
+      className="flex flex-col gap-2 rounded-lg border border-line bg-panel p-2"
     >
       <div className="flex items-baseline justify-between gap-2">
         <h2 id="compute-title" className="m-0 text-body font-semibold">
@@ -169,7 +169,7 @@ export function ConditionsPanel() {
   const meta = useSimStore((s) => s.meta);
   const stale = useSimStore((s) => s.violations.length > 0);
   return (
-    <div className="grid w-full min-w-0 grid-cols-1 gap-6 min-[900px]:grid-cols-2">
+    <div className="mt-4 grid w-full min-w-0 grid-cols-1 gap-2 min-[900px]:grid-cols-2 min-[900px]:gap-4">
       <OpticalConditions meta={meta} />
       <ComputeInfo meta={meta} stale={stale} />
     </div>
