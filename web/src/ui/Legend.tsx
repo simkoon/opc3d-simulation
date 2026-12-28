@@ -2,7 +2,13 @@ import { Tooltip } from "radix-ui";
 import { useEffect, useRef } from "react";
 import { formatAxisTick, formatLegendTick } from "../i18n/format";
 import { t } from "../i18n/t";
-import { AERIAL_DISPLAY_MAX, aerialLut, maskLut } from "../render/lut";
+import {
+  AERIAL_DISPLAY_MAX,
+  aerialLut,
+  maskLut,
+  overDisplayRange,
+} from "../render/lut";
+import { useSimStore } from "../store/simStore";
 
 /** 범례 열의 너비(px). PlotPanel의 격자가 같은 값을 쓴다. */
 export const LEGEND_WIDTH_PX = 48;
@@ -13,6 +19,8 @@ const EMPHASIS_TICK_LENGTH_PX = 8;
 /** 이 값이 clear field(마스크 없이 통과한 빛)의 강도다. 색 범위의 끝이 아니다. */
 const CLEAR_FIELD_VALUE = 1;
 const AERIAL_MID_TICK = 0.5;
+/** 눈금 글자(16px)의 절반. 상한 숫자 바로 아래가 여기서 시작한다. */
+const HALF_LINE_PX = 8;
 
 interface LegendTick {
   value: number;
@@ -124,6 +132,49 @@ function TickLabel({ tick, top }: { tick: LegendTick; top: string }) {
   );
 }
 
+/**
+ * 상한 숫자 바로 아래의 "이상": 맨 위 색은 상한 이상을 모두 뜻한다. 그려진 결과가 상한을 넘으면
+ * 굵게 쓰고 위쪽 삼각형을 붙인다. 색만으로 알리지 않는다. 포커스를 받지 않는다.
+ */
+function OverLabel() {
+  const over = useSimStore(
+    (s) => s.stats !== null && overDisplayRange(s.stats.max),
+  );
+  return (
+    <>
+      <span
+        aria-hidden="true"
+        data-testid="legend-over-label"
+        data-over={over}
+        // 삼각형이 붙으면 눈금선 자리부터 써서 범례 열 안에 둔다.
+        style={{
+          top: HALF_LINE_PX,
+          left: over ? BAR_WIDTH_PX : BAR_WIDTH_PX + TICK_LENGTH_PX + 2,
+        }}
+        className={`absolute flex items-center text-label whitespace-nowrap ${
+          over ? "font-semibold text-ink" : "text-ink-secondary"
+        }`}
+      >
+        {over && (
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 8 8"
+            className="size-2 shrink-0 fill-warning forced-colors:fill-[CanvasText]"
+          >
+            <path d="M4 1 8 7H0Z" />
+          </svg>
+        )}
+        {t("legend.aerial.over")}
+      </span>
+      <span className="sr-only">
+        {t("legend.aerial.over_sr", {
+          max: formatLegendTick(AERIAL_DISPLAY_MAX),
+        })}
+      </span>
+    </>
+  );
+}
+
 interface LegendProps {
   kind: "aerial" | "mask";
 }
@@ -147,6 +198,7 @@ export function Legend({ kind }: LegendProps) {
           />
         ))}
       </Tooltip.Provider>
+      {kind === "aerial" && <OverLabel />}
     </div>
   );
 }

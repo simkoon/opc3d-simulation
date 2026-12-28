@@ -60,7 +60,7 @@ GitHub Actions의 `verify` job과 같은 순서(`cargo fmt`, `clippy`, `cargo te
 - **화면의 Abbe 경로는 해석 스펙트럼을 입력으로 쓴다.** 마스크의 푸리에 계수를 면적 커버리지 래스터의 극한(픽셀 크기 0)인 닫힌 식으로 계산해 넣는다. 래스터를 거치는 경로와의 동치는 `spectrum_vs_raster.*` 항목이 보인다. "화면 경로가 곧 래스터"라고 말하지 않는다. 근거는 [docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-11에 있다.
 - **골든 일치는 인덱스 공간의 규약만 검증한다.** FFT 부호, 정규화, 축과 행 순서, 래스터화, 커널 배치가 OPC Studio와 같다는 것이다. 골든 픽스처의 픽셀 nm는 이 저장소가 붙인 라벨이라 계산에 들어가지 않는다. nm 스케일(차단 피치, 간섭 주기)은 골든이 아니라 해석해 항목(`cutoff_*`, `two_beam_*`)이 검증한다([docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-09). 골든 일치는 앱 화면이 쓰는 Abbe 경로가 아니라 SOCS 커널 경로에 대한 것이다.
 - **검증한 것은 aerial image 계산이다.** 광학 조건은 ICCAD-13 한 가지이고 앱의 조건 패널에 읽기 전용으로 보인다. 레지스트, OPC, 3D 장면은 아직 없고 검증 대상도 아니다.
-- **색 범위는 고정이다.** 히트맵은 0부터 상한(`AERIAL_DISPLAY_MAX`)까지의 고정 범위다. 테스트가 매번 스캔 최댓값이 상한보다 작은지 확인한다. 스캔이 훑은 것은 컨트롤마다 로그 간격 8개 값의 조합, 프리셋마다 그 가운데 가장 밝은 세 점에서 1 nm까지 좁힌 좌표 패턴 탐색, 그리고 코드 리뷰에서 찾은 점 하나다. 그 사이의 모든 치수를 계산한 것은 아니므로 "범위 전체의 최댓값"이 아니라 "이 스캔이 찾은 최댓값"이다. 그 값과 점은 아래 표의 `preset_scan.max_intensity`에 있고, 거친 스캔점에서 출발한 탐색만으로 코드 리뷰가 찾은 점의 값 이상에 닿았는지는 `preset_scan.search_reaches_known_peak`에 있다. 상한을 넘는 강도가 나오는 치수가 있다면 그 픽셀은 범위의 맨 위 색으로 그려진다.
+- **색 범위는 고정이다.** 히트맵은 0부터 상한(`AERIAL_DISPLAY_MAX`)까지의 고정 범위다. 테스트가 매번 **기본 광학에서** 스캔 최댓값이 상한보다 작은지 확인한다. 다른 광학(조명, NA, 디포커스)에서는 상한을 넘는 강도가 나올 수 있다. 예를 들어 구멍이 큰 접점 배열을 좁은 원형 조명으로 비출 때다. 그 값은 `preset_scan.other_optics_max`에 통과 기준 없이 보고만 한다(접점 배열의 기본 치수와 큰 구멍 두 치수에서 여섯 조명 형태, NA 0.60과 1.35, 디포커스 0과 200 nm, 바깥 시그마의 최솟값과 기본값을 조합한 144점을 미리보기 품질로 계산한 값이며, 범위 전체의 최댓값이 아니다). 넘으면 앱은 범례, 통계 칸, 컷라인 그래프에 넘었다고 표시하고, 통계의 최댓값은 잘리지 않은 숫자다. 스캔이 훑은 것은 컨트롤마다 로그 간격 8개 값의 조합, 프리셋마다 그 가운데 가장 밝은 세 점에서 1 nm까지 좁힌 좌표 패턴 탐색, 그리고 코드 리뷰에서 찾은 점 하나다. 그 사이의 모든 치수를 계산한 것은 아니므로 "범위 전체의 최댓값"이 아니라 "이 스캔이 찾은 최댓값"이다. 그 값과 점은 아래 표의 `preset_scan.max_intensity`에 있고, 거친 스캔점에서 출발한 탐색만으로 코드 리뷰가 찾은 점의 값 이상에 닿았는지는 `preset_scan.search_reaches_known_peak`에 있다. 상한을 넘는 강도가 나오는 조건이면 그 픽셀은 범위의 맨 위 색으로 그려진다.
 - **아주 작은 접점은 화면에서 거의 검게 보인다.** 이 스캔에서 가장 밝은 픽셀이 색 한 칸(상한 ÷ 255)보다 어두운 점은 접점 배열의 CD 10 nm 전부와 피치 200 nm 이상의 CD 19 nm였다. 구멍이 빛을 거의 통과시키지 않는 실제 결과이고 계산 오류가 아니다. CD 10 nm 점들은 CD를 11 nm로 바꿔도 모든 픽셀이 색 번호 0이라 화면이 달라지지 않는다. 피치 200 nm 이상의 CD 19 nm 점들은 다르다. 화면 색의 반올림은 반 칸부터 다음 색이 되므로 구멍 근처의 일부 픽셀이 색 번호 1이고, CD를 20 nm로 바꾸면 구멍 근처의 일부 픽셀 색이 한 칸 달라진다. 그래서 절대 변화의 하한(`preset_scan.field_sensitivity_min`)은 가장 밝은 픽셀이 색 한 칸 이상인 점에 적용한다. 색 한 칸보다 어둡지만 보이는 점은 색이 바뀌는 픽셀이 있는지를 보고(`preset_scan.dim_point_changed_pixels_min`), 두 영상의 모든 픽셀이 색 번호 0인 점만 뺀다(그 수는 `preset_scan.sub_visible_points`).
 - **통계 칸의 최소·최대 강도는 타일 전체 극값을 구한 값이다.** 표시 격자 표본의 극값이 아니라, 패턴 중심 강도와 같은 대역 제한 영상의 계산 타일 전체 극값이다. 정의의 정본은 [docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-13이다. 최소 <= 중심 <= 최대는 구성상 성립하고, 거친 스캔점(다섯 프리셋의 컨트롤마다 로그 간격 8개 값의 조합, 프리셋마다 많아야 60개)과 색 범위 항목의 패턴 탐색이 계산한 점에서의 확인이 `preset_scan.stats_order`에 있다. 정확도는 오라클 시나리오 11개에서 잰 것이다(`stats_extrema.*`). 접점 배열의 네 치수에서는 f64 기준 구현의 극값과도 비교한다(`contact_hard_points_*`). 극값을 구할 때 쓰는 건너뛰기와 주기 축소는 추정과 근사이며, 거친 스캔점 전부에서 전수 다듬기와 비교한 가장 큰 차가 `preset_scan.pruned_vs_exhaustive_max`에 있다. 다듬는 후보 수에는 상한이 있고, 오라클 시나리오 11개와 색 범위 스캔이 계산하는 점에서 거기에 닿지 않음을 테스트가 매번 확인한다. 허용 범위에는 상한에 닿는 치수도 있다(예: 접점 배열 피치 880 nm, CD 10 nm). 앱 화면은 상한에 닿았는지를 보이지 않고, 그런 두 치수에서 값이 전수 다듬기와 같은지는 `preset_scan.capped_points_vs_exhaustive_max`에 있다. 위에 적은 점들 밖의 치수에서 정확도, 건너뛰기·주기 축소의 영향, 상한은 테스트가 확인하지 않는다.
 - **읽기값의 강도는 통계 칸과 같은 영상에서 읽는다.** 포인터나 방향키로 고른 점의 강도를 코어가 대역 제한 보간으로 계산한다. 그래서 기준점의 읽기값은 "패턴 중심 강도"와 같다. 마스크의 투과율 읽기값은 표시 격자 래스터의 양선형 보간이다.
@@ -169,7 +169,7 @@ node scripts/update-readme-validation.mjs --check                               
 | `optics_source_weight_sum` | IMG-01 | max \|sum of weights - 1\| (compensated), 6 shapes x 5 settings x 4 source counts | ≤ 1e-15 | 1.1e-16 | C-08: the weights of one source add up to 1 |
 | `preset_scan.capped_points_vs_exhaustive_max` | IMG-03 | largest \|operating - exhaustive\| of stats.min and stats.max over 2 scenarios where the polish cap is hit; worst at ContactArray, pitch 880 nm, CD 10 nm | ≤ 1e-5 | 0 | 다듬는 후보 수의 상한에 닿는 허용 치수에서의 전수 다듬기 비교. 앱 경로는 상한에 닿았는지를 보이지 않는다 (C-13) |
 | `preset_scan.dim_point_changed_pixels_min` | PHYS-05 | over the 5 visible scan points darker than one colour step, the fewest display pixels whose colour index changes for a 1 nm CD change; at ContactArray, pitch 1000 nm, CD 19 nm | ≥ 1 | 64 | 다섯 프리셋의 허용 치수 범위 전체를 로그 간격 8값(컨트롤마다)으로 훑은 결정적 스캔점 |
-| `preset_scan.display_max_headroom` | IMG-03 | largest scan intensity must stay below the colour ceiling AERIAL_DISPLAY_MAX (lut.ts) | ≤ 1.2 | 1.1 | 다섯 프리셋의 허용 치수 범위를 로그 간격 8값(컨트롤마다)으로 훑고, 프리셋마다 가장 밝은 세 점에서 1 nm까지 좌표 패턴 탐색으로 좁힌 결정적 스캔. 그 사이의 모든 치수를 계산한 것은 아니다 |
+| `preset_scan.display_max_headroom` | IMG-03 | largest scan intensity at the default optics must stay below the colour ceiling AERIAL_DISPLAY_MAX (lut.ts) | ≤ 1.2 | 1.1 | 다섯 프리셋의 허용 치수 범위를 로그 간격 8값(컨트롤마다)으로 훑고, 프리셋마다 가장 밝은 세 점에서 1 nm까지 좌표 패턴 탐색으로 좁힌 결정적 스캔. 그 사이의 모든 치수를 계산한 것은 아니다 |
 | `preset_scan.field_sensitivity_min` | PHYS-05 | over the scan points whose brightest pixel is at least one colour step, the smallest max \|ΔI\| on the display grid for a 1 nm CD change; least sensitive: ContactArray, pitch 120 nm, CD 19 nm | ≥ 1e-3 | 1e-3 | 다섯 프리셋의 허용 치수 범위 전체를 로그 간격 8값(컨트롤마다)으로 훑은 결정적 스캔점 |
 | `preset_scan.pruned_vs_exhaustive_max` | IMG-03 | largest \|operating - exhaustive\| of stats.min and stats.max over 164 coarse scan points (clear field = 1); worst at DenseLs, pitch 200 nm, CD 35 nm | ≤ 1e-5 | 6e-8 | 거친 스캔점 전부에서 운영 경로(주기 축소, 건너뛰기, 후보 상한)의 극값을 전수 다듬기(타일 전체의 모든 후보를 다듬는다. 건너뛰기와 상한이 없고 축 불변만 쓴다)와 비교했다. 스캔점 사이의 치수는 비교하지 않았다 |
 | `preset_scan.search_reaches_known_peak` | IMG-03 | largest stats.max where the pattern searches from the three brightest coarse contact-array points stopped (1.115065 at ContactArray, pitch 984 nm, CD 593 nm) minus stats.max at the known point of the code review (1.113822 at ContactArray, pitch 1000 nm, CD 590 nm) | ≥ -1e-6 | 1.2e-3 | 다섯 프리셋의 허용 치수 범위를 로그 간격 8값(컨트롤마다)으로 훑고, 프리셋마다 가장 밝은 세 점에서 1 nm까지 좌표 패턴 탐색으로 좁힌 결정적 스캔. 그 사이의 모든 치수를 계산한 것은 아니다. 탐색 최댓값은 거친 스캔점에서 출발한 탐색이 멈춘 점들의 최댓값이고, 알려진 점은 탐색의 시작점으로도 탐색 최댓값에도 넣지 않았다 |
@@ -217,7 +217,7 @@ node scripts/update-readme-validation.mjs --check                               
 | `two_beam_ref_p90_cd45` | PHYS-05 | max \|f64 reference - closed form\|, P = 90 nm, CD = 45 nm, S = 8640 | ≤ 3e-3 | 3.2e-4 | O-3; measured 1.6e-4 .. 3.8e-4 in the research prototype |
 | `units_and_grid_pixel_ratio` | PHYS-05 | max pixel / (lambda / (4 NA)) over eight periodic pitches | ≤ 1 | 1 | C-10: the pixel never exceeds lambda/(4 NA) = 35.74 nm |
 
-#### 보고 전용 (39개)
+#### 보고 전용 (40개)
 
 | 항목 | 측정량 | 실측값 | 근거 |
 |---|---|---|---|
@@ -254,6 +254,7 @@ node scripts/update-readme-validation.mjs --check                               
 | `invariances_direction_full_tile_weights` | max centroid error in nm with weights (1 - I) over the whole 4096 nm tile | 5 | report: tile-edge truncation of far ringing, not an orientation error (see mirror check) |
 | `optics.defocus_two_beam_shift_nm` | x shift of the image from z = 0 to 100 nm, source sigma +0.8, L/S 100 nm | 11 | C-05: +z moves the image toward the frequency of the source point |
 | `preset_scan.max_intensity` | largest stats.max (band-limited tile maximum, C-13) over 164 coarse scan points, 292 pattern-search points and 1 known point of five presets (clear field = 1); 1.1151 at ContactArray, pitch 984 nm, CD 593 nm | 1.1 | 다섯 프리셋의 허용 치수 범위를 로그 간격 8값(컨트롤마다)으로 훑고, 프리셋마다 가장 밝은 세 점에서 1 nm까지 좌표 패턴 탐색으로 좁힌 결정적 스캔. 그 사이의 모든 치수를 계산한 것은 아니다 |
+| `preset_scan.other_optics_max` | largest stats.max over 144 contact-array points away from the default optics, preview quality (clear field = 1); 48 of them exceed the colour ceiling; 1.7957 at ContactArray, pitch 600 nm, CD 350 nm, DipoleX sigma_out 0.3 NA 0.6 defocus 0.0 nm | 1.8 | 여섯 조명 형태, NA 0.60과 1.35, 디포커스 0과 200 nm, σ_out 최솟값과 기본값(안쪽 시그마는 0.10 작게), 콘택 세 치수의 점들만 본 것이다. 범위 전체의 최댓값이 아니고 통과 기준도 아니다 |
 | `preset_scan.stats_changed_fraction` | fraction of scan points where min, max or centre changed by 1e-4 or more for a 1 nm CD change | 0.96 | 다섯 프리셋의 허용 치수 범위 전체를 로그 간격 8값(컨트롤마다)으로 훑은 결정적 스캔점 |
 | `preset_scan.sub_visible_points` | scan points where every display pixel of both pictures (CD and CD changed by 1 nm) has colour index 0 (lut.ts), so the screen does not change; excluded from the sensitivity checks; their weakest relative intensity change per nm of CD is 0.31 | 8 | 다섯 프리셋의 허용 치수 범위 전체를 로그 간격 8값(컨트롤마다)으로 훑은 결정적 스캔점 |
 | `quadrature_reference_doubled_contact` | \|reference S 49152 - S 98304\| at contact 594/446, conventional 0.95, NA 0.60, z 0 nm | 5.2e-4 | report: how far the dense reference itself still moves |
@@ -267,9 +268,9 @@ node scripts/update-readme-validation.mjs --check                               
 
 | 프리셋 | 광원점 수 | 중앙값(ms) |
 |---|---|---|
-| `dense_ls` | 6120 | 4 |
-| `iso_line` | 6120 | 12 |
-| `line_end` | 1140 | 146 |
+| `dense_ls` | 6120 | 19 |
+| `iso_line` | 6120 | 13 |
+| `line_end` | 1140 | 138 |
 | `contact_array` | 12288 | 3 |
-| `l_shape` | 1140 | 145 |
+| `l_shape` | 1140 | 133 |
 <!-- validation:end -->

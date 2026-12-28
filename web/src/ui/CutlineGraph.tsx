@@ -11,7 +11,7 @@ import {
   formatThreshold,
 } from "../i18n/format";
 import { t } from "../i18n/t";
-import { cursorOnCut, cutRange } from "../render/cutline";
+import { cursorOnCut, cutRange, overSpans } from "../render/cutline";
 import { AERIAL_DISPLAY_MAX } from "../render/lut";
 import { anchorCursor } from "../render/sample";
 import type { View } from "../render/view";
@@ -45,6 +45,11 @@ const TICK_LENGTH_PX = 4;
 const DASH = "6 4";
 /** 읽기 점의 반지름(px). 지름 8px. */
 const DOT_PX = 4;
+/** 넘은 구간의 "이상" 글자가 플롯 밖으로 나가지 않는 가로 자리(%)와, 이웃 글자 사이의 최소 거리(%) */
+const OVER_LABEL_RANGE = [12, 88] as const;
+const OVER_LABEL_GAP = 24;
+/** 그 글자의 기준선(px). 곡선을 가리지 않게 플롯 위, 제목 줄과의 12px 틈에 쓴다. */
+const OVER_LABEL_Y = -3;
 /** 좌우 방향키와 Shift+방향키의 한 걸음(nm) */
 const STEP_NM = 1;
 const BIG_STEP_NM = 10;
@@ -56,16 +61,63 @@ const orientationClass = `${toggleItemClass} aria-disabled:cursor-default aria-d
 const heightOf = (value: number) => 1 - value / AERIAL_DISPLAY_MAX;
 const percent = (ratio: number) => `${ratio * 100}%`;
 
-/** 표본마다의 "x,y". x는 지금 표시 영역에 대한 백분율, y는 플롯 높이에 대한 비율이다. */
-function curvePoints(cut: CutData, view: View): string {
+/** 표본 번호(실수)를 지금 표시 영역에 대한 가로 백분율로 옮기는 함수 */
+function sampleX(cut: CutData, view: View): (i: number) => number {
   const center = cut.orientation === "horizontal" ? view.cx : view.cy;
   const lo = center - view.halfWidth;
   const span = 2 * view.halfWidth;
   const step = (cut.toNm - cut.fromNm) / (cut.values.length - 1);
-  return Array.from(cut.values, (v, i) => {
-    const x = ((cut.fromNm + step * i - lo) / span) * 100;
-    return `${x},${heightOf(v)}`;
-  }).join(" ");
+  return (i) => ((cut.fromNm + step * i - lo) / span) * 100;
+}
+
+/** 표본마다의 "x,y". x는 가로 백분율, y는 플롯 높이에 대한 비율이다. */
+function curvePoints(cut: CutData, view: View): string {
+  const x = sampleX(cut, view);
+  return Array.from(cut.values, (v, i) => `${x(i)},${heightOf(v)}`).join(" ");
+}
+
+/**
+ * 곡선이 색 범위를 넘는 구간: 플롯 위쪽 테두리에 `warning` 선을 긋고 상한 이상이라고 적는다. y축은
+ * 넓히지 않는다. 구간이 붙어 있으면 글자는 앞의 것 하나만 쓴다.
+ */
+function OverMarks({ cut, view }: { cut: CutData; view: View }) {
+  const x = sampleX(cut, view);
+  const inside = (v: number) => Math.min(100, Math.max(0, v));
+  const spans = overSpans(cut.values, AERIAL_DISPLAY_MAX)
+    .map(([from, to]) => [inside(x(from)), inside(x(to))])
+    .filter(([from, to]) => to > from);
+  const text = `${formatLegendTick(AERIAL_DISPLAY_MAX)} ${t("legend.aerial.over")}`;
+  let labelled = Number.NEGATIVE_INFINITY;
+  return spans.map(([from, to]) => {
+    const [min, max] = OVER_LABEL_RANGE;
+    const at = Math.min(max, Math.max(min, (from + to) / 2));
+    const label = at - labelled >= OVER_LABEL_GAP;
+    if (label) labelled = at;
+    return (
+      <g key={from} data-testid="plot-cutline-over">
+        <line
+          x1={`${from}%`}
+          x2={`${to}%`}
+          y1="0%"
+          y2="0%"
+          strokeWidth={2}
+          className="stroke-warning forced-colors:stroke-[CanvasText]"
+        />
+        {label && (
+          <text
+            x={`${at}%`}
+            y={OVER_LABEL_Y}
+            textAnchor="middle"
+            paintOrder="stroke"
+            strokeWidth={3}
+            className="stroke-page fill-ink text-label"
+          >
+            {text}
+          </text>
+        )}
+      </g>
+    );
+  });
 }
 
 /** 가로축은 컷라인이 따라가는 좌표다. 세로선이면 y다. */
@@ -445,6 +497,16 @@ export function CutlineGraph() {
               {view && <CutCursor view={view} />}
             </svg>
             <div className="pointer-events-none absolute inset-0 border border-line-control" />
+            {/* 테두리 위에 겹쳐 그린다. */}
+            {cut && view && (
+              <svg
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+                style={{ opacity }}
+              >
+                <OverMarks cut={cut} view={view} />
+              </svg>
+            )}
           </div>
           <div className="relative">
             {threshold !== null && meta && (

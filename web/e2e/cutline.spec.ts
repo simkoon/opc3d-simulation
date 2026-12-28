@@ -20,6 +20,15 @@ test.afterEach(() => {
   expect(consoleErrors).toEqual([]);
 });
 
+/**
+ * 1280 × 720에서 컷라인 그래프의 플롯은 화면 아래에 있다(UI-SPEC: 제목만 보인다).
+ * 마우스를 올리기 전에 대상을 화면에 넣고 그 자리를 잰다.
+ */
+async function shown(page: Page, testId: string) {
+  await page.getByTestId(testId).scrollIntoViewIfNeeded();
+  return box(page, testId);
+}
+
 async function box(page: Page, testId: string) {
   const b = await page.getByTestId(testId).boundingBox();
   if (!b) throw new Error(`${testId}의 위치를 알 수 없다`);
@@ -463,7 +472,7 @@ test("(14) 그래프에서 컷라인 위의 값을 읽는다", async ({ page }) 
   await drawnAt(page, "y = 20");
   const readout = page.getByTestId("readout-cutline");
   await expect(readout).toHaveText(ko["readout.cutline_placeholder"]);
-  const g = await box(page, "plot-cutline");
+  const g = await shown(page, "plot-cutline");
   await page.mouse.move(g.x + g.width / 2, g.y + 20);
   await expect(readout).toContainText(
     /^x 0\.0 nm · 강도 \d\.\d{4} · 임계선 (위|아래)$/,
@@ -488,7 +497,7 @@ test("(14) 그래프에서 컷라인 위의 값을 읽는다", async ({ page }) 
   await expect(readout).toContainText(word);
   await expect(page.getByTestId("cutline-cursor")).toBeVisible();
   // 히트맵에서 움직여도 그래프의 읽기값은 컷라인 위의 값이다.
-  const h = await box(page, "plot-aerial");
+  const h = await shown(page, "plot-aerial");
   await page.mouse.move(h.x + h.width / 2, h.y + h.height * 0.2);
   await expect(page.getByTestId("readout-aerial")).toContainText("y 360");
   await expect(readout).toContainText(`x 0.0 nm · 강도 ${value.toFixed(4)}`);
@@ -715,7 +724,7 @@ test("(20) 커서가 컷라인 위에 있으면 컷라인을 가로지르는 십
     );
   };
   const readGraph = async () => {
-    const g = await box(page, "plot-cutline");
+    const g = await shown(page, "plot-cutline");
     await page.mouse.move(g.x + g.width * 0.6, g.y + 20);
   };
 
@@ -729,7 +738,7 @@ test("(20) 커서가 컷라인 위에 있으면 컷라인을 가로지르는 십
     expect(y1).not.toBe(y2);
   }
   // 선에서 떨어진 곳에서는 두 선이 다 있다.
-  const h = await box(page, "plot-aerial");
+  const h = await shown(page, "plot-aerial");
   await page.mouse.move(h.x + h.width / 2, h.y + h.height * 0.2);
   for (const panel of ["mask", "aerial"]) {
     await expect(painted(panel)).toHaveCount(4);

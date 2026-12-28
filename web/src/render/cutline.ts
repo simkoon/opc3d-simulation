@@ -59,3 +59,28 @@ export function cursorOnCut(cursor: Cursor, cut: CutPosition): Cursor {
     ? { xNm: cursor.xNm, yNm: cut.position_nm }
     : { xNm: cut.position_nm, yNm: cursor.yNm };
 }
+
+/**
+ * 표본이 `limit`를 넘는 구간들. 양 끝은 표본 번호(실수)다. 넘는 자리는 이웃한 두 표본을 직선으로
+ * 이어 구해 그래프의 꺾은선이 그 높이를 지나는 곳과 같다.
+ */
+export function overSpans(
+  values: ArrayLike<number>,
+  limit: number,
+): [from: number, to: number][] {
+  const spans: [number, number][] = [];
+  /** 표본 i-1과 i 사이에서 limit를 지나는 자리 */
+  const crossing = (i: number) =>
+    i - 1 + (limit - values[i - 1]) / (values[i] - values[i - 1]);
+  let from: number | null = null;
+  for (let i = 0; i < values.length; i++) {
+    const over = values[i] > limit;
+    if (over && from === null) from = i === 0 ? 0 : crossing(i);
+    else if (!over && from !== null) {
+      spans.push([from, crossing(i)]);
+      from = null;
+    }
+  }
+  if (from !== null) spans.push([from, values.length - 1]);
+  return spans;
+}

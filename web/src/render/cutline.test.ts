@@ -6,6 +6,7 @@ import {
   cutDistancePx,
   cutRange,
   draggedPosition,
+  overSpans,
 } from "./cutline";
 
 // 컷라인은 지금 보이는 영역 안에 있다(02-UI-SPEC "컷라인"의 움직이는 범위).
@@ -69,5 +70,27 @@ describe("cursorOnCut", () => {
     const cursor = { xNm: 11, yNm: 22 };
     expect(cursorOnCut(cursor, horizontal(7))).toEqual({ xNm: 11, yNm: 7 });
     expect(cursorOnCut(cursor, vertical(7))).toEqual({ xNm: 7, yNm: 22 });
+  });
+});
+
+describe("overSpans: 색 범위를 넘는 구간", () => {
+  it("넘는 곳이 없으면 비어 있고, 상한과 같은 값은 넘은 것이 아니다", () => {
+    expect(overSpans([0, 1, 1.2, 1], 1.2)).toEqual([]);
+  });
+
+  it("양 끝은 꺾은선이 상한을 지나는 자리다", () => {
+    expect(overSpans([0, 2, 0], 1)).toEqual([[0.5, 1.5]]);
+    expect(overSpans([0, 2, 2, 0, 0, 4, 0], 1)).toEqual([
+      [0.5, 2.5],
+      [4.25, 5.75],
+    ]);
+  });
+
+  it("처음이나 끝에서 넘어 있으면 그 표본에서 시작하고 끝난다", () => {
+    expect(overSpans([2, 0, 2], 1)).toEqual([
+      [0, 0.5],
+      [1.5, 2],
+    ]);
+    expect(overSpans([2, 2], 1)).toEqual([[0, 1]]);
   });
 });

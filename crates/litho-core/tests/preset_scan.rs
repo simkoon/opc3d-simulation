@@ -8,6 +8,10 @@
 //! intensity found to be below the ceiling, so a preset that brightens beyond the colour
 //! range after a physics change fails here instead of silently saturating on screen.
 //!
+//! 상한 아래라는 단언은 기본 광학(C-08의 ICCAD-13 조건)에만 건다. 조명, NA, 디포커스를 바꾸면
+//! 강도가 상한을 넘을 수 있고, 그때는 화면이 범례, 그래프, 통계로 알린다. 다른 광학의 몇 점에서 찾은
+//! 최댓값은 통과 기준이 없는 보고 항목이다(`preset_scan.other_optics_max`).
+//!
 //! 스캔은 두 단계이고 난수를 쓰지 않는다. 첫째(거친 스캔)는 컨트롤마다 허용 범위의
 //! 최소와 최대 사이를 로그 간격으로 나눈 8값(정수 nm로 반올림하고 기본값을 넣는다)의
 //! 조합이다. 컨트롤이 둘인 프리셋은 검사기가 받는 조합만 쓰고 많아야 60점으로 솎는다.
@@ -31,8 +35,9 @@
 mod support;
 
 use litho_core::{
-    ControlSpec, Extrema, ParamField, PresetId, Scenario, SimOutput, preset_catalog,
-    simulate_with_extrema, simulate_with_extrema_audit, validate,
+    ControlSpec, Extrema, OpticsInput, ParamField, PresetId, Quality, Scenario, SimOutput,
+    optics_catalog, preset_catalog, simulate_with_extrema, simulate_with_extrema_audit,
+    simulate_with_sampler, validate,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -686,7 +691,7 @@ fn the_scan_covers_every_preset_and_the_display_ceiling_has_headroom() {
     summary::record(Entry::at_most(
         "preset_scan.display_max_headroom",
         "IMG-03",
-        "largest scan intensity must stay below the colour ceiling AERIAL_DISPLAY_MAX (lut.ts)",
+        "largest scan intensity at the default optics must stay below the colour ceiling AERIAL_DISPLAY_MAX (lut.ts)",
         largest.0,
         ceiling,
         SEARCH_BASIS,
@@ -776,8 +781,8 @@ fn the_scan_covers_every_preset_and_the_display_ceiling_has_headroom() {
     );
     assert!(
         largest.0 < ceiling,
-        "largest intensity {:.6} at {} is not below AERIAL_DISPLAY_MAX = {ceiling}: \
-         raise the constant to {:.1}",
+        "largest intensity {:.6} at {} with the default optics is not below \
+         AERIAL_DISPLAY_MAX = {ceiling}: raise the constant to {:.1}",
         largest.0,
         largest.1,
         raised_ceiling(largest.0)
@@ -965,6 +970,97 @@ fn points_at_the_polish_cap_still_match_the_exhaustive_refinement() {
         "다듬는 후보 수의 상한에 닿는 허용 치수에서의 전수 다듬기 비교. 앱 경로는 상한에 닿았는지를 보이지 않는다 (C-13)",
     ));
     assert!(worst.0 <= STATS_EXTREMA_ABS, "{}: {:e}", worst.1, worst.0);
+}
+
+/// 다른 광학에서 보는 콘택의 (피치, CD) nm. 셋째 치수는 카탈로그의 기본값이다.
+const OTHER_OPTICS_HOLES_NM: [[f64; 2]; 2] = [[1000.0, 590.0], [600.0, 350.0]];
+/// 안쪽 시그마가 있는 형태에서 바깥쪽보다 작게 두는 값.
+const OTHER_OPTICS_RING_WIDTH: f64 = 0.10;
+
+/// 다른 광학에서 시험하는 값: 여섯 형태, NA의 양 끝, 디포커스 0과 최댓값, σ_out의 최솟값과
+/// 기본값. 값의 범위는 광학 카탈로그가 정한다.
+fn other_optics() -> Vec<OpticsInput> {
+    let mut out = Vec::new();
+    for shape in optics_catalog().shapes {
+        let spec = |field| shape.controls.iter().find(|c| c.field == field);
+        let na = spec(ParamField::Na).expect("every shape has NA");
+        let defocus = spec(ParamField::Defocus).expect("every shape has defocus");
+        let sigma_out = spec(ParamField::SigmaOut).expect("every shape has sigma_out");
+        for na in [na.min, na.max] {
+            for defocus in [0.0, defocus.max] {
+                for sigma_out in [sigma_out.min, sigma_out.default] {
+                    out.push(OpticsInput {
+                        shape: Some(shape.id),
+                        na: Some(na),
+                        defocus: Some(defocus),
+                        sigma_out: Some(sigma_out),
+                        sigma_in: spec(ParamField::SigmaIn)
+                            .map(|_| sigma_out - OTHER_OPTICS_RING_WIDTH),
+                        ..OpticsInput::default()
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// 색 범위의 상한은 기본 광학에서 정한 것이다. 여기서는 다른 광학에서 얼마까지 밝아지는지를 몇
+/// 점에서 보고만 한다. 통과 기준이 아니다.
+#[test]
+fn other_optics_are_reported_not_judged() {
+    let sizes: Vec<[Option<f64>; 2]> = OTHER_OPTICS_HOLES_NM
+        .iter()
+        .map(|&[pitch, cd]| [Some(pitch), Some(cd)])
+        .chain([[None, None]])
+        .collect();
+    let optics = other_optics();
+    let mut largest = (f64::NEG_INFINITY, String::new());
+    let mut above = 0usize;
+    let mut points = 0usize;
+    for o in &optics {
+        for &[pitch_nm, cd_nm] in &sizes {
+            let s = Scenario {
+                pitch_nm,
+                cd_nm,
+                optics: *o,
+                ..Scenario::of(PresetId::ContactArray)
+            };
+            let (out, _) = simulate_with_sampler(&s, Quality::Preview)
+                .unwrap_or_else(|v| panic!("{}: rejected {v:?}", label(&s)));
+            let max = f64::from(out.stats.max);
+            points += 1;
+            above += usize::from(max > display_max_from_lut());
+            if max > largest.0 {
+                largest = (
+                    max,
+                    format!(
+                        "{}, {:?} sigma_out {:?} NA {:?} defocus {:?} nm",
+                        label(&s),
+                        o.shape.expect("every point sets a shape"),
+                        o.sigma_out.expect("every point sets sigma_out"),
+                        o.na.expect("every point sets NA"),
+                        o.defocus.expect("every point sets defocus"),
+                    ),
+                );
+            }
+        }
+    }
+    println!(
+        "other optics: points={points} above_ceiling={above} largest={:.6} at {}",
+        largest.0, largest.1
+    );
+    assert!(largest.0.is_finite());
+    summary::record(Entry::report(
+        "preset_scan.other_optics_max",
+        "IMG-03",
+        &format!(
+            "largest stats.max over {points} contact-array points away from the default optics, preview quality (clear field = 1); {above} of them exceed the colour ceiling; {:.4} at {}",
+            largest.0, largest.1
+        ),
+        largest.0,
+        "여섯 조명 형태, NA 0.60과 1.35, 디포커스 0과 200 nm, σ_out 최솟값과 기본값(안쪽 시그마는 0.10 작게), 콘택 세 치수의 점들만 본 것이다. 범위 전체의 최댓값이 아니고 통과 기준도 아니다",
+    ));
 }
 
 #[test]

@@ -1,7 +1,8 @@
 import type { PresetId, Stats as StatsValues } from "../compute/types";
-import { formatIntensity } from "../i18n/format";
+import { formatIntensity, formatLegendTick } from "../i18n/format";
 import { presetAnchor } from "../i18n/presets";
 import { t } from "../i18n/t";
+import { AERIAL_DISPLAY_MAX, overDisplayRange } from "../render/lut";
 
 interface StatsProps {
   stats: StatsValues | null;
@@ -58,6 +59,12 @@ export function Stats({ stats, stale, preview, preset }: StatsProps) {
         {preset && (
           <p data-testid="stats-anchor" className="m-0">
             {t("stats.anchor", { anchor: presetAnchor(preset) })}
+          </p>
+        )}
+        {/* 넘었을 때만 생기는 줄이다. 처음 화면의 높이는 그대로다. */}
+        {stats && overDisplayRange(stats.max) && (
+          <p data-testid="stats-over" className="m-0 basis-full text-ink">
+            {t("stats.over", { max: formatLegendTick(AERIAL_DISPLAY_MAX) })}
           </p>
         )}
       </div>

@@ -9,8 +9,17 @@
  * 그 사이의 모든 치수를 계산한 것은 아니므로 범위 전체의 최댓값이라는 보장은 없다.
  * `crates/litho-core/tests/preset_scan.rs`가 아래 상수와 위의 스캔 최댓값을 읽어 매번 확인한다.
  * 상한을 올릴 때는 상수 줄과 이 주석의 상한·여유를 함께 고친다.
+ *
+ * 위의 값은 기본 광학(C-08의 ICCAD-13 조건)에서 잰 것이다. 조명, NA, 디포커스를 바꾸면 강도가 상한을
+ * 넘을 수 있다. 색 범위의 뜻은 바꾸지 않고(D-02) 넘은 픽셀은 맨 위 색으로 그리며, 화면은 범례의
+ * "이상" 표시, 컷라인 그래프 위쪽의 선, 통계의 한 줄로 알린다(`overDisplayRange`).
  */
 export const AERIAL_DISPLAY_MAX = 1.2;
+
+/** 이 강도가 색 범위를 넘는가. 상한과 같으면 맨 위 색 그대로라 넘은 것이 아니다. */
+export function overDisplayRange(v: number): boolean {
+  return v > AERIAL_DISPLAY_MAX;
+}
 
 // viridis anchor 10개(0, 1/9, ..., 1 위치). 선형 보간으로 256항을 만든다.
 const VIRIDIS_ANCHORS = [

@@ -111,6 +111,12 @@ test("(3) 넘는 구간은 그래프의 위쪽 테두리에 표시되고 곡선�
   await overRange(page);
   const plot = page.getByTestId("plot-cutline");
   const marks = page.getByTestId("plot-cutline-over");
+  // 표시는 통계가 아니라 그 컷라인의 값을 따른다. 이 조건에서 y = 0 컷라인의 최댓값은 1.17이라
+  // 영상 어딘가가 색 범위를 넘어도 그래프에는 표시가 없다. y = 200에서는 1.29까지 오른다.
+  await expect(marks).toHaveCount(0);
+  const position = page.getByTestId("cutline-position-input");
+  await position.fill("200");
+  await position.press("Enter");
   await expect(marks.first()).toBeAttached();
   await expect(marks.first().locator("line")).toHaveAttribute("y1", "0%");
   await expect(plot).toContainText(`${CEILING} ${ko["legend.aerial.over"]}`);

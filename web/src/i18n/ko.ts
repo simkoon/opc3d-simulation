@@ -69,6 +69,10 @@ export const ko = {
   "legend.aerial.title": "강도",
   "legend.aerial.caption": (p: { max: string }) =>
     `색 범위는 0~${p.max}로 고정됩니다. 1.0 = clear field(마스크가 없을 때의 강도).`,
+  // 색 범위를 넘는 강도(P-01). 범례와 그래프가 "이상"을 함께 쓴다.
+  "legend.aerial.over": "이상",
+  "legend.aerial.over_sr": (p: { max: string }) =>
+    `강도 ${p.max} 이상은 모두 맨 위 색입니다.`,
   "legend.aerial.clear_tooltip":
     "마스크 없이 빛이 그대로 통과했을 때의 강도를 1.0으로 맞춘 값입니다.",
   "legend.mask.title": "투과율",
@@ -175,6 +179,8 @@ export const ko = {
   "stats.anchor": (p: { anchor: string }) => `기준점(+): ${p.anchor}`,
   "stats.stale": "마지막 유효 결과",
   "stats.preview": "미리보기 값",
+  "stats.over": (p: { max: string }) =>
+    `색 범위의 끝(${p.max})을 넘는 곳은 맨 위 색으로 보입니다.`,
   "status.loading_engine": "계산 엔진을 불러오는 중…",
   "status.computing": "계산 중…",
   "status.preview": "미리보기",
