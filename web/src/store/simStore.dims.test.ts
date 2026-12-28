@@ -103,6 +103,15 @@ function boot() {
   return w;
 }
 
+/**
+ * 나가 있는 계산에 답한다. 클라이언트는 한 번에 하나만 보내므로, 다음 요청이 바로 나가는지 보려면
+ * 먼저 답해야 한다.
+ */
+function answer(w: FakeWorker) {
+  const { seq } = computeOf(w.posted.at(-1));
+  w.emit({ type: "result", seq, result: ok(0.2) });
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
 });
@@ -124,11 +133,13 @@ describe("simStore 치수 상태", () => {
     const { setDim } = useSimStore.getState();
     setDim("cd", Number.NaN);
     expect(computeOf(w.posted.at(-1)).scenario.cd_nm).toBeNaN();
+    answer(w);
     setDim("cd", 5000);
     expect(computeOf(w.posted.at(-1)).scenario).toEqual({
       preset: "dense_ls",
       cd_nm: 5000,
     });
+    answer(w);
     setDim("pitch", -3);
     expect(computeOf(w.posted.at(-1)).scenario).toEqual({
       preset: "dense_ls",
@@ -140,6 +151,7 @@ describe("simStore 치수 상태", () => {
   it("resetDims는 치수를 시나리오에서 지워 코어의 기본값에 맡긴다", () => {
     const w = boot();
     useSimStore.getState().setDim("cd", 70);
+    answer(w);
     useSimStore.getState().resetDims();
     expect(computeOf(w.posted.at(-1)).scenario).toEqual({ preset: "dense_ls" });
   });
@@ -195,7 +207,9 @@ describe("simStore 치수 상태", () => {
   it("setPreset은 치수를 지우고 새 프리셋의 기본값으로 바로 요청한다", () => {
     const w = boot();
     useSimStore.getState().setDim("cd", 70);
+    answer(w);
     useSimStore.getState().setDim("pitch", 90);
+    answer(w);
     useSimStore.getState().setPreset("l_shape");
     expect(useSimStore.getState().scenario).toEqual({ preset: "l_shape" });
     expect(computeOf(w.posted.at(-1)).scenario).toEqual({ preset: "l_shape" });
@@ -240,8 +254,10 @@ describe("simStore 광학 상태", () => {
     expect(scenarioOf(w)).toEqual({ preset: "dense_ls", optics: { na: 0.8 } });
     expect(scenarioOptic(useSimStore.getState().scenario, "na")).toBe(0.8);
     expect(useSimStore.getState().status).toBe("recomputing");
+    answer(w);
     setOptic("na", Number.NaN);
     expect(scenarioOf(w).optics?.na).toBeNaN();
+    answer(w);
     setOptic("na", 9);
     expect(scenarioOf(w).optics?.na).toBe(9);
   });
@@ -249,9 +265,12 @@ describe("simStore 광학 상태", () => {
   it("setPreset과 resetDims는 광학을 남긴다", () => {
     const w = boot();
     useSimStore.getState().setOptic("na", 0.9);
+    answer(w);
     useSimStore.getState().setDim("cd", 70);
+    answer(w);
     useSimStore.getState().resetDims();
     expect(scenarioOf(w)).toEqual({ preset: "dense_ls", optics: { na: 0.9 } });
+    answer(w);
     useSimStore.getState().setPreset("l_shape");
     expect(scenarioOf(w)).toEqual({ preset: "l_shape", optics: { na: 0.9 } });
   });
@@ -259,7 +278,9 @@ describe("simStore 광학 상태", () => {
   it("resetOptics는 치수를 남기고 광학만 지운다", () => {
     const w = boot();
     useSimStore.getState().setDim("cd", 70);
+    answer(w);
     useSimStore.getState().setOptic("na", 0.9);
+    answer(w);
     useSimStore.getState().resetOptics();
     expect(scenarioOf(w)).toEqual({ preset: "dense_ls", cd_nm: 70 });
   });

@@ -748,6 +748,22 @@ describe("ComputeClient: 종류별 크래시 횟수", () => {
     ]);
   });
 
+  it("돌던 것이 없을 때 죽으면 계산 크래시로 세고, 새 워커에 다시 보내지 않는다", () => {
+    const { workers, client, events } = boot();
+    client.request({ preset: "dense_ls" });
+    ok(workers[0]);
+    workers[0].emitError("idle 1");
+    ready(workers[1]);
+    // 여기서 다시 계산해 성공하면 횟수가 지워져, 유휴 중에 매번 죽는 워커가 드러나지 않는다.
+    expect(workers[1].posted).toEqual([]);
+    workers[1].emitError("idle 2");
+    expect(events.at(-1)).toEqual({
+      type: "engine-crashed",
+      message: "idle 2",
+    });
+    expect(workers).toHaveLength(2);
+  });
+
   it("한 점 읽기가 성공하면 한 점 읽기 크래시 횟수를 되돌린다", () => {
     const { workers, client, events } = boot();
     client.request({ preset: "dense_ls" });
