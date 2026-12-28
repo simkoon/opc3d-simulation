@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { ko } from "../src/i18n/ko";
+import { hold, installHold, release } from "./hold";
 
 // 컷라인 그래프와 임계선의 e2e(성공 기준 2와 4의 그래프). 값을 바꾼 뒤에는 화면의 글자나 속성이
 // 바뀔 때까지 기다린다(고정 sleep 없음).
@@ -621,35 +622,10 @@ test("(18) 플롯 밖으로 나온 손잡이 반쪽도 범례에 가리지 않�
 test("(19) 새 패턴의 결과를 기다리는 동안 방향 토글은 고를 컷라인을 보인다", async ({
   page,
 }) => {
-  // 계산 요청을 붙잡아 기다리는 구간을 만든다.
-  await page.addInitScript(() => {
-    const held: (() => void)[] = [];
-    const w = window as unknown as { __hold: boolean; __release: () => void };
-    w.__hold = false;
-    w.__release = () => {
-      w.__hold = false;
-      for (const send of held.splice(0)) send();
-    };
-    const post = Worker.prototype.postMessage as (
-      this: Worker,
-      message: { type: string },
-    ) => void;
-    Worker.prototype.postMessage = function (
-      this: Worker,
-      message: { type: string },
-    ) {
-      if (w.__hold && message.type === "compute") {
-        held.push(() => post.call(this, message));
-      } else {
-        post.call(this, message);
-      }
-    } as Worker["postMessage"];
-  });
+  await installHold(page);
   await page.reload();
   await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
-  await page.evaluate(() => {
-    (window as unknown as { __hold: boolean }).__hold = true;
-  });
+  await hold(page);
 
   // 라인 엔드의 첫 컷라인은 세로선이다. 화면의 선은 아직 앞 패턴의 가로선이다.
   await page.getByTestId("preset-radio-line_end").click();
@@ -659,10 +635,12 @@ test("(19) 새 패턴의 결과를 기다리는 동안 방향 토글은 고를 �
   await horizontal.click();
   await expect(horizontal).toHaveAttribute("data-state", "on");
 
-  await page.evaluate(() => {
-    (window as unknown as { __release: () => void }).__release();
-  });
-  await expect(page.getByTestId("fixed-dims-text")).toHaveText(/1500/);
+  // 띠의 마스크 칸은 마지막 결과의 패턴이다. 고른 것만으로는 바뀌지 않으므로 새 결과를 기다리는
+  // 신호가 된다.
+  const drawn = page.getByTestId("rail-mask");
+  await expect(drawn).toContainText(ko["preset.dense_ls.name"]);
+  await release(page);
+  await expect(drawn).toContainText(ko["preset.line_end.name"]);
   await expect(horizontal).toHaveAttribute("data-state", "on");
   await expect(
     page.locator('[data-testid="cutline-aerial"] line').last(),
