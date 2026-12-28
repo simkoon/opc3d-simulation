@@ -163,6 +163,7 @@ export function ParamRow({
           value={value}
           step={spec.step}
           digits={digits}
+          signed={spec.min < 0}
           onCommit={onChange}
           invalid={error !== undefined}
           describedBy={error?.id}

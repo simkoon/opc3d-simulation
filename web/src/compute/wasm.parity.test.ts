@@ -160,9 +160,7 @@ describe("WASM 대 네이티브: 기본값이 아닌 광학", () => {
     for (const [name, expected] of entries) {
       const r = mustBeOk(compute(expected.scenario));
       // 기본 광학이 아닌 것을 실제로 계산했다.
-      expect(r.meta.optics.defocus_nm).toBe(
-        expected.scenario.optics?.defocus,
-      );
+      expect(r.meta.optics.defocus_nm).toBe(expected.scenario.optics?.defocus);
       expect(r.meta.optics.defocus_nm).not.toBe(0);
       expect(r.meta.optics.shape).toBe(expected.scenario.optics?.shape);
       const bytes = readFileSync(
@@ -184,9 +182,9 @@ describe("WASM 대 네이티브: 기본값이 아닌 광학", () => {
       );
       expect(maxDiff).toBeLessThanOrEqual(TOLERANCE);
       for (const key of ["min", "max", "center"] as const) {
-        expect(Math.abs(r.stats[key] - expected.stats[key])).toBeLessThanOrEqual(
-          TOLERANCE,
-        );
+        expect(
+          Math.abs(r.stats[key] - expected.stats[key]),
+        ).toBeLessThanOrEqual(TOLERANCE);
       }
     }
   });

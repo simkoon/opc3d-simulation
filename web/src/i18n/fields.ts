@@ -22,6 +22,8 @@ export function fieldKey(field: ParamField, shape?: SourceShape): Key {
       return "field.pole_angle";
     case "na":
       return "field.na";
+    case "defocus":
+      return "field.defocus";
     default: {
       const unreachable: never = field;
       return unreachable;

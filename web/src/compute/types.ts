@@ -6,7 +6,8 @@ export type PresetId =
 /** 패턴 치수. 프리셋마다 있는 것이 다르다. */
 export type DimField = "pitch" | "cd" | "gap";
 /** 광학 설정의 숫자 값. 모든 프리셋에 같고, 어느 것이 있는지는 조명 형태가 정한다. */
-export type OpticsField = "sigma_out" | "sigma_in" | "pole_angle" | "na";
+export type OpticsField =
+  "sigma_out" | "sigma_in" | "pole_angle" | "na" | "defocus";
 export type ParamField = DimField | OpticsField;
 
 /** 조명 형태. 코어의 SourceShape와 같은 이름이다. */
@@ -36,6 +37,7 @@ export interface OpticsInput {
   sigma_in?: number;
   pole_angle?: number;
   na?: number;
+  defocus?: number;
 }
 
 /** 조명 형태 하나와 그 형태의 컨트롤. 목록에 없는 값은 계산과 검증에 들어가지 않는다. */
@@ -127,6 +129,8 @@ export interface Meta {
     /** 극이 없는 형태(원형, 환형)에서는 null */
     pole_angle_deg: number | null;
     defocus_nm: number;
+    /** 액침 굴절률. 파장과 함께 고정 상수다 */
+    immersion_n: number;
     dose: number;
     magnification: number;
   };

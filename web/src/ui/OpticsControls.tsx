@@ -66,7 +66,7 @@ export function OpticsControls({ fieldErrors = {} }: OpticsControlsProps) {
       <IlluminationPicker />
       {!info ? (
         // 기본 형태(환형)의 줄 수와 같아 카탈로그가 와도 아래가 밀리지 않는다.
-        <ParamRowSkeleton testId="optics-skeleton" rows={3} />
+        <ParamRowSkeleton testId="optics-skeleton" rows={4} />
       ) : (
         <div className="flex flex-col">
           {controls.map((spec) => (

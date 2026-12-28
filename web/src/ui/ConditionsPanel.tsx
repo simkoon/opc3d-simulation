@@ -85,6 +85,9 @@ function OpticalConditions({ meta }: { meta: Meta | null }) {
       </p>
       <dl className="m-0 flex flex-col gap-1 text-body">
         <Row label={t("conditions.lambda")}>{o ? nm(o.lambda_nm) : none}</Row>
+        <Row label={t("conditions.n")}>
+          {o ? t("conditions.n.value", { n: formatDim(o.immersion_n) }) : none}
+        </Row>
         <Row label={t("conditions.na")}>
           {o ? t("conditions.na.value", { na: formatField(o.na, 2) }) : none}
         </Row>

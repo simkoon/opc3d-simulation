@@ -23,6 +23,8 @@ pub enum ParamField {
     SigmaIn,
     /// Opening angle of one pole of the source.
     PoleAngle,
+    /// Distance of the wafer plane from focus.
+    Defocus,
 }
 
 /// Grid axis.

@@ -64,10 +64,12 @@ export function sliderValue(value: number, min: number, max: number): number {
 
 function commitText(state: FieldState, digits: number | null): FieldTransition {
   const parsed = parseNumber(state.text);
-  // 자릿수가 정해진 칸은 읽은 숫자를 그 자릿수로 다시 쓴다. 그 밖에는 친 글자를 남긴다.
-  const text =
-    digits === null || Number.isNaN(parsed)
-      ? state.text
+  // 자릿수가 정해진 칸은 읽은 숫자를 그 자릿수로 다시 쓴다. 그 밖에는 친 글자를 남기되,
+  // 앞의 하이픈은 화면의 음수 부호(U+2212)로 바꾼다.
+  const text = Number.isNaN(parsed)
+    ? state.text
+    : digits === null
+      ? state.text.replace(/^\s*-/, "\u2212")
       : formatField(parsed, digits);
   if (Object.is(parsed, state.committed)) {
     return { state: text === state.text ? state : { ...state, text } };

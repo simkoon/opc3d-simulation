@@ -84,7 +84,7 @@ node scripts/update-readme-validation.mjs --check                               
 
 표는 `scripts/update-readme-validation.mjs`가 `target/validation/summary.json`에서 만든다. 손으로 고치지 않는다. 실측값은 유효숫자 2자리이고 기계마다 끝자리가 다를 수 있어서, CI는 항목 id와 허용오차만 요약과 비교한다.
 
-#### 통과 기준 (98개)
+#### 통과 기준 (112개)
 
 | 항목 | 요구사항 | 측정량 | 허용오차 | 실측값 | 근거 |
 |---|---|---|---|---|---|
@@ -125,10 +125,24 @@ node scripts/update-readme-validation.mjs --check                               
 | `invariances_direction_mirror_about_centre` | PHYS-05 | max \|I(c + u, c + v) - I(c - u, c + v)\| and the y analogue, c = (300, 150) | ≤ 1e-5 | 2.4e-7 | O-4(a) about the rectangle's own centre; f32 rounding |
 | `invariances_symmetry_contact` | PHYS-05 | max asymmetry of the contact image (x flip, y flip, transpose) | ≤ 1e-6 | 2.3e-10 | O-4(a): D4-closed source and pixel-centre sampling make the image symmetric |
 | `invariances_symmetry_line` | PHYS-05 | max asymmetry of the line image (x flip, y flip) | ≤ 1e-6 | 1.2e-7 | O-4(a): D4-closed source and pixel-centre sampling make the image symmetric |
-| `invariances_translation` | PHYS-05 | max \|I_shifted(x + d) - I_base(x)\| over 32 random shifts, off-grid d in +-20 nm | ≤ 1e-5 | 2.4e-7 | O-4(b): a spectrum phase moves the image by exactly the shift |
+| `invariances_translation` | PHYS-05 | max \|I_shifted(x + d) - I_base(x)\| over 32 random shifts, off-grid d in +-20 nm | ≤ 1e-5 | 3e-7 | O-4(b): a spectrum phase moves the image by exactly the shift |
 | `invariances_translation_control` | PHYS-05 | max \|I_shifted(x) - I_base(x)\| for a 7.3 nm shift (the image must move) | ≥ 1e-2 | 0.11 | negative control of O-4(b) |
 | `mask_tone_complement` | PHYS-05 | max \|a_bright(k) + a_dark(k)\| over five non-DC harmonics | ≤ 1e-6 | 0 | C-07: the two tones are complements, so non-DC coefficients differ by sign |
 | `mask_tone_dc` | PHYS-05 | max \|DC - area fraction\| of a bright (1 - f) and a dark (f) mask, f = 2800/14400 | ≤ 1e-6 | 2.6e-8 | C-07: bright field is background 1 with chrome 0, dark field background 0 with holes 1 |
+| `optics.defocus_clear_field_f32` | IMG-02 | max \|I - 1\| at z = -200 and 200 nm, 6 shapes x 3 tiles x S 144/768 | ≤ 1e-6 | 1.2e-7 | C-05: the defocus factor of the zero order has unit modulus |
+| `optics.defocus_f64_contact` | IMG-02 | max \|f32 engine - f64 direct sum\|, contact, S 768, dipole X and conventional, z = -200 and 120 nm | ≤ 1e-5 | 2.3e-8 | C-05: the whole path with its own phase formula and no FFT |
+| `optics.defocus_f64_dense` | IMG-02 | max \|f32 engine - f64 direct sum\|, dense, S 768, dipole X and conventional, z = -200 and 120 nm | ≤ 1e-5 | 7.4e-8 | C-05: the whole path with its own phase formula and no FFT |
+| `optics.defocus_f64_line_end` | IMG-02 | max \|f32 engine - f64 direct sum\|, line_end, S 144, dipole X and conventional, z = -200 and 120 nm | ≤ 1e-5 | 1.6e-7 | C-05: the whole path with its own phase formula and no FFT |
+| `optics.defocus_matched_dipole` | IMG-02 | max \|I(z) - I(0)\|, source +-1/(2P), L/S 100 nm, z = -200, 100, 200 nm | ≤ 1e-6 | 1.8e-7 | C-05: both orders that pass have the same \|f\| |
+| `optics.defocus_talbot` | IMG-02 | max \|I(z_T) - I(0)\|, on-axis point, L/S 160 nm, z_T about 295 nm | ≤ 1e-5 | 3.6e-7 | C-05: the orders gain a whole turn at z_T = lambda / (n - sqrt(n^2 - (lambda/P)^2)) |
+| `optics.defocus_talbot_half` | IMG-02 | max \|I(z_T / 2) - I(0)\| | ≥ 1e-2 | 1.3 | C-05: half way the image is not the focused one |
+| `optics.defocus_three_beam_paraxial_z100` | IMG-02 | negative control: max \|engine - paraxial closed form\|, L/S 160 nm, z = 100 nm | ≥ 1e-2 | 0.29 | C-05: the paraxial phase must not pass the check |
+| `optics.defocus_three_beam_z100` | IMG-02 | max \|engine - closed form\|, on-axis point, L/S 160 nm, z = 100 nm | ≤ 1e-5 | 1.6e-7 | C-05: exact immersion phase between the orders 0 and +-1 |
+| `optics.defocus_three_beam_z200` | IMG-02 | max \|engine - closed form\|, on-axis point, L/S 160 nm, z = 200 nm | ≤ 1e-5 | 1.5e-7 | C-05: exact immersion phase between the orders 0 and +-1 |
+| `optics.defocus_three_beam_z50` | IMG-02 | max \|engine - closed form\|, on-axis point, L/S 160 nm, z = 50 nm | ≤ 1e-5 | 9.4e-8 | C-05: exact immersion phase between the orders 0 and +-1 |
+| `optics.defocus_two_beam_flipped_sign` | IMG-02 | negative control: max \|engine - closed form of the flipped sign\|, z = 100 nm | ≥ 1e-2 | 0.4 | C-05: the opposite sign must not pass the check |
+| `optics.defocus_two_beam_oblique` | IMG-02 | max \|engine - closed form\|, source sigma +0.8, L/S 100 nm, z = 100 nm | ≤ 1e-5 | 1.2e-7 | C-01, C-05: the sign of the phase moves the image |
+| `optics.defocus_z_symmetry` | IMG-02 | max \|I(+150 nm) - I(-150 nm)\|, L shape, 6 shapes, S 144 | ≤ 1e-6 | 1.2e-7 | C-05: real mask and point-symmetric source |
 | `optics_clear_field_f32` | IMG-01 | max \|I - 1\|, 6 shapes x NA 0.60/1.00/1.35 x 3 tiles x S 144/768 | ≤ 1e-6 | 0 | C-02, C-08: the image is divided by the weight that passes the pupil |
 | `optics_cutoff_annular_x_blocked` | IMG-01 | max - min, L/S pitch 0.5% under the Annular limit | ≤ 1e-6 | 0 | C-05: no first order reaches the pupil |
 | `optics_cutoff_annular_x_open` | IMG-01 | max - min, L/S pitch 3% over the Annular limit | ≥ 1e-3 | 0.023 | C-05: the outermost source points pass a first order |
@@ -187,7 +201,7 @@ node scripts/update-readme-validation.mjs --check                               
 | `two_beam_ref_p90_cd45` | PHYS-05 | max \|f64 reference - closed form\|, P = 90 nm, CD = 45 nm, S = 8640 | ≤ 3e-3 | 3.2e-4 | O-3; measured 1.6e-4 .. 3.8e-4 in the research prototype |
 | `units_and_grid_pixel_ratio` | PHYS-05 | max pixel / (lambda / (4 NA)) over eight periodic pitches | ≤ 1 | 1 | C-10: the pixel never exceeds lambda/(4 NA) = 35.74 nm |
 
-#### 보고 전용 (36개)
+#### 보고 전용 (37개)
 
 | 항목 | 측정량 | 실측값 | 근거 |
 |---|---|---|---|
@@ -222,6 +236,7 @@ node scripts/update-readme-validation.mjs --check                               
 | `golden_shift.contact_array.column_px` | column centroid of the image minus that of the mask, px | -2.3e-3 | OPC Studio 영상은 커널 위상 때문에 행 방향(+y)으로 이동해 있다(C-09). 커널 경로는 같은 데이터를 쓰므로 그대로 재현한다. 보고 전용 |
 | `golden_shift.contact_array.row_px` | row centroid of the image minus that of the mask, px | 1.5 | OPC Studio 영상은 커널 위상 때문에 행 방향(+y)으로 이동해 있다(C-09). 커널 경로는 같은 데이터를 쓰므로 그대로 재현한다. 보고 전용 |
 | `invariances_direction_full_tile_weights` | max centroid error in nm with weights (1 - I) over the whole 4096 nm tile | 12 | report: tile-edge truncation of far ringing, not an orientation error (see mirror check) |
+| `optics.defocus_two_beam_shift_nm` | x shift of the image from z = 0 to 100 nm, source sigma +0.8, L/S 100 nm | 11 | C-05: +z moves the image toward the frequency of the source point |
 | `preset_scan.max_intensity` | largest stats.max (band-limited tile maximum, C-13) over 164 coarse scan points, 307 pattern-search points and 1 known point of five presets (clear field = 1); 1.1206 at ContactArray, pitch 935 nm, CD 590 nm | 1.1 | 다섯 프리셋의 허용 치수 범위를 로그 간격 8값(컨트롤마다)으로 훑고, 프리셋마다 가장 밝은 세 점에서 1 nm까지 좌표 패턴 탐색으로 좁힌 결정적 스캔. 그 사이의 모든 치수를 계산한 것은 아니다 |
 | `preset_scan.stats_changed_fraction` | fraction of scan points where min, max or centre changed by 1e-4 or more for a 1 nm CD change | 0.96 | 다섯 프리셋의 허용 치수 범위 전체를 로그 간격 8값(컨트롤마다)으로 훑은 결정적 스캔점 |
 | `preset_scan.sub_visible_points` | scan points where every display pixel of both pictures (CD and CD changed by 1 nm) has colour index 0 (lut.ts), so the screen does not change; excluded from the sensitivity checks; their weakest relative intensity change per nm of CD is 0.31 | 8 | 다섯 프리셋의 허용 치수 범위 전체를 로그 간격 8값(컨트롤마다)으로 훑은 결정적 스캔점 |
@@ -235,8 +250,8 @@ node scripts/update-readme-validation.mjs --check                               
 | 프리셋 | 광원점 수 | 중앙값(ms) |
 |---|---|---|
 | `dense_ls` | 768 | 2 |
-| `iso_line` | 144 | 7 |
-| `line_end` | 144 | 33 |
-| `contact_array` | 768 | 13 |
-| `l_shape` | 144 | 32 |
+| `iso_line` | 144 | 6 |
+| `line_end` | 144 | 28 |
+| `contact_array` | 768 | 12 |
+| `l_shape` | 144 | 28 |
 <!-- validation:end -->

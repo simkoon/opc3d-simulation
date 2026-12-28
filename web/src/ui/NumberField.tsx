@@ -10,6 +10,8 @@ interface NumberFieldProps {
   step: number;
   /** 글자의 소수 자릿수. null이면 값 그대로다. */
   digits: number | null;
+  /** 음수를 받는 칸인가. 숫자 전용 키패드에는 빼기 키가 없어 글자 키패드를 띄운다. */
+  signed?: boolean;
   id: string;
   testId: string;
   ariaLabel: string;
@@ -23,6 +25,7 @@ export function NumberField({
   onCommit,
   step,
   digits,
+  signed = false,
   id,
   testId,
   ariaLabel,
@@ -49,7 +52,7 @@ export function NumberField({
       id={id}
       data-testid={testId}
       type="text"
-      inputMode="decimal"
+      inputMode={signed ? "text" : "decimal"}
       autoComplete="off"
       spellCheck={false}
       aria-label={ariaLabel}

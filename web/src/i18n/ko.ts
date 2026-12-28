@@ -69,10 +69,12 @@ export const ko = {
     `세로 팔 ${p.v} nm · 가로 팔 ${p.h} nm`,
   "conditions.title": "광학 조건",
   "conditions.fixed_note":
-    '마지막으로 계산한 조건입니다. 파장과 굴절률을 뺀 나머지는 "광학"에서 바꿀 수 있습니다.',
+    '마지막으로 계산한 조건입니다. 파장과 굴절률은 고정이고, 조명, NA, 디포커스는 "광학"에서 바꿀 수 있습니다.',
   "conditions.lambda": "파장 λ",
+  "conditions.n": "액침 굴절률 n",
+  "conditions.n.value": (p: { n: string }) => `${p.n} (고정)`,
   "conditions.na": "개구수 NA",
-  "conditions.na.value": (p: { na: string }) => `${p.na} (액침)`,
+  "conditions.na.value": (p: { na: string }) => p.na,
   "conditions.illum": "조명",
   "conditions.illum.value": (p: { sin: string; sout: string }) =>
     `환형(annular) · σ_in ${p.sin} / σ_out ${p.sout}`,
@@ -173,6 +175,7 @@ export const ko = {
   "field.sigma_out": "바깥쪽 시그마",
   "field.sigma_in": "안쪽 시그마",
   "field.pole_angle": "극 열림각",
+  "field.defocus": "디포커스",
   "illum.group": "조명 형태",
   "illum.conventional": "원형",
   "illum.conventional.desc": "렌즈 가운데를 채운 광원 (conventional)",

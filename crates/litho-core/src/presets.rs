@@ -66,6 +66,14 @@ pub const SIGMA_IN_RANGE: (f64, f64) = (0.00, 0.90);
 pub const POLE_ANGLE_DEFAULT_DEG: f64 = OpticalConditions::ICCAD13.pole_angle_deg;
 /// Allowed opening angle of one pole in degrees. Above 90 the poles of a quadrupole overlap.
 pub const POLE_ANGLE_RANGE: (f64, f64) = (15.0, 90.0);
+/// Default defocus in nm, the one of the ICCAD-13 reference (in focus).
+pub const DEFOCUS_DEFAULT_NM: f64 = OpticalConditions::ICCAD13.defocus_nm;
+/// Allowed defocus interval in nm.
+///
+/// The quadrature error was measured at 0 and at 200 nm; further out it has not been.
+/// The interval is also well inside the sampling limit of the 4096 nm tile, about
+/// 760 nm (C-05).
+pub const DEFOCUS_RANGE: (f64, f64) = (-200.0, 200.0);
 /// Source points of a periodic preset.
 const SOURCE_COUNT_PERIODIC: usize = SOURCE_RINGS_PERIODIC * SOURCE_ANGLES_PERIODIC;
 /// Source points of an isolated preset.
@@ -142,6 +150,8 @@ pub struct OpticsInput {
     pub pole_angle: Option<f64>,
     /// Image-side numerical aperture.
     pub na: Option<f64>,
+    /// Defocus in nm, positive with the wafer beyond focus along the light (C-05).
+    pub defocus: Option<f64>,
 }
 
 /// 화면의 요약 수치 세 개. 정의는 docs/CONVENTIONS.md C-13에 있다.
@@ -210,6 +220,8 @@ pub struct MetaOptics {
     pub pole_angle_deg: Option<f64>,
     /// Defocus in nm.
     pub defocus_nm: f64,
+    /// Refractive index of the immersion liquid, a fixed constant.
+    pub immersion_n: f64,
     /// Relative dose.
     pub dose: f64,
     /// Mask reduction factor.
@@ -432,6 +444,16 @@ const POLE_ANGLE_CONTROL: ControlSpec = ControlSpec {
     digits: Some(0),
 };
 
+const DEFOCUS_CONTROL: ControlSpec = ControlSpec {
+    field: ParamField::Defocus,
+    default: DEFOCUS_DEFAULT_NM,
+    min: DEFOCUS_RANGE.0,
+    max: DEFOCUS_RANGE.1,
+    step: 1.0,
+    unit: Unit::Nm,
+    digits: None,
+};
+
 /// Every illumination shape in display order.
 const SHAPE_ORDER: [SourceShape; 6] = [
     SourceShape::Conventional,
@@ -465,6 +487,7 @@ fn optics_controls_of(shape: SourceShape) -> Vec<ControlSpec> {
         controls.push(POLE_ANGLE_CONTROL);
     }
     controls.push(NA_CONTROL);
+    controls.push(DEFOCUS_CONTROL);
     controls
 }
 
@@ -574,6 +597,7 @@ fn optics_of(s: &Scenario) -> OpticalConditions {
         // A conventional source has no inner radius.
         sigma_in: read(ParamField::SigmaIn, 0.0),
         pole_angle_deg: read(ParamField::PoleAngle, POLE_ANGLE_DEFAULT_DEG),
+        defocus_nm: read(ParamField::Defocus, DEFOCUS_DEFAULT_NM),
         ..OpticalConditions::ICCAD13
     }
 }
@@ -588,6 +612,7 @@ fn value_of(s: &Scenario, spec: &ControlSpec) -> f64 {
         ParamField::SigmaOut => s.optics.sigma_out,
         ParamField::SigmaIn => s.optics.sigma_in,
         ParamField::PoleAngle => s.optics.pole_angle,
+        ParamField::Defocus => s.optics.defocus,
     };
     given.unwrap_or(spec.default)
 }
@@ -909,6 +934,7 @@ fn compute(s: &Scenario) -> Result<Computed, Vec<Violation>> {
                 pole_angle_deg: (!optics.shape.pole_axes_deg().is_empty())
                     .then_some(optics.pole_angle_deg),
                 defocus_nm: optics.defocus_nm,
+                immersion_n: optics.immersion_n,
                 dose: optics.dose,
                 magnification: optics.magnification,
             },
