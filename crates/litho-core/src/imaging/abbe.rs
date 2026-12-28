@@ -368,6 +368,28 @@ mod tests {
     }
 
     #[test]
+    fn the_one_row_path_gives_the_image_of_the_full_solve() {
+        for pitch in [214.7, 999.8] {
+            let (grid, s) = dense(pitch, pitch / 2.0);
+            let (nx, ny) = (grid.nx(), grid.ny());
+            let fast = abbe_aerial(&s, &grid, &periodic_sources(), &O);
+            // A coefficient of the size of a rounding residue takes the full path.
+            let ry = grid.repeats().1;
+            let mut coeffs = s.coeffs().to_vec();
+            coeffs[ry * nx] = Complex32::new(1e-17, 0.0);
+            let s = Spectrum::from_coeffs(nx, ny, coeffs);
+            assert!(occupied_rows(&s, &grid).len() > 1);
+            let full = abbe_aerial(&s, &grid, &periodic_sources(), &O);
+            for (i, (a, b)) in fast.iter().zip(&full).enumerate() {
+                assert!(
+                    (a - b).abs() <= 1e-6,
+                    "pitch {pitch}, sample {i}: {a} vs {b}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn dense_ls_has_contrast_and_varies_only_along_x() {
         let (grid, s) = dense(120.0, 60.0);
         let i = abbe_aerial(&s, &grid, &periodic_sources(), &O);

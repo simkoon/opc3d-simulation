@@ -60,6 +60,10 @@ impl Spectrum {
     }
 }
 
+/// How far `k w / C` may be from a whole number and still count as one. Rounding moves it by
+/// about 1e-13 at most; the value dropped is at most this times `w / C`.
+const WHOLE_TOL: f64 = 1e-9;
+
 /// One-dimensional rectangle factor `(w/C) sinc(k w/C) exp(-2 pi i k c/C)`, in f64.
 ///
 /// The phase turn count `k c / C` is reduced to `[0, 1)` before use (A7).
@@ -67,8 +71,9 @@ fn rect_factor(k: i64, centre: f64, width: f64, cell: f64) -> Complex64 {
     let z = k as f64 * width / cell;
     let sinc = if z == 0.0 {
         1.0
-    } else if z.fract() == 0.0 {
-        // sin(pi n) is exactly zero for integer n; avoid the 1e-16 residue.
+    } else if z.abs() > 0.5 && (z - z.round()).abs() <= WHOLE_TOL {
+        // sin(pi n) is exactly zero for integer n. Without this a 1e-16 residue stays, also
+        // where `k w / C` itself is rounded, and a full-height line gets light off ky = 0.
         0.0
     } else {
         (std::f64::consts::PI * z).sin() / (std::f64::consts::PI * z)
@@ -261,6 +266,41 @@ mod tests {
         // The line runs the full cell height, so no y harmonics.
         assert_eq!(s.at(0, 16), Complex32::new(0.0, 0.0));
         assert_eq!(s.at(16, 16), Complex32::new(0.0, 0.0));
+    }
+
+    /// `k * pitch / pitch` is not always `k` in f64. A leftover coefficient outside the
+    /// `ky = 0` row sends the solver through the full two-dimensional path.
+    #[test]
+    fn a_full_height_line_has_only_the_ky_0_row_at_every_pitch() {
+        let check = |pitch: f64| {
+            let (mask, grid) = dense(pitch, pitch / 2.0);
+            let s = mask_spectrum(&mask, &grid, &OpticalConditions::ICCAD13);
+            s.coeffs()[s.nx()..]
+                .iter()
+                .all(|c| *c == Complex32::new(0.0, 0.0))
+        };
+        for pitch in [214.7, 999.8] {
+            assert!(check(pitch), "pitch {pitch}");
+        }
+        // Every pitch the 0.1 nm steps of the field reach.
+        let bad: Vec<f64> = (600..=10_000)
+            .map(|i| f64::from(i) / 10.0)
+            .filter(|&p| !check(p))
+            .collect();
+        assert!(
+            bad.is_empty(),
+            "{} pitches, first {:?}",
+            bad.len(),
+            bad.first()
+        );
+    }
+
+    #[test]
+    fn a_width_next_to_a_whole_harmonic_keeps_its_coefficient() {
+        // sin(pi z) / (pi z) one part in 1e6 away from z = 3 is about -1e-6, not zero.
+        let a = rect_factor(3, 0.0, 100.0 * (1.0 + 1e-6 / 3.0), 100.0);
+        assert!((a.re + 1e-6 / 3.0).abs() < 1e-11, "{a}");
+        assert_eq!(rect_factor(3, 0.0, 100.0, 100.0).re, 0.0);
     }
 
     #[test]
