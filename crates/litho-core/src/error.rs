@@ -17,6 +17,12 @@ pub enum ParamField {
     Gap,
     /// Image-side numerical aperture.
     Na,
+    /// Outer radius of the illumination source.
+    SigmaOut,
+    /// Inner radius of the illumination source.
+    SigmaIn,
+    /// Opening angle of one pole of the source.
+    PoleAngle,
 }
 
 /// Grid axis.
@@ -42,6 +48,14 @@ pub enum LithoError {
         cd_nm: f64,
         /// Entered pitch in nm.
         pitch_nm: f64,
+    },
+    /// The inner radius of the source must be below the outer one.
+    #[error("sigma_in {sigma_in} must be smaller than sigma_out {sigma_out}")]
+    SigmaInNotLessThanSigmaOut {
+        /// Inner sigma.
+        sigma_in: f64,
+        /// Outer sigma.
+        sigma_out: f64,
     },
     /// A value is outside its allowed interval.
     #[error("{field:?} = {value} is outside [{min}, {max}]")]

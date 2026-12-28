@@ -17,7 +17,7 @@ use crate::imaging::{BandLimited, Extrema, abbe_aerial};
 use crate::mask::{Mask, Rect, mask_spectrum, rasterize};
 use crate::optics::{
     OpticalConditions, SOURCE_ANGLES_ISOLATED, SOURCE_ANGLES_PERIODIC, SOURCE_RINGS_ISOLATED,
-    SOURCE_RINGS_PERIODIC, SourcePoint, annular_points,
+    SOURCE_RINGS_PERIODIC, SourcePoint, SourceShape, source_points,
 };
 use rustfft::num_complex::Complex64;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -49,6 +49,27 @@ pub const L_ARM_HORIZONTAL_NM: f64 = 250.0;
 pub const NA_DEFAULT: f64 = OpticalConditions::ICCAD13.na;
 /// Allowed numerical aperture interval. The upper bound also fixes the grid (C-10).
 pub const NA_RANGE: (f64, f64) = (0.60, 1.35);
+/// Default outer sigma, the one of the ICCAD-13 reference.
+pub const SIGMA_OUT_DEFAULT: f64 = OpticalConditions::ICCAD13.sigma_out;
+/// Allowed outer sigma interval.
+///
+/// Below 0.30 the source is so coherent that bright features overshoot the clear field by
+/// far (a coarse scan of the research reached 3.45 at sigma 0.1 and 1.92 at 0.3, against
+/// the colour scale's 1.2). Above 0.95 the quadrature error has not been measured.
+pub const SIGMA_OUT_RANGE: (f64, f64) = (0.30, 0.95);
+/// Default inner sigma, the one of the ICCAD-13 reference.
+pub const SIGMA_IN_DEFAULT: f64 = OpticalConditions::ICCAD13.sigma_in;
+/// Allowed inner sigma interval. It must also stay below the outer sigma.
+pub const SIGMA_IN_RANGE: (f64, f64) = (0.00, 0.90);
+/// Default opening angle of one pole in degrees. 35 is an assumption of the research (A1)
+/// that was not confirmed against a source.
+pub const POLE_ANGLE_DEFAULT_DEG: f64 = OpticalConditions::ICCAD13.pole_angle_deg;
+/// Allowed opening angle of one pole in degrees. Above 90 the poles of a quadrupole overlap.
+pub const POLE_ANGLE_RANGE: (f64, f64) = (15.0, 90.0);
+/// Source points of a periodic preset.
+const SOURCE_COUNT_PERIODIC: usize = SOURCE_RINGS_PERIODIC * SOURCE_ANGLES_PERIODIC;
+/// Source points of an isolated preset.
+const SOURCE_COUNT_ISOLATED: usize = SOURCE_RINGS_ISOLATED * SOURCE_ANGLES_ISOLATED;
 
 /// Which preset to simulate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,6 +132,14 @@ impl Scenario {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OpticsInput {
+    /// Illumination shape.
+    pub shape: Option<SourceShape>,
+    /// Outer radius of the source in units of NA/lambda.
+    pub sigma_out: Option<f64>,
+    /// Inner radius of the source; a conventional source does not read it.
+    pub sigma_in: Option<f64>,
+    /// Full opening angle of one pole in degrees; only pole shapes read it.
+    pub pole_angle: Option<f64>,
     /// Image-side numerical aperture.
     pub na: Option<f64>,
 }
@@ -172,17 +201,28 @@ pub struct MetaOptics {
     /// Numerical aperture.
     pub na: f64,
     /// Illumination shape.
-    pub illumination: &'static str,
-    /// Inner sigma.
-    pub sigma_in: f64,
+    pub shape: SourceShape,
     /// Outer sigma.
     pub sigma_out: f64,
+    /// Inner sigma; `None` for a conventional source.
+    pub sigma_in: Option<f64>,
+    /// Opening angle of one pole in degrees; `None` for a shape without poles.
+    pub pole_angle_deg: Option<f64>,
     /// Defocus in nm.
     pub defocus_nm: f64,
     /// Relative dose.
     pub dose: f64,
     /// Mask reduction factor.
     pub magnification: f64,
+}
+
+/// Smallest printable pitch of a periodic preset, in nm, per direction (C-05).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct CutoffPitch {
+    /// Pitch along x.
+    pub x: f64,
+    /// Pitch along y; `None` if the pattern does not repeat along y.
+    pub y: Option<f64>,
 }
 
 /// Everything the UI needs to label and place a result.
@@ -212,7 +252,7 @@ pub struct Meta {
     /// Anchor point relative to the tile centre, nm.
     pub anchor_nm: [f64; 2],
     /// Smallest printable pitch, if meaningful for the preset.
-    pub cutoff_pitch_nm: Option<f64>,
+    pub cutoff_pitch_nm: Option<CutoffPitch>,
     /// Optical conditions.
     pub optics: MetaOptics,
 }
@@ -241,6 +281,8 @@ pub enum Unit {
     Nm,
     /// A pure number.
     None,
+    /// Degrees of arc.
+    Degree,
 }
 
 /// One control, a pattern dimension or an optical setting: the field, its default, its
@@ -266,12 +308,41 @@ pub struct ControlSpec {
     pub digits: Option<u8>,
 }
 
+/// The family of an illumination shape; the shapes of one family differ in direction only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ShapeGroup {
+    /// The disc.
+    Conventional,
+    /// The ring.
+    Annular,
+    /// Two poles.
+    Dipole,
+    /// Four poles.
+    Quadrupole,
+}
+
+/// One illumination shape and the optical controls it has.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct ShapeInfo {
+    /// The shape.
+    pub id: SourceShape,
+    /// Its family.
+    pub group: ShapeGroup,
+    /// Adjustable optical settings, in display order.
+    pub controls: Vec<ControlSpec>,
+}
+
 /// Static description of the optical controls for the UI.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[non_exhaustive]
 pub struct OpticsInfo {
-    /// Adjustable optical settings, in display order.
-    pub controls: Vec<ControlSpec>,
+    /// Every illumination shape, in display order.
+    pub shapes: Vec<ShapeInfo>,
+    /// The shape of a scenario that names none.
+    pub default_shape: SourceShape,
 }
 
 /// Static description of a preset for the UI: controls, tone, boundary and anchor.
@@ -331,6 +402,76 @@ const NA_CONTROL: ControlSpec = ControlSpec {
     unit: Unit::None,
     digits: Some(2),
 };
+
+/// A sigma: a pure number, stepped by 0.01 and written with two decimals.
+const fn sigma_control(field: ParamField, default: f64, range: (f64, f64)) -> ControlSpec {
+    ControlSpec {
+        field,
+        default,
+        min: range.0,
+        max: range.1,
+        step: 0.01,
+        unit: Unit::None,
+        digits: Some(2),
+    }
+}
+
+const SIGMA_OUT_CONTROL: ControlSpec =
+    sigma_control(ParamField::SigmaOut, SIGMA_OUT_DEFAULT, SIGMA_OUT_RANGE);
+
+const SIGMA_IN_CONTROL: ControlSpec =
+    sigma_control(ParamField::SigmaIn, SIGMA_IN_DEFAULT, SIGMA_IN_RANGE);
+
+const POLE_ANGLE_CONTROL: ControlSpec = ControlSpec {
+    field: ParamField::PoleAngle,
+    default: POLE_ANGLE_DEFAULT_DEG,
+    min: POLE_ANGLE_RANGE.0,
+    max: POLE_ANGLE_RANGE.1,
+    step: 1.0,
+    unit: Unit::Degree,
+    digits: Some(0),
+};
+
+/// Every illumination shape in display order.
+const SHAPE_ORDER: [SourceShape; 6] = [
+    SourceShape::Conventional,
+    SourceShape::Annular,
+    SourceShape::DipoleX,
+    SourceShape::DipoleY,
+    SourceShape::Cquad,
+    SourceShape::Quasar,
+];
+
+fn group_of(shape: SourceShape) -> ShapeGroup {
+    match shape {
+        SourceShape::Conventional => ShapeGroup::Conventional,
+        SourceShape::Annular => ShapeGroup::Annular,
+        SourceShape::DipoleX | SourceShape::DipoleY => ShapeGroup::Dipole,
+        SourceShape::Cquad | SourceShape::Quasar => ShapeGroup::Quadrupole,
+    }
+}
+
+/// The optical controls of a shape, in display order.
+///
+/// This list is the one place that says which settings a shape has: the catalog hands it
+/// to the UI, `validate` walks it and the optics are read through it. A setting that is not
+/// on the list is never read.
+fn optics_controls_of(shape: SourceShape) -> Vec<ControlSpec> {
+    let mut controls = vec![SIGMA_OUT_CONTROL];
+    if shape.has_sigma_in() {
+        controls.push(SIGMA_IN_CONTROL);
+    }
+    if !shape.pole_axes_deg().is_empty() {
+        controls.push(POLE_ANGLE_CONTROL);
+    }
+    controls.push(NA_CONTROL);
+    controls
+}
+
+/// The illumination shape of a scenario.
+fn shape_of(s: &Scenario) -> SourceShape {
+    s.optics.shape.unwrap_or(OpticalConditions::ICCAD13.shape)
+}
 
 /// The adjustable dimensions of a preset, in display order (D-20).
 ///
@@ -398,20 +539,41 @@ pub fn preset_catalog() -> Vec<PresetInfo> {
         .collect()
 }
 
-/// The optical controls, the same for every preset.
+/// The illumination shapes and their optical controls, the same for every preset.
 ///
 /// Like the preset catalog, this is the single source of the ranges: the UI reads it and
 /// `validate` reads it.
 pub fn optics_catalog() -> OpticsInfo {
     OpticsInfo {
-        controls: vec![NA_CONTROL],
+        shapes: SHAPE_ORDER
+            .iter()
+            .map(|&id| ShapeInfo {
+                id,
+                group: group_of(id),
+                controls: optics_controls_of(id),
+            })
+            .collect(),
+        default_shape: OpticalConditions::ICCAD13.shape,
     }
 }
 
 /// The optical conditions of a scenario: the ICCAD-13 reference with the scenario's values.
 fn optics_of(s: &Scenario) -> OpticalConditions {
+    let shape = shape_of(s);
+    let controls = optics_controls_of(shape);
+    let read = |field: ParamField, absent: f64| {
+        controls
+            .iter()
+            .find(|c| c.field == field)
+            .map_or(absent, |c| value_of(s, c))
+    };
     OpticalConditions {
-        na: s.optics.na.unwrap_or(NA_DEFAULT),
+        shape,
+        na: read(ParamField::Na, NA_DEFAULT),
+        sigma_out: read(ParamField::SigmaOut, SIGMA_OUT_DEFAULT),
+        // A conventional source has no inner radius.
+        sigma_in: read(ParamField::SigmaIn, 0.0),
+        pole_angle_deg: read(ParamField::PoleAngle, POLE_ANGLE_DEFAULT_DEG),
         ..OpticalConditions::ICCAD13
     }
 }
@@ -423,6 +585,9 @@ fn value_of(s: &Scenario, spec: &ControlSpec) -> f64 {
         ParamField::Cd => s.cd_nm,
         ParamField::Gap => s.gap_nm,
         ParamField::Na => s.optics.na,
+        ParamField::SigmaOut => s.optics.sigma_out,
+        ParamField::SigmaIn => s.optics.sigma_in,
+        ParamField::PoleAngle => s.optics.pole_angle,
     };
     given.unwrap_or(spec.default)
 }
@@ -431,7 +596,8 @@ fn value_of(s: &Scenario, spec: &ControlSpec) -> f64 {
 ///
 /// Of the dimensions only those of the scenario's preset are read. A value for a dimension
 /// the preset does not have (a pitch on an isolated line) is ignored, whatever it is.
-/// Every optical setting is checked, for every preset.
+/// The optical settings of the scenario's illumination shape are checked for every preset;
+/// a setting the shape does not have is ignored the same way.
 pub fn validate(s: &Scenario) -> Vec<Violation> {
     let controls = controls_of(s.preset);
     let mut out = Vec::new();
@@ -456,8 +622,33 @@ pub fn validate(s: &Scenario) -> Vec<Violation> {
             }
         }
     }
-    check_controls(s, &optics_catalog().controls, &mut out);
+    let optics = optics_controls_of(shape_of(s));
+    check_controls(s, &optics, &mut out);
+    check_sigma_order(s, &optics, &mut out);
     out
+}
+
+/// The inner sigma must be below the outer one. Checked only when the shape has both and
+/// each is valid on its own, so one mistake is reported once.
+fn check_sigma_order(s: &Scenario, controls: &[ControlSpec], out: &mut Vec<Violation>) {
+    let valid = |field: ParamField| {
+        let spec = controls.iter().find(|c| c.field == field)?;
+        let value = value_of(s, spec);
+        (value >= spec.min && value <= spec.max).then_some(value)
+    };
+    if let (Some(sigma_in), Some(sigma_out)) =
+        (valid(ParamField::SigmaIn), valid(ParamField::SigmaOut))
+    {
+        if sigma_in >= sigma_out {
+            out.push(Violation {
+                field: Some(ParamField::SigmaIn),
+                error: LithoError::SigmaInNotLessThanSigmaOut {
+                    sigma_in,
+                    sigma_out,
+                },
+            });
+        }
+    }
 }
 
 /// Check the scenario's value of every control in `controls`.
@@ -503,7 +694,7 @@ struct Layout {
     mask: Mask,
     sources: Vec<SourcePoint>,
     dims: Dims,
-    cutoff_pitch_nm: Option<f64>,
+    cutoff_pitch_nm: Option<CutoffPitch>,
 }
 
 /// Build the grid, mask and source of a validated scenario.
@@ -575,24 +766,25 @@ fn layout(s: &Scenario, optics: &OpticalConditions) -> Result<Layout, Vec<Violat
             (grid, mask, dims)
         }
     };
-    let (rings, angles) = if is_periodic(s.preset) {
-        (SOURCE_RINGS_PERIODIC, SOURCE_ANGLES_PERIODIC)
+    let count = if is_periodic(s.preset) {
+        SOURCE_COUNT_PERIODIC
     } else {
-        (SOURCE_RINGS_ISOLATED, SOURCE_ANGLES_ISOLATED)
+        SOURCE_COUNT_ISOLATED
     };
-    let sources = annular_points(
-        optics.sigma_in,
-        optics.sigma_out,
-        rings,
-        angles,
-        optics.pupil_radius(),
-    );
+    let cutoff_pitch_nm = is_periodic(s.preset).then(|| {
+        let [x, y] = optics.cutoff_pitches_nm();
+        // Dense lines repeat along x only.
+        CutoffPitch {
+            x,
+            y: (s.preset == PresetId::ContactArray).then_some(y),
+        }
+    });
     Ok(Layout {
         grid,
         mask,
-        sources,
+        sources: source_points(optics, count),
         dims,
-        cutoff_pitch_nm: is_periodic(s.preset).then(|| optics.cutoff_pitch_nm()),
+        cutoff_pitch_nm,
     })
 }
 
@@ -711,9 +903,11 @@ fn compute(s: &Scenario) -> Result<Computed, Vec<Violation>> {
             optics: MetaOptics {
                 lambda_nm: optics.lambda_nm,
                 na: optics.na,
-                illumination: "annular",
-                sigma_in: optics.sigma_in,
+                shape: optics.shape,
                 sigma_out: optics.sigma_out,
+                sigma_in: optics.shape.has_sigma_in().then_some(optics.sigma_in),
+                pole_angle_deg: (!optics.shape.pole_axes_deg().is_empty())
+                    .then_some(optics.pole_angle_deg),
                 defocus_nm: optics.defocus_nm,
                 dose: optics.dose,
                 magnification: optics.magnification,
@@ -803,7 +997,7 @@ mod tests {
         assert_eq!(m.boundary, Boundary::Periodic);
         assert_eq!(m.tone, Tone::BrightField);
         assert_eq!(m.anchor_nm, [0.0, 0.0]);
-        assert!((m.cutoff_pitch_nm.unwrap() - 75.24).abs() < 0.01);
+        assert!((m.cutoff_pitch_nm.unwrap().x - 75.24).abs() < 0.01);
         assert_eq!(m.dims.pitch_nm, Some(120.0));
         assert_eq!(m.dims.cd_nm, Some(60.0));
         assert_eq!(m.dims.gap_nm, None);
@@ -811,7 +1005,7 @@ mod tests {
         assert!((m.pixel_nm - 1920.0 / 54.0).abs() < 1e-12);
         assert!((m.display_pixel_nm - 1920.0 / 216.0).abs() < 1e-12);
         assert_eq!(m.optics.lambda_nm, 193.0);
-        assert_eq!(m.optics.illumination, "annular");
+        assert_eq!(m.optics.shape, SourceShape::Annular);
     }
 
     #[test]

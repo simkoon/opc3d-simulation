@@ -83,7 +83,8 @@ pub fn preset_catalog() -> Result<JsValue, JsValue> {
     Ok(core_catalog().serialize(&serializer())?)
 }
 
-/// 광학 카탈로그: 광학 컨트롤 목록. 항목의 모양은 [`preset_catalog`]의 컨트롤과 같다.
+/// 광학 카탈로그: 조명 형태마다의 광학 컨트롤 목록과 기본 형태(`shapes`, `default_shape`).
+/// 컨트롤 항목의 모양은 [`preset_catalog`]의 컨트롤과 같다.
 ///
 /// UI는 광학 슬라이더의 범위, 기본값, 한 칸 크기, 단위, 자릿수를 여기서만 읽는다(D-07).
 #[wasm_bindgen]

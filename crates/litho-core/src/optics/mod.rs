@@ -102,12 +102,6 @@ impl OpticalConditions {
         let reach = r * cos + (1.0 - (r * sin).powi(2)).max(0.0).sqrt();
         self.lambda_nm / (self.na * reach)
     }
-
-    /// Smallest pitch whose first diffraction order can reach the pupil:
-    /// lambda / (NA (1 + sigma_out)).
-    pub fn cutoff_pitch_nm(&self) -> f64 {
-        self.lambda_nm / (self.na * (1.0 + self.sigma_out))
-    }
 }
 
 #[cfg(test)]
@@ -133,7 +127,8 @@ mod tests {
         let o = OpticalConditions::ICCAD13;
         assert!((o.pupil_radius() - 1.35 / 193.0).abs() < 1e-15);
         assert!((o.max_pixel_nm() - 35.7407).abs() < 1e-3);
-        assert!((o.cutoff_pitch_nm() - 75.2).abs() < 0.1);
-        assert!((o.cutoff_pitch_nm() - 193.0 / (1.35 * 1.9)).abs() < 1e-12);
+        let [x, _] = o.cutoff_pitches_nm();
+        assert!((x - 75.2).abs() < 0.1);
+        assert!((x - 193.0 / (1.35 * 1.9)).abs() < 1e-12);
     }
 }
