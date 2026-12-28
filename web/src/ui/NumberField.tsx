@@ -95,7 +95,7 @@ export function NumberField({
           apply({ type: "escape" });
         }
       }}
-      className={`h-11 w-16 rounded-sm border bg-page px-2 py-0 text-right text-body text-ink outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-disabled:border-dashed aria-disabled:text-ink-secondary compact:h-6 ${
+      className={`h-11 w-16 rounded-sm border bg-page px-2 py-0 text-right text-body text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-disabled:border-dashed aria-disabled:text-ink-secondary compact:h-6 ${
         invalid ? "border-error" : "border-line-control"
       }`}
     />

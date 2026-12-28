@@ -545,7 +545,8 @@ test("(9) 강제 색에서 고른 것과 지금 단계가 선으로 구분되고
   };
   await page.mouse.move(2, 2);
   await expectCurrent("aerial");
-  await page.getByTestId("preset-radio-dense_ls").focus();
+  // 치수 칸은 마스크 단계다. 프리셋 항목은 툴팁이 띠를 덮어 쓰지 않는다.
+  await page.getByTestId("control-pitch-input").focus();
   await expectCurrent("mask");
 });
 

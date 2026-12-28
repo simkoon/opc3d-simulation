@@ -369,7 +369,8 @@ export function PlotInteraction({ panel }: { panel: PanelId }) {
     ? panel === "aerial"
       ? t("plot.aerial_aria", ariaParams)
       : t("plot.mask_aria", ariaParams)
-    : undefined;
+    : // 아직 계산한 결과가 없으면 크기를 모른다. 그림의 이름은 패널 제목이다.
+      t(panel === "aerial" ? "panel.aerial.title" : "panel.mask.title");
   const resize = orientation === "horizontal" ? "ns-resize" : "ew-resize";
 
   return (

@@ -138,6 +138,16 @@ body {
   [data-state="on"] {
     border: 2px solid Highlight;
   }
+
+  /* 단계 띠는 네 칸 모두 투명한 밑줄 자리를 둔다. 강제 색은 투명 테두리도 칠해 지금 보는 단계가
+     드러나지 않으므로, 지금 단계만 Highlight로 두고 나머지는 바탕색으로 지운다. */
+  nav button[aria-current="step"] {
+    border-bottom-color: Highlight;
+  }
+
+  nav button:not([aria-current]) {
+    border-bottom-color: Canvas;
+  }
 }
 
 /* 움직임 줄이기 설정에서는 전환과 회전을 끈다. 계산 중 표시는 글자만 남는다.
