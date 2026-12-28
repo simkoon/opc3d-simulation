@@ -244,8 +244,8 @@ test("(10) 묶음마다 고른 방향을 기억하고 광학 되돌리기가 형
   await page.getByTestId("illum-dipole").click();
   await page.getByTestId("orient-dipole_y").click();
   await page.getByTestId("illum-annular").click();
-  // 형태가 기본값이고 값도 그대로면 되돌릴 것이 없다.
-  await expect(reset).toHaveAttribute("aria-disabled", "true");
+  // 형태가 기본값이어도 기억한 방향(다이폴 아이콘의 점 배치)이 남아 있어 되돌릴 수 있다.
+  await expect(reset).not.toHaveAttribute("aria-disabled", "true");
   await page.getByTestId("illum-dipole").click();
   await checked(page, "orient-dipole_y");
 

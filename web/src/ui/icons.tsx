@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { PresetId } from "../compute/types";
+import type { PresetId, SourceShape } from "../compute/types";
 
 // 인라인 SVG 아이콘(24 x 24, currentColor). 이름은 늘 옆 글자나 aria-label이 주므로 보조 기술에서
 // 뺀다. 아이콘 라이브러리를 쓰지 않는다.
@@ -29,6 +29,59 @@ export function PresetIcon({ id }: { id: PresetId }) {
       fill="currentColor"
     >
       <path transform="translate(4 4)" d={PRESET_PATHS[id]} />
+    </svg>
+  );
+}
+
+/** 극의 중심. 24 x 24 격자에서 가운데(12, 12)로부터 7 떨어진 자리다. */
+const POLE_DOTS: Partial<Record<SourceShape, [number, number][]>> = {
+  dipole_x: [
+    [5, 12],
+    [19, 12],
+  ],
+  dipole_y: [
+    [12, 5],
+    [12, 19],
+  ],
+  cquad: [
+    [5, 12],
+    [19, 12],
+    [12, 5],
+    [12, 19],
+  ],
+  quasar: [
+    [7, 7],
+    [17, 7],
+    [7, 17],
+    [17, 17],
+  ],
+};
+
+/** 조명 형태 아이콘: 채운 원, 고리, 극의 점. 점 배치가 방향을 따른다. */
+export function ShapeIcon({ id }: { id: SourceShape }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      width="20"
+      height="20"
+      className="shrink-0"
+      fill="currentColor"
+    >
+      {id === "conventional" && <circle cx="12" cy="12" r="8" />}
+      {id === "annular" && (
+        <circle
+          cx="12"
+          cy="12"
+          r="7"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="4"
+        />
+      )}
+      {POLE_DOTS[id]?.map(([cx, cy]) => (
+        <circle key={`${cx},${cy}`} cx={cx} cy={cy} r="3.5" />
+      ))}
     </svg>
   );
 }

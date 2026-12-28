@@ -12,9 +12,12 @@ import type {
   Meta,
   OpticsField,
   OpticsInfo,
+  ParamField,
   PresetId,
   PresetInfo,
   Scenario,
+  ShapeGroup,
+  SourceShape,
   Stats,
   Violation,
 } from "../compute/types";
@@ -48,6 +51,10 @@ interface SimState {
   opticsInfo: OpticsInfo | null;
   // 치수와 광학은 사용자가 바꾼 것만 들어간다. 없는 값의 기본값은 코어가 정한다(D-07).
   scenario: Scenario;
+  // 묶음마다 마지막으로 고른 형태. 다른 묶음에 갔다 와도 고른 방향이 남는다.
+  shapeMemory: Partial<Record<ShapeGroup, SourceShape>>;
+  // 마지막으로 바꾼 치수나 광학 값. 두 시그마의 관계 오류를 방금 만진 컨트롤 아래에 붙인다.
+  lastEditedField: ParamField | null;
   // 마지막 요청이나 중간 결과 뒤 150ms가 지나도 응답이 없을 때만 true. 이전 결과는 흐리게 하지 않는다.
   showComputing: boolean;
   meta: Meta | null;
@@ -73,9 +80,11 @@ interface SimState {
   setDim: (field: DimField, value: number) => void;
   /** setDim과 같은 규칙으로 광학 값을 넣는다. */
   setOptic: (field: OpticsField, value: number) => void;
+  /** 조명 형태만 바꾼다. 시그마와 열림각은 남는다. */
+  setShape: (shape: SourceShape) => void;
   /** 시나리오에서 치수를 지워 코어의 기본값으로 돌아간다. 광학은 남는다. */
   resetDims: () => void;
-  /** 시나리오에서 광학을 지워 코어의 기본값으로 돌아간다. 치수는 남는다. */
+  /** 시나리오에서 광학(조명 형태 포함)을 지워 코어의 기본값으로 돌아간다. 치수는 남는다. */
   resetOptics: () => void;
 }
 
@@ -85,6 +94,8 @@ const initialState = {
   opticsInfo: null as OpticsInfo | null,
   showComputing: false,
   scenario: { preset: "dense_ls" } as Scenario,
+  shapeMemory: {} as Partial<Record<ShapeGroup, SourceShape>>,
+  lastEditedField: null as ParamField | null,
   meta: null,
   stats: null,
   violations: [] as Violation[],
@@ -149,20 +160,34 @@ function withoutDims(scenario: Scenario, preset: PresetId): Scenario {
   return scenario.optics ? { preset, optics: scenario.optics } : { preset };
 }
 
+/** 지금 조명 형태. 고른 적이 없으면 카탈로그의 기본 형태이고, 카탈로그 전에는 없다. */
+export function selectShape(
+  state: Pick<SimState, "opticsInfo" | "scenario">,
+): SourceShape | undefined {
+  return state.scenario.optics?.shape ?? state.opticsInfo?.default_shape;
+}
+
 function controlSpecs(
   catalog: PresetInfo[] | null,
   opticsInfo: OpticsInfo | null,
   preset: PresetId,
+  shape: SourceShape | undefined,
 ): ControlSpec[] {
   const dims = catalog?.find((p) => p.id === preset)?.controls ?? [];
-  return [...dims, ...(opticsInfo?.controls ?? [])];
+  const optics = opticsInfo?.shapes.find((s) => s.id === shape)?.controls ?? [];
+  return [...dims, ...optics];
 }
 
-/** 지금 화면에 있는 컨트롤: 지금 프리셋의 치수 뒤에 광학. 위반 문장이 단위와 자릿수를 찾는다. */
+/** 지금 화면에 있는 컨트롤: 지금 프리셋의 치수 뒤에 지금 형태의 광학. */
 export function selectControlSpecs(
   state: Pick<SimState, "catalog" | "opticsInfo" | "scenario">,
 ): ControlSpec[] {
-  return controlSpecs(state.catalog, state.opticsInfo, state.scenario.preset);
+  return controlSpecs(
+    state.catalog,
+    state.opticsInfo,
+    state.scenario.preset,
+    selectShape(state),
+  );
 }
 
 export const useSimStore = create<SimState>()((set) => ({
@@ -189,6 +214,7 @@ export const useSimStore = create<SimState>()((set) => ({
   setDim: (field, value) => {
     set((s) => ({
       scenario: { ...s.scenario, [dimKey(field)]: value },
+      lastEditedField: field,
       status: statusAfterRequest(s.status),
     }));
     armComputingTimer();
@@ -199,8 +225,28 @@ export const useSimStore = create<SimState>()((set) => ({
         ...s.scenario,
         optics: { ...s.scenario.optics, [field]: value },
       },
+      lastEditedField: field,
       status: statusAfterRequest(s.status),
     }));
+    armComputingTimer();
+  },
+  setShape: (shape) => {
+    set((s) => {
+      // 떠나는 형태도 적는다. 링크처럼 setScenario로 들어온 형태는 고른 기록이 없다.
+      const shapeMemory = { ...s.shapeMemory };
+      for (const id of [selectShape(s), shape]) {
+        const group = s.opticsInfo?.shapes.find((x) => x.id === id)?.group;
+        if (id && group) shapeMemory[group] = id;
+      }
+      return {
+        scenario: {
+          ...s.scenario,
+          optics: { ...s.scenario.optics, shape },
+        },
+        shapeMemory,
+        status: statusAfterRequest(s.status),
+      };
+    });
     armComputingTimer();
   },
   resetDims: () => {
@@ -213,7 +259,12 @@ export const useSimStore = create<SimState>()((set) => ({
   resetOptics: () => {
     set((s) => {
       const { optics: _, ...rest } = s.scenario;
-      return { scenario: rest, status: statusAfterRequest(s.status) };
+      return {
+        scenario: rest,
+        shapeMemory: {},
+        lastEditedField: null,
+        status: statusAfterRequest(s.status),
+      };
     });
     armComputingTimer();
   },
@@ -241,9 +292,10 @@ export function useControlSpecs(): ControlSpec[] {
   const catalog = useSimStore((s) => s.catalog);
   const opticsInfo = useSimStore((s) => s.opticsInfo);
   const preset = useSimStore((s) => s.scenario.preset);
+  const shape = useSimStore(selectShape);
   return useMemo(
-    () => controlSpecs(catalog, opticsInfo, preset),
-    [catalog, opticsInfo, preset],
+    () => controlSpecs(catalog, opticsInfo, preset, shape),
+    [catalog, opticsInfo, preset, shape],
   );
 }
 

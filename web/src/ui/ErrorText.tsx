@@ -1,7 +1,8 @@
+import { useMemo } from "react";
 import type { ParamField, Violation } from "../compute/types";
 import { violationMessage } from "../i18n/errors";
 import { t } from "../i18n/t";
-import { useControlSpecs } from "../store/simStore";
+import { selectShape, useControlSpecs, useSimStore } from "../store/simStore";
 import type { FieldErrors } from "./Controls";
 import { WarningIcon } from "./icons";
 
@@ -11,6 +12,21 @@ import { WarningIcon } from "./icons";
 export const errorTextId = (field: ParamField): string =>
   `control-${field}-error-text`;
 
+/**
+ * 위반을 문장으로 옮기는 함수. 형태를 바꾼 직후에는 숨은 광학 컨트롤의 위반이 남아 있으므로,
+ * 지금 컨트롤 뒤에 모든 형태의 광학 컨트롤을 두어 단위와 자릿수를 찾는다.
+ */
+export function useViolationMessage(): (v: Violation) => string {
+  const current = useControlSpecs();
+  const info = useSimStore((s) => s.opticsInfo);
+  const shape = useSimStore(selectShape);
+  const specs = useMemo(
+    () => [...current, ...(info?.shapes.flatMap((s) => s.controls) ?? [])],
+    [current, info],
+  );
+  return (v) => violationMessage(v, specs, shape);
+}
+
 /** 위반이 난 컨트롤 바로 아래의 문장. 같은 컨트롤에 위반이 둘 이상이면 문장이 둘 이상이다. */
 export function ErrorText({
   field,
@@ -19,7 +35,7 @@ export function ErrorText({
   field: ParamField;
   violations: Violation[];
 }) {
-  const specs = useControlSpecs();
+  const message = useViolationMessage();
   return (
     <div
       id={errorTextId(field)}
@@ -34,21 +50,39 @@ export function ErrorText({
           <span className="flex h-5 shrink-0 items-center">
             <WarningIcon />
           </span>
-          <span>{violationMessage(v, specs)}</span>
+          <span>{message(v)}</span>
         </p>
       ))}
     </div>
   );
 }
 
+/** 위반 문장을 붙일 컨트롤. 두 시그마의 관계는 둘 가운데 방금 바꾼 쪽 아래에 적는다. */
+function errorField(
+  v: Violation,
+  lastEdited: ParamField | null,
+): ParamField | null {
+  if (
+    v.error.code === "sigma_in_not_less_than_sigma_out" &&
+    (lastEdited === "sigma_in" || lastEdited === "sigma_out")
+  ) {
+    return lastEdited;
+  }
+  return v.field;
+}
+
 /** 위반 목록에서 컨트롤별 오류 요소를 만든다. field가 null인 위반은 배지로만 알린다. */
-export function buildFieldErrors(violations: Violation[]): FieldErrors {
+export function buildFieldErrors(
+  violations: Violation[],
+  lastEdited: ParamField | null,
+): FieldErrors {
   const byField = new Map<ParamField, Violation[]>();
   for (const v of violations) {
-    if (v.field === null) continue;
-    const list = byField.get(v.field) ?? [];
+    const field = errorField(v, lastEdited);
+    if (field === null) continue;
+    const list = byField.get(field) ?? [];
     list.push(v);
-    byField.set(v.field, list);
+    byField.set(field, list);
   }
   const out: FieldErrors = {};
   for (const [field, list] of byField) {
@@ -71,7 +105,7 @@ export function NotComputedBadge({
   violations: Violation[];
   testId?: string;
 }) {
-  const specs = useControlSpecs();
+  const message = useViolationMessage();
   const first = violations[0];
   if (!first) return null;
   const more = violations.length - 1;
@@ -85,7 +119,7 @@ export function NotComputedBadge({
         <span>{t("status.not_computed")}</span>
       </div>
       <p className="m-0 text-body text-ink">
-        {violationMessage(first, specs)}
+        {message(first)}
         {more > 0 && (
           <span className="text-ink-secondary">
             {" "}

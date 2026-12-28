@@ -76,6 +76,14 @@ export const ko = {
   "conditions.illum": "조명",
   "conditions.illum.value": (p: { sin: string; sout: string }) =>
     `환형(annular) · σ_in ${p.sin} / σ_out ${p.sout}`,
+  "conditions.illum.value.conventional": (p: { sout: string }) =>
+    `원형(conventional) · σ ${p.sout}`,
+  "conditions.illum.value.poles": (p: {
+    shape: string;
+    sin: string;
+    sout: string;
+    angle: string;
+  }) => `${p.shape} · σ_in ${p.sin} / σ_out ${p.sout} · 열림각 ${p.angle}°`,
   "conditions.defocus": "디포커스",
   "conditions.dose": "도즈",
   "conditions.mag": "배율",
@@ -87,6 +95,8 @@ export const ko = {
   "conditions.coords.value": "원점 = 타일 중심, +y = 위쪽",
   "conditions.cutoff": "해상 한계 피치",
   "conditions.cutoff.value": (p: { p: string }) => `${p.p} nm`,
+  "conditions.cutoff.value_xy": (p: { x: string; y: string }) =>
+    `가로 ${p.x} nm · 세로 ${p.y} nm`,
   "conditions.cutoff.hint":
     "이보다 작은 피치는 1차 회절광이 렌즈에 들어오지 못해 패턴이 사라집니다.",
   "compute.title": "계산 정보",
@@ -138,6 +148,8 @@ export const ko = {
     `${p.field} ${p.value}${p.unit}: 허용 범위(${p.min}~${p.max}${p.unit}) 밖입니다. 범위 안의 값으로 바꾸세요.`,
   "error.not_finite": (p: { field: string }) =>
     `${p.field}: 숫자를 입력해 주세요.`,
+  "error.sigma_in_not_less_than_sigma_out": (p: { in: string; out: string }) =>
+    `안쪽 시그마 ${p.in}, 바깥쪽 시그마 ${p.out}: 안쪽이 바깥쪽보다 작아야 합니다. 안쪽을 줄이거나 바깥쪽을 늘리세요.`,
   "error.pixel_too_coarse": (p: { pixel_nm: string; max_pixel_nm: string }) =>
     `계산 픽셀 ${p.pixel_nm} nm: λ/(4·NA) = ${p.max_pixel_nm} nm 이하여야 합니다. 그리드를 더 촘촘하게 잡아야 합니다.`,
   "error.isolated_tile_too_small": (p: {
@@ -157,6 +169,30 @@ export const ko = {
   "field.cd": "CD",
   "field.gap": "팁 간격",
   "field.na": "NA",
+  "field.sigma": "시그마",
+  "field.sigma_out": "바깥쪽 시그마",
+  "field.sigma_in": "안쪽 시그마",
+  "field.pole_angle": "극 열림각",
+  "illum.group": "조명 형태",
+  "illum.conventional": "원형",
+  "illum.conventional.desc": "렌즈 가운데를 채운 광원 (conventional)",
+  "illum.annular": "환형",
+  "illum.annular.desc": "가운데를 비운 고리 모양 광원 (annular)",
+  "illum.dipole": "다이폴",
+  "illum.dipole.desc": "마주 보는 두 극에서 비추는 광원 (dipole)",
+  "illum.quadrupole": "쿼드러폴",
+  "illum.quadrupole.desc": "네 극에서 비추는 광원 (quadrupole)",
+  "orient.group": "극 방향",
+  "orient.dipole_x": "X (좌우)",
+  "orient.dipole_y": "Y (상하)",
+  "orient.cquad": "십자 (C-quad)",
+  "orient.quasar": "대각 (Quasar)",
+  "shape.conventional": "원형",
+  "shape.annular": "환형",
+  "shape.dipole_x": "다이폴 X",
+  "shape.dipole_y": "다이폴 Y",
+  "shape.cquad": "쿼드러폴 십자",
+  "shape.quasar": "쿼드러폴 대각",
   "optics.title": "광학",
   "optics.reset": "광학을 기본값으로 되돌리기",
   "control.unit": "nm",
@@ -170,4 +206,11 @@ export const ko = {
     `허용 범위 ${p.min}~${p.max}`,
   "control.slider_aria_plain": (p: { field: string }) => `${p.field} 슬라이더`,
   "control.input_aria_plain": (p: { field: string }) => `${p.field} 숫자 입력`,
+  "control.unit_deg": "°",
+  "control.range_deg": (p: { min: string; max: string }) =>
+    `허용 범위 ${p.min}~${p.max}°`,
+  "control.slider_aria_deg": (p: { field: string }) =>
+    `${p.field} 슬라이더, 단위 도`,
+  "control.input_aria_deg": (p: { field: string }) =>
+    `${p.field} 숫자 입력, 단위 도`,
 } as const;

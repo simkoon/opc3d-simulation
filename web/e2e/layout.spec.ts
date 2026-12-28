@@ -432,6 +432,8 @@ test("(20) 1280 x 720: 쿼드러폴에 오류 문장이 있어도 패널은 그�
   expect(await bottom(page, "stats-anchor")).toBeLessThanOrEqual(FOLD);
   expect(await overflowX(page)).toBeLessThanOrEqual(0);
 
+  // 지금은 문장 하나가 있어도 마지막 컨트롤이 접힘선 위에 남는다.
+  expect(await lastControlBottom(page)).toBeLessThanOrEqual(FOLD);
   await controlInputs(page).last().scrollIntoViewIfNeeded();
   await expect(controlInputs(page).last()).toBeInViewport({ ratio: 1 });
 });

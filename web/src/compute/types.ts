@@ -5,11 +5,17 @@ export type PresetId =
   "dense_ls" | "iso_line" | "line_end" | "contact_array" | "l_shape";
 /** 패턴 치수. 프리셋마다 있는 것이 다르다. */
 export type DimField = "pitch" | "cd" | "gap";
-/** 광학 설정. 모든 프리셋에 같다. */
-export type OpticsField = "na";
+/** 광학 설정의 숫자 값. 모든 프리셋에 같고, 어느 것이 있는지는 조명 형태가 정한다. */
+export type OpticsField = "sigma_out" | "sigma_in" | "pole_angle" | "na";
 export type ParamField = DimField | OpticsField;
 
-export type Unit = "nm" | "none";
+/** 조명 형태. 코어의 SourceShape와 같은 이름이다. */
+export type SourceShape =
+  "conventional" | "annular" | "dipole_x" | "dipole_y" | "cquad" | "quasar";
+/** 조명 고르기의 첫 줄. 형태가 둘인 묶음은 둘째 줄에서 방향을 고른다. */
+export type ShapeGroup = "conventional" | "annular" | "dipole" | "quadrupole";
+
+export type Unit = "nm" | "none" | "degree";
 
 /** 코어가 준 컨트롤 하나. 범위, 기본값, 한 칸 크기, 단위, 자릿수의 유일한 출처다(D-07). */
 export interface ControlSpec<F extends ParamField = ParamField> {
@@ -25,11 +31,23 @@ export interface ControlSpec<F extends ParamField = ParamField> {
 
 /** 사용자가 바꾼 광학 값만 담는다. 없는 값은 코어의 기본값이다. */
 export interface OpticsInput {
+  shape?: SourceShape;
+  sigma_out?: number;
+  sigma_in?: number;
+  pole_angle?: number;
   na?: number;
 }
 
-export interface OpticsInfo {
+/** 조명 형태 하나와 그 형태의 컨트롤. 목록에 없는 값은 계산과 검증에 들어가지 않는다. */
+export interface ShapeInfo {
+  id: SourceShape;
+  group: ShapeGroup;
   controls: ControlSpec<OpticsField>[];
+}
+
+export interface OpticsInfo {
+  shapes: ShapeInfo[];
+  default_shape: SourceShape;
 }
 
 export interface Scenario {
@@ -50,6 +68,10 @@ export type LithoError =
       params: { field: ParamField; value: number; min: number; max: number };
     }
   | { code: "not_finite"; params: { field: ParamField } }
+  | {
+      code: "sigma_in_not_less_than_sigma_out";
+      params: { sigma_in: number; sigma_out: number };
+    }
   | {
       code: "pixel_too_coarse";
       params: {
@@ -72,6 +94,12 @@ export interface Violation {
   error: LithoError;
 }
 
+/** 방향별 해상 한계 피치(nm). y 방향으로 반복되지 않는 패턴이면 y가 null이다. */
+export interface CutoffPitch {
+  x: number;
+  y: number | null;
+}
+
 export interface Meta {
   preset: PresetId;
   dims: {
@@ -88,13 +116,16 @@ export interface Meta {
   boundary: "periodic" | "window";
   tone: "bright_field" | "dark_field";
   anchor_nm: [number, number];
-  cutoff_pitch_nm: number | null;
+  cutoff_pitch_nm: CutoffPitch | null;
   optics: {
     lambda_nm: number;
     na: number;
-    illumination: "annular";
-    sigma_in: number;
+    shape: SourceShape;
     sigma_out: number;
+    /** 안쪽 반경이 없는 형태(원형)에서는 null */
+    sigma_in: number | null;
+    /** 극이 없는 형태(원형, 환형)에서는 null */
+    pole_angle_deg: number | null;
     defocus_nm: number;
     dose: number;
     magnification: number;

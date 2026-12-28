@@ -77,6 +77,28 @@ export function ParamRowSkeleton({
   );
 }
 
+/** 단위마다 쓰는 문구의 사전 키. 단위 칸이 빈 것은 unit이 null이다. */
+const UNIT_KEYS = {
+  nm: {
+    range: "control.range",
+    slider: "control.slider_aria",
+    input: "control.input_aria",
+    unit: "control.unit",
+  },
+  degree: {
+    range: "control.range_deg",
+    slider: "control.slider_aria_deg",
+    input: "control.input_aria_deg",
+    unit: "control.unit_deg",
+  },
+  none: {
+    range: "control.range_plain",
+    slider: "control.slider_aria_plain",
+    input: "control.input_aria_plain",
+    unit: null,
+  },
+} as const;
+
 interface ParamRowProps {
   /** 범위, 한 칸 크기, 단위, 자릿수는 모두 코어가 준 이 항목에서 온다(D-07). */
   spec: ControlSpec;
@@ -102,7 +124,7 @@ export function ParamRow({
     min: formatField(spec.min, digits),
     max: formatField(spec.max, digits),
   };
-  const plain = unit === "none";
+  const keys = UNIT_KEYS[unit];
   return (
     <div className="flex flex-col gap-1">
       <div className="flex h-4 items-baseline justify-between gap-2">
@@ -113,7 +135,7 @@ export function ParamRow({
           data-testid={`control-${field}-range`}
           className="text-label text-ink-secondary"
         >
-          {plain ? t("control.range_plain", range) : t("control.range", range)}
+          {t(keys.range, range)}
         </span>
       </div>
       <div className="flex items-center gap-2">
@@ -130,22 +152,14 @@ export function ParamRow({
             <Slider.Range className="absolute h-full rounded-full bg-accent forced-colors:bg-[Highlight]" />
           </Slider.Track>
           <Slider.Thumb
-            aria-label={
-              plain
-                ? t("control.slider_aria_plain", { field: label })
-                : t("control.slider_aria", { field: label })
-            }
+            aria-label={t(keys.slider, { field: label })}
             className={`relative block size-5 rounded-full border-2 border-accent bg-page after:absolute after:-inset-3 after:content-[''] compact:size-4 compact:after:-inset-1 ${focusRing}`}
           />
         </Slider.Root>
         <NumberField
           id={inputId}
           testId={`control-${field}-input`}
-          ariaLabel={
-            plain
-              ? t("control.input_aria_plain", { field: label })
-              : t("control.input_aria", { field: label })
-          }
+          ariaLabel={t(keys.input, { field: label })}
           value={value}
           step={spec.step}
           digits={digits}
@@ -155,7 +169,7 @@ export function ParamRow({
         />
         {/* 단위가 없어도 칸을 비워 두어 줄이 맞는다. */}
         <span className="w-5 shrink-0 text-label whitespace-nowrap text-ink-secondary">
-          {plain ? null : t("control.unit")}
+          {keys.unit && t(keys.unit)}
         </span>
       </div>
       {error?.node}

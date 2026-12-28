@@ -84,7 +84,7 @@ node scripts/update-readme-validation.mjs --check                               
 
 표는 `scripts/update-readme-validation.mjs`가 `target/validation/summary.json`에서 만든다. 손으로 고치지 않는다. 실측값은 유효숫자 2자리이고 기계마다 끝자리가 다를 수 있어서, CI는 항목 id와 허용오차만 요약과 비교한다.
 
-#### 통과 기준 (82개)
+#### 통과 기준 (98개)
 
 | 항목 | 요구사항 | 측정량 | 허용오차 | 실측값 | 근거 |
 |---|---|---|---|---|---|
@@ -125,10 +125,26 @@ node scripts/update-readme-validation.mjs --check                               
 | `invariances_direction_mirror_about_centre` | PHYS-05 | max \|I(c + u, c + v) - I(c - u, c + v)\| and the y analogue, c = (300, 150) | ≤ 1e-5 | 2.4e-7 | O-4(a) about the rectangle's own centre; f32 rounding |
 | `invariances_symmetry_contact` | PHYS-05 | max asymmetry of the contact image (x flip, y flip, transpose) | ≤ 1e-6 | 2.3e-10 | O-4(a): D4-closed source and pixel-centre sampling make the image symmetric |
 | `invariances_symmetry_line` | PHYS-05 | max asymmetry of the line image (x flip, y flip) | ≤ 1e-6 | 1.2e-7 | O-4(a): D4-closed source and pixel-centre sampling make the image symmetric |
-| `invariances_translation` | PHYS-05 | max \|I_shifted(x + d) - I_base(x)\| over 32 random shifts, off-grid d in +-20 nm | ≤ 1e-5 | 3e-7 | O-4(b): a spectrum phase moves the image by exactly the shift |
+| `invariances_translation` | PHYS-05 | max \|I_shifted(x + d) - I_base(x)\| over 32 random shifts, off-grid d in +-20 nm | ≤ 1e-5 | 2.4e-7 | O-4(b): a spectrum phase moves the image by exactly the shift |
 | `invariances_translation_control` | PHYS-05 | max \|I_shifted(x) - I_base(x)\| for a 7.3 nm shift (the image must move) | ≥ 1e-2 | 0.11 | negative control of O-4(b) |
 | `mask_tone_complement` | PHYS-05 | max \|a_bright(k) + a_dark(k)\| over five non-DC harmonics | ≤ 1e-6 | 0 | C-07: the two tones are complements, so non-DC coefficients differ by sign |
 | `mask_tone_dc` | PHYS-05 | max \|DC - area fraction\| of a bright (1 - f) and a dark (f) mask, f = 2800/14400 | ≤ 1e-6 | 2.6e-8 | C-07: bright field is background 1 with chrome 0, dark field background 0 with holes 1 |
+| `optics_clear_field_f32` | IMG-01 | max \|I - 1\|, 6 shapes x NA 0.60/1.00/1.35 x 3 tiles x S 144/768 | ≤ 1e-6 | 0 | C-02, C-08: the image is divided by the weight that passes the pupil |
+| `optics_cutoff_annular_x_blocked` | IMG-01 | max - min, L/S pitch 0.5% under the Annular limit | ≤ 1e-6 | 0 | C-05: no first order reaches the pupil |
+| `optics_cutoff_annular_x_open` | IMG-01 | max - min, L/S pitch 3% over the Annular limit | ≥ 1e-3 | 0.023 | C-05: the outermost source points pass a first order |
+| `optics_cutoff_closed_form` | IMG-01 | max \|limit - lambda/(NA(1+sigma_out))\| in nm, conventional, annular, C-quad | ≤ 1e-12 | 0 | C-05: a source that reaches the axis at sigma_out |
+| `optics_cutoff_dipole_x_y_blocked` | IMG-01 | max - min, L/S pitch 0.5% under the DipoleX limit | ≤ 1e-6 | 0 | C-05: no first order reaches the pupil |
+| `optics_cutoff_dipole_x_y_open` | IMG-01 | max - min, L/S pitch 3% over the DipoleX limit | ≥ 1e-3 | 6.5e-3 | C-05: the outermost source points pass a first order |
+| `optics_cutoff_dipole_y_x_blocked` | IMG-01 | max - min, L/S pitch 0.5% under the DipoleY limit | ≤ 1e-6 | 0 | C-05: no first order reaches the pupil |
+| `optics_cutoff_dipole_y_x_open` | IMG-01 | max - min, L/S pitch 3% over the DipoleY limit | ≥ 1e-3 | 6.5e-3 | C-05: the outermost source points pass a first order |
+| `optics_cutoff_pole_values` | IMG-01 | max \|limit - expected\| in nm, dipole X/Y and Quasar at 0.7/0.9, 35 deg, NA 1.35 | ≤ 1e-2 | 3.7e-3 | C-08: the limit comes from the point of the source that reaches furthest |
+| `optics_cutoff_quasar_x_blocked` | IMG-01 | max - min, L/S pitch 0.5% under the Quasar limit | ≤ 1e-6 | 0 | C-05: no first order reaches the pupil |
+| `optics_cutoff_quasar_x_open` | IMG-01 | max - min, L/S pitch 3% over the Quasar limit | ≥ 1e-3 | 0.013 | C-05: the outermost source points pass a first order |
+| `optics_source_cquad90_vs_annular` | IMG-01 | max \|I - annular I\|, Cquad at 90 deg, S 6144, L/S and holes | ≤ 4e-3 | 6.1e-4 | C-08: poles that cover the whole ring are the annulus |
+| `optics_source_dipole_x180_vs_annular` | IMG-01 | max \|I - annular I\|, DipoleX at 180 deg, S 6144, L/S and holes | ≤ 4e-3 | 4.5e-4 | C-08: poles that cover the whole ring are the annulus |
+| `optics_source_dipole_y180_vs_annular` | IMG-01 | max \|I - annular I\|, DipoleY at 180 deg, S 6144, L/S and holes | ≤ 4e-3 | 4.5e-4 | C-08: poles that cover the whole ring are the annulus |
+| `optics_source_quasar90_vs_annular` | IMG-01 | max \|I - annular I\|, Quasar at 90 deg, S 6144, L/S and holes | ≤ 4e-3 | 9.2e-4 | C-08: poles that cover the whole ring are the annulus |
+| `optics_source_weight_sum` | IMG-01 | max \|sum of weights - 1\| (compensated), 6 shapes x 5 settings x 4 source counts | ≤ 1e-15 | 1.1e-16 | C-08: the weights of one source add up to 1 |
 | `preset_scan.capped_points_vs_exhaustive_max` | IMG-03 | largest \|operating - exhaustive\| of stats.min and stats.max over 2 scenarios where the polish cap is hit; worst at ContactArray, pitch 880 nm, CD 10 nm | ≤ 1e-5 | 1.5e-11 | 다듬는 후보 수의 상한에 닿는 허용 치수에서의 전수 다듬기 비교. 앱 경로는 상한에 닿았는지를 보이지 않는다 (C-13) |
 | `preset_scan.dim_point_changed_pixels_min` | PHYS-05 | over the 5 visible scan points darker than one colour step, the fewest display pixels whose colour index changes for a 1 nm CD change; at ContactArray, pitch 1000 nm, CD 19 nm | ≥ 1 | 64 | 다섯 프리셋의 허용 치수 범위 전체를 로그 간격 8값(컨트롤마다)으로 훑은 결정적 스캔점 |
 | `preset_scan.display_max_headroom` | IMG-03 | largest scan intensity must stay below the colour ceiling AERIAL_DISPLAY_MAX (lut.ts) | ≤ 1.2 | 1.1 | 다섯 프리셋의 허용 치수 범위를 로그 간격 8값(컨트롤마다)으로 훑고, 프리셋마다 가장 밝은 세 점에서 1 nm까지 좌표 패턴 탐색으로 좁힌 결정적 스캔. 그 사이의 모든 치수를 계산한 것은 아니다 |
@@ -218,9 +234,9 @@ node scripts/update-readme-validation.mjs --check                               
 
 | 프리셋 | 광원점 수 | 중앙값(ms) |
 |---|---|---|
-| `dense_ls` | 768 | 23 |
-| `iso_line` | 144 | 23 |
+| `dense_ls` | 768 | 2 |
+| `iso_line` | 144 | 7 |
 | `line_end` | 144 | 33 |
-| `contact_array` | 768 | 23 |
-| `l_shape` | 144 | 34 |
+| `contact_array` | 768 | 13 |
+| `l_shape` | 144 | 32 |
 <!-- validation:end -->

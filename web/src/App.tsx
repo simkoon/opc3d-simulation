@@ -1,18 +1,20 @@
-import { violationMessage } from "./i18n/errors";
 import { t } from "./i18n/t";
 import { aerialIndex, aerialLut, maskIndex, maskLut } from "./render/lut";
 import {
   getAerial,
   getMask,
   retryEngine,
-  useControlSpecs,
   useSimStore,
   useView,
 } from "./store/simStore";
 import { ConditionsPanel } from "./ui/ConditionsPanel";
 import { Controls } from "./ui/Controls";
 import { EngineError } from "./ui/EngineError";
-import { buildFieldErrors, NotComputedBadge } from "./ui/ErrorText";
+import {
+  buildFieldErrors,
+  NotComputedBadge,
+  useViolationMessage,
+} from "./ui/ErrorText";
 import { Heatmap } from "./ui/Heatmap";
 import { Spinner } from "./ui/icons";
 import { OpticsControls } from "./ui/OpticsControls";
@@ -29,7 +31,8 @@ export function App() {
   const stats = useSimStore((s) => s.stats);
   const meta = useSimStore((s) => s.meta);
   const violations = useSimStore((s) => s.violations);
-  const specs = useControlSpecs();
+  const message = useViolationMessage();
+  const lastEditedField = useSimStore((s) => s.lastEditedField);
   const fatalMessage = useSimStore((s) => s.fatalMessage);
   const resultVersion = useSimStore((s) => s.resultVersion);
   // 두 패널은 같은 표시 영역 하나를 읽는다(D-01).
@@ -52,7 +55,7 @@ export function App() {
   // 위반은 다음 응답이 올 때까지 남는다. 응답을 기다리는 동안 배지가 깜빡이지 않는다.
   const notComputed = violations.length > 0;
   const hasData = resultVersion > 0;
-  const reason = notComputed ? violationMessage(violations[0], specs) : "";
+  const reason = notComputed ? message(violations[0]) : "";
 
   // 상태 슬롯: 재계산은 150ms 뒤에만, 첫 계산 전의 상태는 바로 보인다.
   const slot =
@@ -72,7 +75,7 @@ export function App() {
       <p className="m-0">{t("status.loading_engine")}</p>
     ) : null;
 
-  const fieldErrors = buildFieldErrors(violations);
+  const fieldErrors = buildFieldErrors(violations, lastEditedField);
 
   // 스크린 리더에는 계산 완료와 계산되지 않음만 알린다.
   const announcement = notComputed

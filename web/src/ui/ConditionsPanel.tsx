@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { Meta } from "../compute/types";
+import type { CutoffPitch, Meta } from "../compute/types";
 import {
   formatDim,
   formatFactor,
@@ -40,6 +40,33 @@ function nm(value: number): string {
   return `${formatDim(value)} ${t("control.unit")}`;
 }
 
+/** 조명 문구. 안쪽 반경과 열림각이 있는지는 코어의 meta가 말한다. */
+function illumination(o: Meta["optics"]): string {
+  const sout = formatField(o.sigma_out, 2);
+  if (o.sigma_in === null) {
+    return t("conditions.illum.value.conventional", { sout });
+  }
+  const sin = formatField(o.sigma_in, 2);
+  if (o.pole_angle_deg === null) {
+    return t("conditions.illum.value", { sin, sout });
+  }
+  return t("conditions.illum.value.poles", {
+    shape: t(`shape.${o.shape}`),
+    sin,
+    sout,
+    angle: formatDim(o.pole_angle_deg),
+  });
+}
+
+/** 해상 한계. 두 방향이 보이는 자릿수에서 다를 때만 가로와 세로를 따로 적는다. */
+function cutoffText({ x, y }: CutoffPitch): string {
+  const px = formatLength(x);
+  if (y === null || formatLength(y) === px) {
+    return t("conditions.cutoff.value", { p: px });
+  }
+  return t("conditions.cutoff.value_xy", { x: px, y: formatLength(y) });
+}
+
 function OpticalConditions({ meta }: { meta: Meta | null }) {
   const none = t("compute.none");
   const o = meta?.optics;
@@ -61,14 +88,7 @@ function OpticalConditions({ meta }: { meta: Meta | null }) {
         <Row label={t("conditions.na")}>
           {o ? t("conditions.na.value", { na: formatField(o.na, 2) }) : none}
         </Row>
-        <Row label={t("conditions.illum")}>
-          {o
-            ? t("conditions.illum.value", {
-                sin: formatDim(o.sigma_in),
-                sout: formatDim(o.sigma_out),
-              })
-            : none}
-        </Row>
+        <Row label={t("conditions.illum")}>{o ? illumination(o) : none}</Row>
         <Row label={t("conditions.defocus")}>{o ? nm(o.defocus_nm) : none}</Row>
         <Row label={t("conditions.dose")}>
           {o ? formatFactor(o.dose) : none}
@@ -84,7 +104,7 @@ function OpticalConditions({ meta }: { meta: Meta | null }) {
         <Row label={t("conditions.coords")}>{t("conditions.coords.value")}</Row>
         {cutoff !== null && (
           <Row label={t("conditions.cutoff")} testId="conditions-cutoff">
-            {t("conditions.cutoff.value", { p: formatLength(cutoff) })}
+            {cutoffText(cutoff)}
             <span className="block text-label text-ink-secondary">
               {t("conditions.cutoff.hint")}
             </span>
