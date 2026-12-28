@@ -39,6 +39,10 @@ test("(4) 표시에 포커스하면 툴팁 문구가 보인다", async ({ page }
   await expect(page.getByRole("tooltip").first()).toContainText(
     "해석해와 OPC Studio 기준 데이터로 결상 계산을 자동 검증합니다.",
   );
+  // 광학을 바꿀 수 있으므로 "검증됨"이 말하는 범위를 함께 적는다(D-15, D-18).
+  await expect(page.getByRole("tooltip").first()).toContainText(
+    "OPC Studio와는 기본 광학 조건에서만 비교합니다.",
+  );
 });
 
 test("(5) 앱 안에는 검증 표가 없다", async ({ page }) => {
@@ -78,4 +82,13 @@ test("(7) 범례의 상한이 함께 배포되는 검증 요약의 스캔 최댓
   expect(scan, "요약에 preset_scan.max_intensity가 없다").toBeDefined();
   expect(scan?.value).toBeLessThan(ceiling);
   expect(entry("preset_scan.display_max_headroom")?.status).toBe("pass");
+});
+
+test("(8) 조건 패널은 광학에서 바꿀 수 있다고 말하고 입력이 없다", async ({
+  page,
+}) => {
+  await page.goto("./");
+  const panel = page.getByTestId("conditions-panel");
+  await expect(panel).toContainText('"광학"에서 바꿀 수 있습니다.');
+  await expect(panel.locator("input, button, [role='slider']")).toHaveCount(0);
 });
