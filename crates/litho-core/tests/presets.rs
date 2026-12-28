@@ -17,10 +17,10 @@ use support::tolerances::CUTOFF_CONTRAST;
 
 fn scenario(preset: PresetId, pitch: Option<f64>, cd: Option<f64>, gap: Option<f64>) -> Scenario {
     Scenario {
-        preset,
         pitch_nm: pitch,
         cd_nm: cd,
         gap_nm: gap,
+        ..Scenario::of(preset)
     }
 }
 

@@ -7,6 +7,9 @@
 //! periodic and have a pitch and a CD; the isolated line, the line end and the
 //! L shape sit alone on a 4096 nm tile and have no pitch (D-20). The tone of a
 //! preset is fixed (D-08); the scenario has no tone field.
+//!
+//! The optical settings the user may change belong to the scenario ([`OpticsInput`]).
+//! Everything else stays at the ICCAD-13 reference (C-08).
 
 use crate::error::{LithoError, ParamField, Violation};
 use crate::grid::{DISPLAY_UPSAMPLE, GridSpec};
@@ -42,6 +45,10 @@ pub const LINE_END_LENGTH_NM: f64 = 1500.0;
 pub const L_ARM_VERTICAL_NM: f64 = 500.0;
 /// Length of the horizontal arm of the L shape, measured from the inner corner, in nm.
 pub const L_ARM_HORIZONTAL_NM: f64 = 250.0;
+/// Default numerical aperture, the one of the ICCAD-13 reference.
+pub const NA_DEFAULT: f64 = OpticalConditions::ICCAD13.na;
+/// Allowed numerical aperture interval. The upper bound also fixes the grid (C-10).
+pub const NA_RANGE: (f64, f64) = (0.60, 1.35);
 
 /// Which preset to simulate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +81,32 @@ pub struct Scenario {
     /// Tip-to-tip gap in nm.
     #[serde(default)]
     pub gap_nm: Option<f64>,
+    /// Optical settings. Every value left out is the engine default.
+    #[serde(default)]
+    pub optics: OpticsInput,
+}
+
+impl Scenario {
+    /// A preset with every dimension and every optical setting at its default.
+    pub fn of(preset: PresetId) -> Self {
+        Self {
+            preset,
+            pitch_nm: None,
+            cd_nm: None,
+            gap_nm: None,
+            optics: OpticsInput::default(),
+        }
+    }
+}
+
+/// 사용자가 바꾸는 광학 값. `None`은 코어의 기본값이다.
+///
+/// 시나리오에 없는 광학 조건은 ICCAD-13 기준(C-08)을 그대로 쓴다.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OpticsInput {
+    /// Image-side numerical aperture.
+    pub na: Option<f64>,
 }
 
 /// 화면의 요약 수치 세 개. 정의는 docs/CONVENTIONS.md C-13에 있다.
@@ -193,7 +226,19 @@ pub struct SimOutput {
     pub meta: Meta,
 }
 
-/// One dimension control of a preset: the field, its default and its allowed interval.
+/// Physical unit of a control's value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Unit {
+    /// Wafer nanometres.
+    Nm,
+    /// A pure number.
+    None,
+}
+
+/// One control, a pattern dimension or an optical setting: the field, its default, its
+/// allowed interval and how it is stepped and written.
 ///
 /// The UI draws its sliders from this list and shows the interval from these numbers;
 /// `validate` reads the same constants, so the range exists in exactly one place (D-07).
@@ -201,12 +246,26 @@ pub struct SimOutput {
 pub struct ControlSpec {
     /// Which control this is.
     pub field: ParamField,
-    /// Default value in nm.
+    /// Default value in `unit`.
     pub default: f64,
-    /// Lower bound in nm.
+    /// Lower bound in `unit`.
     pub min: f64,
-    /// Upper bound in nm.
+    /// Upper bound in `unit`.
     pub max: f64,
+    /// One step of the slider and of an arrow key, in `unit`.
+    pub step: f64,
+    /// Unit of the value.
+    pub unit: Unit,
+    /// Decimal places the value is written with; `None` shows it as entered.
+    pub digits: Option<u8>,
+}
+
+/// Static description of the optical controls for the UI.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct OpticsInfo {
+    /// Adjustable optical settings, in display order.
+    pub controls: Vec<ControlSpec>,
 }
 
 /// Static description of a preset for the UI: controls, tone, boundary and anchor.
@@ -236,27 +295,35 @@ const PRESET_ORDER: [PresetId; 5] = [
     PresetId::LShape,
 ];
 
-const PITCH_CONTROL: ControlSpec = ControlSpec {
-    field: ParamField::Pitch,
-    default: PITCH_DEFAULT_NM,
-    min: PITCH_RANGE_NM.0,
-    max: PITCH_RANGE_NM.1,
-};
-
-const fn cd_control(range: (f64, f64)) -> ControlSpec {
+/// A pattern dimension: nanometres, stepped by 1 nm and shown as entered.
+const fn dim_control(field: ParamField, default: f64, range: (f64, f64)) -> ControlSpec {
     ControlSpec {
-        field: ParamField::Cd,
-        default: CD_DEFAULT_NM,
+        field,
+        default,
         min: range.0,
         max: range.1,
+        step: 1.0,
+        unit: Unit::Nm,
+        digits: None,
     }
 }
 
-const GAP_CONTROL: ControlSpec = ControlSpec {
-    field: ParamField::Gap,
-    default: GAP_DEFAULT_NM,
-    min: GAP_RANGE_NM.0,
-    max: GAP_RANGE_NM.1,
+const PITCH_CONTROL: ControlSpec = dim_control(ParamField::Pitch, PITCH_DEFAULT_NM, PITCH_RANGE_NM);
+
+const fn cd_control(range: (f64, f64)) -> ControlSpec {
+    dim_control(ParamField::Cd, CD_DEFAULT_NM, range)
+}
+
+const GAP_CONTROL: ControlSpec = dim_control(ParamField::Gap, GAP_DEFAULT_NM, GAP_RANGE_NM);
+
+const NA_CONTROL: ControlSpec = ControlSpec {
+    field: ParamField::Na,
+    default: NA_DEFAULT,
+    min: NA_RANGE.0,
+    max: NA_RANGE.1,
+    step: 0.01,
+    unit: Unit::None,
+    digits: Some(2),
 };
 
 /// The adjustable dimensions of a preset, in display order (D-20).
@@ -325,31 +392,44 @@ pub fn preset_catalog() -> Vec<PresetInfo> {
         .collect()
 }
 
-/// The value of one control in a scenario; the preset default if the scenario has none.
+/// The optical controls, the same for every preset.
+///
+/// Like the preset catalog, this is the single source of the ranges: the UI reads it and
+/// `validate` reads it.
+pub fn optics_catalog() -> OpticsInfo {
+    OpticsInfo {
+        controls: vec![NA_CONTROL],
+    }
+}
+
+/// The optical conditions of a scenario: the ICCAD-13 reference with the scenario's values.
+fn optics_of(s: &Scenario) -> OpticalConditions {
+    OpticalConditions {
+        na: s.optics.na.unwrap_or(NA_DEFAULT),
+        ..OpticalConditions::ICCAD13
+    }
+}
+
+/// The value of one control in a scenario; the control's default if the scenario has none.
 fn value_of(s: &Scenario, spec: &ControlSpec) -> f64 {
     let given = match spec.field {
         ParamField::Pitch => s.pitch_nm,
         ParamField::Cd => s.cd_nm,
         ParamField::Gap => s.gap_nm,
+        ParamField::Na => s.optics.na,
     };
     given.unwrap_or(spec.default)
 }
 
 /// Check a scenario; every violation is returned, none are computed around.
 ///
-/// Only the controls of the scenario's preset are read. A value for a dimension the
-/// preset does not have (a pitch on an isolated line) is ignored, whatever it is.
+/// Of the dimensions only those of the scenario's preset are read. A value for a dimension
+/// the preset does not have (a pitch on an isolated line) is ignored, whatever it is.
+/// Every optical setting is checked, for every preset.
 pub fn validate(s: &Scenario) -> Vec<Violation> {
     let controls = controls_of(s.preset);
     let mut out = Vec::new();
-    for spec in &controls {
-        check_range(
-            spec.field,
-            value_of(s, spec),
-            (spec.min, spec.max),
-            &mut out,
-        );
-    }
+    check_controls(s, &controls, &mut out);
     if is_periodic(s.preset) {
         let find = |f: ParamField| {
             controls
@@ -370,7 +450,15 @@ pub fn validate(s: &Scenario) -> Vec<Violation> {
             }
         }
     }
+    check_controls(s, &optics_catalog().controls, &mut out);
     out
+}
+
+/// Check the scenario's value of every control in `controls`.
+fn check_controls(s: &Scenario, controls: &[ControlSpec], out: &mut Vec<Violation>) {
+    for spec in controls {
+        check_range(spec.field, value_of(s, spec), (spec.min, spec.max), out);
+    }
 }
 
 /// Push a violation for `value` unless it is finite and within `range`.
@@ -421,10 +509,16 @@ fn layout(s: &Scenario, optics: &OpticalConditions) -> Result<Layout, Vec<Violat
             .map(|c| value_of(s, c))
     };
     let cd = control(ParamField::Cd).unwrap_or(CD_DEFAULT_NM);
+    // C-10: the grid follows the upper NA bound, so the compute and display grids do not
+    // move with the NA. The spectrum, the source and the solver get the actual optics.
+    let grid_optics = OpticalConditions {
+        na: NA_RANGE.1,
+        ..*optics
+    };
     let (grid, mask, dims) = match s.preset {
         PresetId::DenseLs | PresetId::ContactArray => {
             let pitch = control(ParamField::Pitch).unwrap_or(PITCH_DEFAULT_NM);
-            let grid = GridSpec::periodic(pitch, optics).map_err(unowned)?;
+            let grid = GridSpec::periodic(pitch, &grid_optics).map_err(unowned)?;
             let mask = if s.preset == PresetId::DenseLs {
                 // One chrome line, full cell height, centred in a pitch x pitch cell.
                 let line = Rect::new(-cd / 2.0, -pitch / 2.0, cd / 2.0, pitch / 2.0, CHROME);
@@ -443,7 +537,7 @@ fn layout(s: &Scenario, optics: &OpticalConditions) -> Result<Layout, Vec<Violat
             (grid, mask, dims)
         }
         PresetId::IsoLine | PresetId::LineEnd | PresetId::LShape => {
-            let grid = GridSpec::isolated(optics).map_err(unowned)?;
+            let grid = GridSpec::isolated(&grid_optics).map_err(unowned)?;
             let tile = grid.lx_nm();
             let half = tile / 2.0;
             let mut gap_dim = None;
@@ -504,7 +598,7 @@ pub fn mask_of(s: &Scenario) -> Result<Mask, Vec<Violation>> {
     if !violations.is_empty() {
         return Err(violations);
     }
-    layout(s, &OpticalConditions::ICCAD13).map(|l| l.mask)
+    layout(s, &optics_of(s)).map(|l| l.mask)
 }
 
 /// Compute the aerial image of a scenario, or return its violations.
@@ -567,7 +661,7 @@ fn compute(s: &Scenario) -> Result<Computed, Vec<Violation>> {
     if !violations.is_empty() {
         return Err(violations);
     }
-    let optics = OpticalConditions::ICCAD13;
+    let optics = optics_of(s);
     let Layout {
         grid,
         mask,
@@ -630,22 +724,16 @@ mod tests {
 
     fn dense(pitch: Option<f64>, cd: Option<f64>) -> Scenario {
         Scenario {
-            preset: PresetId::DenseLs,
             pitch_nm: pitch,
             cd_nm: cd,
-            gap_nm: None,
+            ..Scenario::of(PresetId::DenseLs)
         }
     }
 
     #[test]
     fn the_sampler_reads_the_same_image_as_the_stats_and_the_display_grid_c13() {
         for info in preset_catalog() {
-            let s = Scenario {
-                preset: info.id,
-                pitch_nm: None,
-                cd_nm: None,
-                gap_nm: None,
-            };
+            let s = Scenario::of(info.id);
             let (out, sampler) = simulate_with_sampler(&s).unwrap();
             assert_eq!(sampler.sample(0.0, 0.0), Some(out.stats.center));
 
@@ -753,12 +841,7 @@ mod tests {
     #[test]
     fn the_preset_defaults_are_searched_without_truncation() {
         for info in preset_catalog() {
-            let s = Scenario {
-                preset: info.id,
-                pitch_nm: None,
-                cd_nm: None,
-                gap_nm: None,
-            };
+            let s = Scenario::of(info.id);
             let (out, extrema) = simulate_with_extrema(&s).unwrap();
             println!("{:?}: {extrema:?}", info.id);
             assert!(!extrema.truncated, "{:?}: {extrema:?}", info.id);
@@ -793,10 +876,9 @@ mod tests {
         let mut failures = Vec::new();
         for (preset, pitch, cd) in points {
             let s = Scenario {
-                preset,
                 pitch_nm: Some(pitch),
                 cd_nm: Some(cd),
-                gap_nm: None,
+                ..Scenario::of(preset)
             };
             let (_, got, all) = simulate_with_extrema_audit(&s).unwrap();
             let (low, high) = ((got.min - all.min).abs(), (got.max - all.max).abs());

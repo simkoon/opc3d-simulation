@@ -38,10 +38,9 @@ const BASIS_A8: &str = "앱 화면의 Abbe 경로는 해석 스펙트럼을 입�
 
 fn scenario(preset: PresetId, pitch: Option<f64>, cd: Option<f64>) -> Scenario {
     Scenario {
-        preset,
         pitch_nm: pitch,
         cd_nm: cd,
-        gap_nm: None,
+        ..Scenario::of(preset)
     }
 }
 
@@ -346,10 +345,9 @@ mod spectrum_vs_raster {
     #[test]
     fn the_line_end_has_the_same_coefficients_in_both_paths_c11() {
         let mask = mask_of(&Scenario {
-            preset: PresetId::LineEnd,
-            pitch_nm: None,
             cd_nm: Some(61.0),
             gap_nm: Some(101.0),
+            ..Scenario::of(PresetId::LineEnd)
         })
         .unwrap();
         check(

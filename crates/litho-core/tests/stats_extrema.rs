@@ -52,10 +52,9 @@ const DENSE_UNIFORM: &str = "밀집 L/S 피치 70, CD 35";
 fn scenarios() -> [(&'static str, Scenario); 11] {
     use PresetId::{ContactArray, DenseLs, IsoLine, LShape, LineEnd};
     let s = |preset, pitch_nm, cd_nm| Scenario {
-        preset,
         pitch_nm,
         cd_nm,
-        gap_nm: None,
+        ..Scenario::of(preset)
     };
     [
         (ISO_DEFAULT, s(IsoLine, None, None)),

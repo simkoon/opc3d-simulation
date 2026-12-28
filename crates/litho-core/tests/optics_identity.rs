@@ -70,10 +70,10 @@ const CASES: [Case; 7] = [
 
 fn scenario_of(&(_, preset, pitch_nm, cd_nm, gap_nm): &Case) -> Scenario {
     Scenario {
-        preset,
         pitch_nm,
         cd_nm,
         gap_nm,
+        ..Scenario::of(preset)
     }
 }
 

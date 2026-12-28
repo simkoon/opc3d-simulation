@@ -26,10 +26,9 @@ fn violations(result: Result<litho_core::SimOutput, Vec<Violation>>) -> Vec<Viol
 
 fn dense(pitch: f64, cd: f64) -> Scenario {
     Scenario {
-        preset: PresetId::DenseLs,
         pitch_nm: Some(pitch),
         cd_nm: Some(cd),
-        gap_nm: None,
+        ..Scenario::of(PresetId::DenseLs)
     }
 }
 

@@ -548,10 +548,9 @@ mod contact_hard_points {
         let mut worst = (0.0f64, (0.0, 0.0));
         for (pitch, cd) in POINTS {
             let out = simulate(&Scenario {
-                preset: PresetId::ContactArray,
                 pitch_nm: Some(pitch),
                 cd_nm: Some(cd),
-                gap_nm: None,
+                ..Scenario::of(PresetId::ContactArray)
             })
             .expect("a valid contact array");
             let [lo, hi] = reference_extrema(pitch, cd, &src);

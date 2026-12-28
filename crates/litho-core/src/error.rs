@@ -15,6 +15,8 @@ pub enum ParamField {
     Cd,
     /// Tip-to-tip gap.
     Gap,
+    /// Image-side numerical aperture.
+    Na,
 }
 
 /// Grid axis.

@@ -16,12 +16,7 @@ fn validation_dir() -> PathBuf {
 
 #[test]
 fn dump_default_dense_ls() {
-    let scenario = Scenario {
-        preset: PresetId::DenseLs,
-        pitch_nm: None,
-        cd_nm: None,
-        gap_nm: None,
-    };
+    let scenario = Scenario::of(PresetId::DenseLs);
     let out = simulate(&scenario).expect("the default dense L/S is valid");
 
     let dir = validation_dir();
@@ -68,12 +63,7 @@ fn dump_default_presets() {
 
     let mut doc = serde_json::Map::new();
     for (preset, name) in PRESETS {
-        let scenario = Scenario {
-            preset,
-            pitch_nm: None,
-            cd_nm: None,
-            gap_nm: None,
-        };
+        let scenario = Scenario::of(preset);
         let out = simulate(&scenario).expect("a default preset is valid");
         let sum: f64 = out.aerial.iter().map(|&v| f64::from(v)).sum();
 

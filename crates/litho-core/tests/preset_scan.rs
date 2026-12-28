@@ -160,12 +160,7 @@ fn control_values(c: &ControlSpec) -> Vec<f64> {
 }
 
 fn scenario_of(preset: PresetId, controls: &[ControlSpec], values: &[f64]) -> Scenario {
-    let mut s = Scenario {
-        preset,
-        pitch_nm: None,
-        cd_nm: None,
-        gap_nm: None,
-    };
+    let mut s = Scenario::of(preset);
     for (c, &v) in controls.iter().zip(values) {
         match c.field {
             ParamField::Pitch => s.pitch_nm = Some(v),
@@ -925,10 +920,9 @@ fn points_at_the_polish_cap_still_match_the_exhaustive_refinement() {
     let mut worst = (f64::NEG_INFINITY, String::new());
     for [pitch, cd] in CAPPED_NM {
         let s = Scenario {
-            preset: PresetId::ContactArray,
             pitch_nm: Some(pitch),
             cd_nm: Some(cd),
-            gap_nm: None,
+            ..Scenario::of(PresetId::ContactArray)
         };
         let (_, operating, exhaustive) = simulate_with_extrema_audit(&s)
             .unwrap_or_else(|v| panic!("{}: rejected {v:?}", label(&s)));

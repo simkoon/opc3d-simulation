@@ -70,8 +70,9 @@
 ### C-10 격자 정책
 
 - 규칙: 타일 `(Lx, Ly)`는 광학 변수이고 표본 수 `(Nx, Ny)`는 성능 변수다. 픽셀은 `λ/(4NA)`(기본 조건에서 35.74 nm)를 넘을 수 없다. 고립 타일은 4000 nm 이상이고 기본은 4096 nm다. 주기 타일은 셀을 `max(2, ceil(1920/P))`번 반복한 `n_p·P`이고, `N`은 소인수가 2, 3, 5, 7뿐인 가장 가까운 값(`smooth_ceil`)이며 512를 넘지 않는다. 표시용 푸리에 업샘플은 4배다. 정책을 어기는 격자는 `GridSpec` 생성이 구조화된 오류로 거부하고, `abbe_aerial`은 검증된 `GridSpec`만 받는다.
-- 코드 위치: `grid.rs`, `imaging/upsample.rs`.
-- 테스트: `units_and_grid::periodic_tiles_hold_whole_cells_and_obey_the_pixel_limit_c10`, `units_and_grid::isolated_tile_and_policy_errors_c10`.
+- NA를 바꿀 때: 격자는 시나리오의 NA가 아니라 NA 상한 1.35로 정한다. 픽셀 조건 `λ/(4NA)`는 NA가 낮을수록 느슨하므로 1.35로 정한 격자는 모든 NA에서 조건을 지킨다. NA가 낮아져도 격자와 표시 픽셀이 흔들리지 않는다. 마스크 스펙트럼, 광원점, 결상 풀이는 시나리오의 실제 NA를 쓴다. 밀집 L/S(피치 120, 400, 1000 nm, CD는 피치의 절반), 접점 배열(120/60, 935/590), 고립 라인·라인 엔드·L 형상(CD 60)의 NA 0.60, 0.85, 1.10에서, 시나리오의 NA로 정한 격자와 1.35로 정한 격자의 대역 제한 영상을 타일의 41×41점에서 비교한 차는 7.2e-7 이하였다(네이티브 release 빌드에서 한 번 잰 값이며 테스트가 반복하지 않는다).
+- 코드 위치: `grid.rs`, `imaging/upsample.rs`, `presets.rs`(`layout`).
+- 테스트: `units_and_grid::periodic_tiles_hold_whole_cells_and_obey_the_pixel_limit_c10`, `units_and_grid::isolated_tile_and_policy_errors_c10`, `presets::optics::the_grid_does_not_follow_na_c10`.
 
 ### C-11 래스터
 
