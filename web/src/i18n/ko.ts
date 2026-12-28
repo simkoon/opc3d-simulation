@@ -6,7 +6,7 @@ export const ko = {
   "app.verified.badge": "검증됨",
   "app.verified.link": "검증 근거 보기",
   "app.verified.tooltip":
-    "해석해와 OPC Studio 기준 데이터로 결상 계산을 자동 검증합니다.",
+    "해석해와 OPC Studio 기준 데이터로 결상 계산을 자동 검증합니다. OPC Studio와는 기본 광학 조건에서만 비교합니다.",
   "app.verified.new_tab": "(새 탭에서 열림)",
   // 링크 공유
   "share.copy": "링크 복사",
