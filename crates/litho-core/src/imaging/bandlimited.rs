@@ -624,10 +624,12 @@ impl BandLimited {
     /// `repeats`는 [`GridSpec::repeats`](crate::GridSpec::repeats)의 값이다. 주기는
     /// 가정하지 않고 계수로 확인하며, 두 축 모두 불변이 아닐 때에만 쓴다.
     ///
-    /// 후보는 추정값이 좋은 순으로 다듬고, `표본 - 2·(표본 - 추정값) - 여유`가
-    /// 지금까지의 최선값에 못 미치지 않으면 건너뛴다. 이 낙관적 한계는 **추정**이다.
-    /// 세 점 2차 맞춤은 비대칭을 보지 못해 이득을 낮게 잡을 수 있고, 그런 후보는
-    /// 건너뛰어질 수 있다. 전수 경로와의 차는
+    /// 후보는 추정값이 좋은 순으로 다듬는다. 두 축으로 변하는 영상에서는
+    /// `표본 - 2·(표본 - 추정값) - 여유`가 지금까지의 최선값에 못 미치지 않으면
+    /// 건너뛴다. 이 낙관적 한계는 **추정**이다. 세 점 2차 맞춤은 비대칭을 보지 못해
+    /// 이득을 낮게 잡을 수 있고, 그런 후보는 건너뛰어질 수 있다. 한 축으로만 변하는
+    /// 영상에서 그 오차가 1e-4를 넘은 적이 있어(`stats_extrema`의 밀집 L/S 625/335)
+    /// 그때는 건너뛰지 않는다. 전수 경로와의 차는
     /// `the_operating_path_agrees_with_the_exhaustive_path`가 그 픽스처들에서 잰다.
     ///
     /// 극값 하나에 다듬는 후보는 96개까지다. 상한에 닿았는데 건너뛸 수 없는
@@ -651,6 +653,8 @@ impl BandLimited {
         let mut candidates = [0; 2];
         let mut polished = [0; 2];
         let mut truncated = false;
+        // 한 축으로만 변하는 영상은 후보가 적어 건너뛰지 않는다.
+        let skips = surface.free == [true; 2];
         for (side, sign) in [1.0, -1.0].into_iter().enumerate() {
             let mut list = surface.candidates(&region, sign);
             candidates[side] = list.len();
@@ -663,7 +667,7 @@ impl BandLimited {
                         MARGIN_UNSOLVED
                     };
                 let optimistic = c.value - GAIN_FACTOR * (c.value - c.estimate) - margin;
-                if optimistic >= lowest[side] {
+                if skips && optimistic >= lowest[side] {
                     continue;
                 }
                 if polished[side] == MAX_POLISHED {

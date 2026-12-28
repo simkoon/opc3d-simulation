@@ -90,7 +90,7 @@ pub const RASTER_PATH_AERIAL_ABS: f64 = 2e-4;
 pub const PREVIEW_ABS: f64 = 5.0 * 1.2 / 255.0;
 
 /// 보고한 `stats.min`/`stats.max` 대 조밀 재표본 오라클의 절대 차(clear field = 1),
-/// 오라클 시나리오 11개에서 잰다. 값의 근거: 화면에 보이는 소수 넷째 자리 단위
+/// 오라클 시나리오 15개에서 잰다. 값의 근거: 화면에 보이는 소수 넷째 자리 단위
 /// 1e-4의 10분의 1이고 C-12의 f32 대 f64 상한 1e-5와 같다. 실측값은 요약의
 /// `stats_extrema.oracle_error_max`와 C-12 표에 있다. 정의는 C-13; C-12.
 pub const STATS_EXTREMA_ABS: f64 = 1e-5;

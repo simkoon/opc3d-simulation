@@ -8,7 +8,9 @@
 
 mod support;
 
-use litho_core::{PresetId, Scenario, SimOutput, simulate, simulate_with_extrema};
+use litho_core::{
+    OpticsInput, PresetId, Scenario, SimOutput, SourceShape, simulate, simulate_with_extrema,
+};
 use std::f64::consts::TAU;
 use std::sync::OnceLock;
 use support::summary::{self, Entry};
@@ -48,9 +50,28 @@ const L_DEFAULT: &str = "L 형상 기본";
 const CONTACT_622: &str = "접점 배열 피치 622, CD 522";
 const ISO_422: &str = "고립 라인 CD 422";
 const DENSE_UNIFORM: &str = "밀집 L/S 피치 70, CD 35";
+// 한 축으로만 변하는 영상에서 2차 맞춤이 이득을 낮게 잡아, 추정으로 후보를 건너뛰면
+// 1e-5 넘게 틀리는 네 점.
+const DENSE_625: &str = "밀집 L/S 피치 625, CD 335, 쿼사 0/0.30 75도";
+const ISO_343: &str = "고립 라인 CD 343, 쿼사 0/0.30 58도, NA 1.30";
+const ISO_454: &str = "고립 라인 CD 454, 원형 0.78";
+const ISO_221: &str = "고립 라인 CD 221";
 
-fn scenarios() -> [(&'static str, Scenario); 11] {
+fn scenarios() -> [(&'static str, Scenario); 15] {
     use PresetId::{ContactArray, DenseLs, IsoLine, LShape, LineEnd};
+    let quasar = |pole_angle, na| OpticsInput {
+        shape: Some(SourceShape::Quasar),
+        sigma_in: Some(0.0),
+        sigma_out: Some(0.30),
+        pole_angle: Some(pole_angle),
+        na: Some(na),
+        ..OpticsInput::default()
+    };
+    let disc = OpticsInput {
+        shape: Some(SourceShape::Conventional),
+        sigma_out: Some(0.78),
+        ..OpticsInput::default()
+    };
     let s = |preset, pitch_nm, cd_nm| Scenario {
         pitch_nm,
         cd_nm,
@@ -68,6 +89,28 @@ fn scenarios() -> [(&'static str, Scenario); 11] {
         (CONTACT_622, s(ContactArray, Some(622.0), Some(522.0))),
         (ISO_422, s(IsoLine, None, Some(422.0))),
         (DENSE_UNIFORM, s(DenseLs, Some(70.0), Some(35.0))),
+        (
+            DENSE_625,
+            Scenario {
+                optics: quasar(75.0, 1.35),
+                ..s(DenseLs, Some(625.0), Some(335.0))
+            },
+        ),
+        (
+            ISO_343,
+            Scenario {
+                optics: quasar(58.0, 1.30),
+                ..s(IsoLine, None, Some(343.0))
+            },
+        ),
+        (
+            ISO_454,
+            Scenario {
+                optics: disc,
+                ..s(IsoLine, None, Some(454.0))
+            },
+        ),
+        (ISO_221, s(IsoLine, None, Some(221.0))),
     ]
 }
 
@@ -292,7 +335,7 @@ fn build(name: &'static str, scenario: &Scenario) -> Case {
     }
 }
 
-/// 11개 시나리오와 그 오라클. 한 프로세스에서 한 번만 계산한다.
+/// 15개 시나리오와 그 오라클. 한 프로세스에서 한 번만 계산한다.
 fn cases() -> &'static [Case] {
     static CASES: OnceLock<Vec<Case>> = OnceLock::new();
     CASES.get_or_init(|| scenarios().iter().map(|(n, s)| build(n, s)).collect())
@@ -373,7 +416,7 @@ fn clamp_only_statistics_miss_the_true_extrema() {
             gap.1
         ),
         gap.0,
-        "오라클 시나리오 11개에서 잰 값 (C-13)",
+        "오라클 시나리오 15개에서 잰 값 (C-13)",
     ));
     summary::record(Entry::at_least(
         "stats_extrema.clamp_only_error_min",
@@ -431,12 +474,12 @@ fn summary_statistics_match_the_dense_oracle() {
         "stats_extrema.oracle_error_max",
         "IMG-03",
         &format!(
-            "largest |stats.min or stats.max - dense oracle| over 11 scenarios (clear field = 1); at {}",
+            "largest |stats.min or stats.max - dense oracle| over 15 scenarios (clear field = 1); at {}",
             worst.1
         ),
         worst.0,
         STATS_EXTREMA_ABS,
-        "엔진 코드, FFT, 도함수를 쓰지 않는 조밀 재표본 오라클, 오라클 시나리오 11개 (C-13)",
+        "엔진 코드, FFT, 도함수를 쓰지 않는 조밀 재표본 오라클, 오라클 시나리오 15개 (C-13)",
     ));
     assert!(
         failures.is_empty(),
@@ -529,6 +572,6 @@ fn the_refinement_never_hits_its_polish_cap() {
             most.1
         ),
         most.0 as f64,
-        "오라클 시나리오 11개 (C-13)",
+        "오라클 시나리오 15개 (C-13)",
     ));
 }
