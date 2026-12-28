@@ -1083,4 +1083,103 @@ mod tests {
         assert!(!reduced.truncated, "{reduced:?}");
         assert!(full.min <= lowest && reduced.min <= lowest);
     }
+
+    mod line {
+        //! 한 줄 읽기는 같은 점을 하나씩 읽은 것과 같다(C-13).
+        use crate::presets::{
+            CUT_POINTS, CutOrientation, ImageSampler, PresetId, Quality, Scenario,
+            simulate_with_sampler,
+        };
+
+        /// 한 점 읽기와 허용하는 차. 같은 합을 다른 순서로 더한다.
+        const SAME: f32 = 1e-6;
+
+        fn image(preset: PresetId) -> ImageSampler {
+            simulate_with_sampler(&Scenario::of(preset), Quality::Final)
+                .unwrap()
+                .1
+        }
+
+        /// 줄과, 그 점마다 `read`가 읽은 값의 가장 큰 차.
+        fn worst(
+            image: &ImageSampler,
+            orientation: CutOrientation,
+            position: f64,
+            (from, to): (f64, f64),
+            read: impl Fn(f64) -> Option<f32>,
+        ) -> f32 {
+            let line = image.line(orientation, position, from, to).unwrap();
+            assert_eq!(line.len(), CUT_POINTS);
+            line.iter()
+                .enumerate()
+                .map(|(i, v)| {
+                    let t = from + (to - from) * i as f64 / (CUT_POINTS - 1) as f64;
+                    (v - read(t).unwrap()).abs()
+                })
+                .fold(0.0, f32::max)
+        }
+
+        #[test]
+        fn a_line_reads_what_its_points_read_in_both_directions_c13() {
+            use CutOrientation::{Horizontal, Vertical};
+            for preset in [PresetId::DenseLs, PresetId::ContactArray, PresetId::LShape] {
+                let image = image(preset);
+                for at in [0.0, 37.5, 250.0, -130.0] {
+                    let span = (-600.0, 600.0);
+                    let h = worst(&image, Horizontal, at, span, |x| image.sample(x, at));
+                    let v = worst(&image, Vertical, at, span, |y| image.sample(at, y));
+                    assert!(h <= SAME && v <= SAME, "{preset:?} {at}: {h} {v}");
+                }
+            }
+        }
+
+        #[test]
+        fn a_line_read_with_the_axes_swapped_does_not_match() {
+            use CutOrientation::{Horizontal, Vertical};
+            // L 형상은 축을 바꾸면 다른 자리다.
+            let image = image(PresetId::LShape);
+            let span = (-600.0, 600.0);
+            let h = worst(&image, Horizontal, 250.0, span, |t| image.sample(250.0, t));
+            let v = worst(&image, Vertical, 250.0, span, |t| image.sample(t, 250.0));
+            assert!(h > 0.1 && v > 0.1, "{h} {v}");
+        }
+
+        #[test]
+        fn both_ends_of_the_span_are_points_of_the_line() {
+            let image = image(PresetId::LShape);
+            // 타일 끝에서 끝까지도 읽는다.
+            for (from, to) in [(-2048.0, 2048.0), (-13.5, 402.0)] {
+                let line = image
+                    .line(CutOrientation::Horizontal, 250.0, from, to)
+                    .unwrap();
+                for (v, x) in [(line[0], from), (line[CUT_POINTS - 1], to)] {
+                    assert!((v - image.sample(x, 250.0).unwrap()).abs() <= SAME, "{x}");
+                }
+            }
+        }
+
+        #[test]
+        fn a_line_outside_the_tile_or_without_a_length_is_none() {
+            let image = image(PresetId::LShape);
+            for orientation in [CutOrientation::Horizontal, CutOrientation::Vertical] {
+                let read = |at, from, to| image.line(orientation, at, from, to);
+                assert!(read(2048.0, -2048.0, 2048.0).is_some());
+                for (at, from, to) in [
+                    (2048.001, 0.0, 1.0),
+                    (-2048.001, 0.0, 1.0),
+                    (0.0, -2048.001, 0.0),
+                    (0.0, 0.0, 2048.001),
+                    (0.0, 1.0, 1.0),
+                    (0.0, 2.0, 1.0),
+                    (f64::NAN, 0.0, 1.0),
+                    (0.0, f64::NAN, 1.0),
+                    (0.0, 0.0, f64::NAN),
+                    (f64::INFINITY, 0.0, 1.0),
+                    (0.0, f64::NEG_INFINITY, 1.0),
+                ] {
+                    assert_eq!(read(at, from, to), None, "{at} {from} {to}");
+                }
+            }
+        }
+    }
 }

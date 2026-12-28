@@ -1102,6 +1102,7 @@ mod quadrature {
                     pole_angle: (!shape.pole_axes_deg().is_empty()).then_some(self.light.angle),
                     na: Some(self.na),
                     defocus: Some(self.z),
+                    dose: None,
                 },
                 ..Scenario::of(self.mask.preset)
             }

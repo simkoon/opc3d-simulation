@@ -8,9 +8,10 @@
 mod support;
 
 use litho_core::{
-    Boundary, ControlSpec, CutoffPitch, GridSpec, LithoError, OpticalConditions, OpticsInput,
-    ParamField, PresetId, PresetInfo, Quality, Scenario, ShapeGroup, SourceShape, TileKind, Tone,
-    Unit, mask_of, optics_catalog, preset_catalog, simulate, simulate_with_sampler, validate,
+    Boundary, ControlSpec, CutOrientation, CutoffPitch, GridSpec, LithoError, OpticalConditions,
+    OpticsInput, ParamField, PresetId, PresetInfo, Quality, Scenario, ShapeGroup, Simulator,
+    SourceShape, TileKind, Tone, Unit, mask_of, optics_catalog, preset_catalog, simulate,
+    simulate_with_sampler, validate,
 };
 use proptest::prelude::*;
 use support::tolerances::{CUTOFF_CONTRAST, SYMMETRY_ABS};
@@ -149,6 +150,23 @@ mod catalog {
                 }
             }
         }
+    }
+
+    #[test]
+    fn each_preset_has_a_first_cut_line() {
+        use CutOrientation::{Horizontal, Vertical};
+        for p in ALL {
+            let want = match p {
+                PresetId::LineEnd => (Vertical, 0.0),
+                PresetId::LShape => (Horizontal, 250.0),
+                _ => (Horizontal, 0.0),
+            };
+            let cut = info(p).cut;
+            assert_eq!((cut.orientation, cut.position_nm), want, "{p:?}");
+        }
+        let json = serde_json::to_value(info(PresetId::LineEnd)).unwrap();
+        assert_eq!(json["cut"]["orientation"], "vertical");
+        assert_eq!(json["cut"]["position_nm"], 0.0);
     }
 
     #[test]
@@ -588,7 +606,7 @@ mod optics {
     }
 
     #[test]
-    fn the_optics_catalog_ends_every_shape_with_na_and_defocus() {
+    fn the_optics_catalog_ends_every_shape_with_na_defocus_and_dose() {
         for shape in optics_catalog().shapes {
             assert!(
                 shape.controls.ends_with(&[
@@ -609,6 +627,15 @@ mod optics {
                         step: 1.0,
                         unit: Unit::Nm,
                         digits: None,
+                    },
+                    ControlSpec {
+                        field: ParamField::Dose,
+                        default: 1.0,
+                        min: 0.5,
+                        max: 1.5,
+                        step: 0.01,
+                        unit: Unit::None,
+                        digits: Some(2),
                     },
                 ]),
                 "{:?}: {:?}",
@@ -762,22 +789,26 @@ mod illumination {
 
     #[test]
     fn each_shape_lists_its_own_controls_in_order() {
-        use ParamField::{Defocus, Na, PoleAngle, SigmaIn, SigmaOut};
+        use ParamField::{Defocus, Dose, Na, PoleAngle, SigmaIn, SigmaOut};
         let shapes = optics_catalog().shapes;
         let ids: Vec<_> = shapes.iter().map(|s| s.id).collect();
         assert_eq!(ids, SHAPES);
         for info in shapes {
             let fields: Vec<_> = info.controls.iter().map(|c| c.field).collect();
             let (group, want): (_, &[ParamField]) = match info.id {
-                SourceShape::Conventional => (ShapeGroup::Conventional, &[SigmaOut, Na, Defocus]),
-                SourceShape::Annular => (ShapeGroup::Annular, &[SigmaOut, SigmaIn, Na, Defocus]),
+                SourceShape::Conventional => {
+                    (ShapeGroup::Conventional, &[SigmaOut, Na, Defocus, Dose])
+                }
+                SourceShape::Annular => {
+                    (ShapeGroup::Annular, &[SigmaOut, SigmaIn, Na, Defocus, Dose])
+                }
                 SourceShape::DipoleX | SourceShape::DipoleY => (
                     ShapeGroup::Dipole,
-                    &[SigmaOut, SigmaIn, PoleAngle, Na, Defocus],
+                    &[SigmaOut, SigmaIn, PoleAngle, Na, Defocus, Dose],
                 ),
                 _ => (
                     ShapeGroup::Quadrupole,
-                    &[SigmaOut, SigmaIn, PoleAngle, Na, Defocus],
+                    &[SigmaOut, SigmaIn, PoleAngle, Na, Defocus, Dose],
                 ),
             };
             assert_eq!(info.group, group, "{:?}", info.id);
@@ -815,6 +846,7 @@ mod illumination {
                 pole_angle: Some(45.0),
                 na: None,
                 defocus: None,
+                dose: None,
             }
         );
         let unknown = r#"{"preset":"dense_ls","optics":{"shape":"hexapole"}}"#;
@@ -996,6 +1028,7 @@ proptest! {
         sigma_in in optical(0.0..=0.9),
         pole_angle in optical(15.0..=90.0),
         defocus in optical(-200.0..=200.0),
+        dose in optical(0.5..=1.5),
     ) {
         let s = Scenario {
             optics: OpticsInput {
@@ -1005,6 +1038,7 @@ proptest! {
                 pole_angle,
                 na: None,
                 defocus,
+                dose,
             },
             ..Scenario::of(ALL[which])
         };
@@ -1251,5 +1285,76 @@ mod quality {
             assert_eq!(sampler.sample(0.0, 0.0), Some(a.stats.center), "{p:?}");
             assert_ne!(a.aerial, simulate(&s).unwrap().aerial, "{p:?}");
         }
+    }
+}
+
+/// 도즈는 결상에 들어가지 않고 임계선 `임계값 ÷ 도즈`만 옮긴다(D-22). 규약 C-14.
+mod dose {
+    use super::*;
+
+    fn dosed(preset: PresetId, dose: f64) -> Scenario {
+        Scenario {
+            optics: OpticsInput {
+                dose: Some(dose),
+                ..OpticsInput::default()
+            },
+            ..Scenario::of(preset)
+        }
+    }
+
+    #[test]
+    fn the_dose_moves_the_threshold_line_and_nothing_else_c14() {
+        for preset in [PresetId::DenseLs, PresetId::LineEnd] {
+            let base = simulate(&Scenario::of(preset)).unwrap();
+            assert_eq!(base.meta.optics.dose, 1.0);
+            assert_eq!(base.meta.threshold_over_dose, 0.225);
+            for dose in [0.5, 0.8, 1.25, 1.5] {
+                let out = simulate(&dosed(preset, dose)).unwrap();
+                assert_eq!(out.aerial, base.aerial, "{preset:?} {dose}");
+                assert_eq!(out.stats, base.stats, "{preset:?} {dose}");
+                assert_eq!(out.meta.optics.dose, dose);
+                assert_eq!(out.meta.threshold, 0.225);
+                assert_eq!(out.meta.threshold_over_dose, 0.225 / dose);
+                let json = serde_json::to_value(&out.meta).unwrap();
+                assert_eq!(json["threshold_over_dose"], 0.225 / dose);
+                assert_eq!(
+                    Simulator::new()
+                        .compute(&dosed(preset, dose), Quality::Final)
+                        .unwrap(),
+                    out
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_dose_outside_its_range_is_rejected_on_the_dose_field() {
+        for preset in ALL {
+            for dose in [0.5, 1.0, 1.5] {
+                assert!(validate(&dosed(preset, dose)).is_empty(), "{dose}");
+            }
+            for value in [0.49, 1.51, -1.0, 0.0] {
+                let v = simulate(&dosed(preset, value)).unwrap_err();
+                assert_eq!(v.len(), 1, "{v:?}");
+                assert_eq!(v[0].field, Some(ParamField::Dose));
+                assert_eq!(
+                    v[0].error,
+                    LithoError::OutOfRange {
+                        field: ParamField::Dose,
+                        value,
+                        min: 0.5,
+                        max: 1.5
+                    }
+                );
+            }
+            let v = validate(&dosed(preset, f64::NAN));
+            assert_eq!(
+                v[0].error,
+                LithoError::NotFinite {
+                    field: ParamField::Dose
+                }
+            );
+        }
+        assert_eq!(serde_json::to_value(ParamField::Dose).unwrap(), "dose");
     }
 }
