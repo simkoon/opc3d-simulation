@@ -26,9 +26,10 @@ pub const CLEAR_FIELD_F32: f64 = 1e-6;
 /// image is uniform up to f32 rounding (~1e-7); C-12.
 pub const CUTOFF_CONTRAST: f64 = 1e-6;
 
-/// Engine (S = 768 quadrature) against the three-beam closed form, absolute,
-/// clear field = 1. Measured quadrature error 9e-4 at S = 768 (RESEARCH, table
-/// of 'Abbe Quadrature'); 3e-3 is the planned start value; C-12.
+/// Engine (S = 6120 quadrature) against the three-beam closed form, absolute,
+/// clear field = 1. Largest measured 1.8e-4 at P = 90 nm; 3e-3 is the planned
+/// start value, set when the engine took S = 768 (error 9e-4, RESEARCH, table of
+/// 'Abbe Quadrature'); C-12.
 pub const TWO_BEAM_ABS: f64 = 3e-3;
 
 /// f32 engine against the f64 reference on the same source points. The FFT is f32
@@ -36,14 +37,14 @@ pub const TWO_BEAM_ABS: f64 = 3e-3;
 /// the f32-against-f64 cap; C-12.
 pub const F32_VS_F64: f64 = 1e-5;
 
-/// Engine quadrature (S = 768 periodic, 144 isolated) against the f64 reference
-/// at S = 8640, absolute, clear field = 1. The research table gave <= 1.7e-3 for
-/// isolated sets; the isolated line measured 3.05e-3 on the 64 central pixels
-/// (plan 01-04). The cause was checked: the f32 engine matches the f64
-/// reference on the same 144 points to 1.1e-7, and the reference itself is
-/// converged (S = 8640 is within 1.8e-4 of S = 138240), so the difference is the
-/// S = 144 quadrature error. Widened from the planned 3e-3 to 4e-3, within 10x
-/// the measurement and under the 5e-3 quadrature cap; C-12.
+/// Engine quadrature against a dense solve, absolute, clear field = 1. Used by
+/// `analytic::quadrature_convergence` (f64 reference at S = 34560; largest
+/// 9.4e-4, line end) and by `optics::quadrature` (display image against the same
+/// engine with 49152 or, for line end and L, 12288 points over 132 conditions;
+/// largest 3.8e-3, contact pitch 594 CD 446, conventional 0.95, NA 0.60). A
+/// condition over this limit is met by more source points in `optics/source.rs`,
+/// not by widening it. Widened from the planned 3e-3 to 4e-3 in plan 01-04 and
+/// under the 5e-3 quadrature cap; C-12.
 pub const QUADRATURE_ABS: f64 = 4e-3;
 
 /// Mirror symmetry of a centre-symmetric mask, absolute. The D4-closed source

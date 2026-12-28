@@ -285,32 +285,22 @@ pub fn abbe_unit_cell(
 mod tests {
     use super::*;
     use crate::mask::{Mask, Rect, mask_spectrum};
-    use crate::optics::{
-        SOURCE_ANGLES_ISOLATED, SOURCE_ANGLES_PERIODIC, SOURCE_RINGS_ISOLATED,
-        SOURCE_RINGS_PERIODIC, annular_points,
-    };
+    use crate::optics::annular_points;
     use rustfft::num_complex::Complex64;
 
     const O: OpticalConditions = OpticalConditions::ICCAD13;
 
+    // The properties tested here hold for any number of points, so the modest counts of
+    // Phase 1 stay.
+
+    /// 12 rings x 64 angles = 768 points.
     fn periodic_sources() -> Vec<SourcePoint> {
-        annular_points(
-            O.sigma_in,
-            O.sigma_out,
-            SOURCE_RINGS_PERIODIC,
-            SOURCE_ANGLES_PERIODIC,
-            O.pupil_radius(),
-        )
+        annular_points(O.sigma_in, O.sigma_out, 12, 64, O.pupil_radius())
     }
 
+    /// 6 rings x 24 angles = 144 points.
     fn isolated_sources() -> Vec<SourcePoint> {
-        annular_points(
-            O.sigma_in,
-            O.sigma_out,
-            SOURCE_RINGS_ISOLATED,
-            SOURCE_ANGLES_ISOLATED,
-            O.pupil_radius(),
-        )
+        annular_points(O.sigma_in, O.sigma_out, 6, 24, O.pupil_radius())
     }
 
     fn dense(pitch: f64, cd: f64) -> (GridSpec, Spectrum) {

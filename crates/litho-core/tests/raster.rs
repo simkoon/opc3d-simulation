@@ -16,7 +16,6 @@
 
 mod support;
 
-use litho_core::optics::{SOURCE_ANGLES_ISOLATED, SOURCE_RINGS_ISOLATED};
 use litho_core::{
     Complex64, GridSpec, Mask, OpticalConditions, PresetId, Rect, Scenario, SimOutput, abbe_aerial,
     annular_points, mask_of, mask_spectrum, rasterize, sample_bandlimited, simulate,
@@ -379,14 +378,9 @@ mod spectrum_vs_raster {
         }
     }
 
+    /// 6 rings x 24 angles = 144 points. `RASTER_PATH_AERIAL_ABS` was measured on them.
     fn isolated_sources() -> Vec<litho_core::SourcePoint> {
-        annular_points(
-            O.sigma_in,
-            O.sigma_out,
-            SOURCE_RINGS_ISOLATED,
-            SOURCE_ANGLES_ISOLATED,
-            O.pupil_radius(),
-        )
+        annular_points(O.sigma_in, O.sigma_out, 6, 24, O.pupil_radius())
     }
 
     /// Aerial image of an isolated line through the raster path, and the analytic one.

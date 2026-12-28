@@ -13,9 +13,9 @@
 
 mod support;
 
-use litho_core::optics::{SOURCE_ANGLES_PERIODIC, SOURCE_RINGS_PERIODIC};
+use litho_core::optics::SOURCES_2D;
 use litho_core::{
-    GridSpec, OpticalConditions, TileKind, abbe_aerial, annular_points, fourier_upsample,
+    GridSpec, OpticalConditions, TileKind, abbe_aerial, fourier_upsample, source_points,
     spectrum_from_raster,
 };
 use serde_json::Value;
@@ -100,13 +100,8 @@ fn abbe_against_the_golden_images_is_reported_not_judged_d15() {
         &O,
     )
     .expect("a valid Abbe grid");
-    let sources = annular_points(
-        O.sigma_in,
-        O.sigma_out,
-        SOURCE_RINGS_PERIODIC,
-        SOURCE_ANGLES_PERIODIC,
-        O.pupil_radius(),
-    );
+    // The fixtures are two-dimensional patterns, so they get the count of those (C-08).
+    let sources = source_points(&O, SOURCES_2D);
 
     for f in m["fixtures"].as_array().expect("fixtures") {
         let name = f["name"].as_str().unwrap();

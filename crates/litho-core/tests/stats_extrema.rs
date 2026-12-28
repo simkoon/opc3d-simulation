@@ -447,11 +447,15 @@ fn summary_statistics_match_the_dense_oracle() {
 #[test]
 fn verifier_scenarios_show_the_expected_numbers() {
     // (시나리오, 참 최솟값, 참 최댓값, 기준점이 최솟값인가)
+    // "참"은 엔진의 광원점에서의 값이라 광원점 수가 바뀌면(P-03) 달라진다. 지금 값은 엔진과
+    // 코드를 나누지 않는 f64 기준 구현(`support/reference_f64.rs`)을 엔진의 광원점(고립
+    // 라인과 밀집 L/S는 `SOURCES_LINE`, 접점 배열은 `SOURCES_CONTACT_FINE`)에서 연속 위치로
+    // 직접 탐색해 구했다. 엔진의 출력을 옮겨 적지 않는다.
     let table = [
-        (ISO_DEFAULT, 0.185534, 1.013158, true),
-        (ISO_40, 0.341465, 1.009817, true),
-        (DENSE_80, 0.228527, 0.291527, true),
-        (CONTACT_160, 0.029959, 0.502257, false),
+        (ISO_DEFAULT, 0.186434, 1.010228, true),
+        (ISO_40, 0.342200, 1.007726, true),
+        (DENSE_80, 0.229152, 0.290317, true),
+        (CONTACT_160, 0.030548, 0.501947, false),
     ];
     let mut failures = Vec::new();
     for (name, want_min, want_max, anchor_is_min) in table {

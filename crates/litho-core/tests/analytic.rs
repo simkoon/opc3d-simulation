@@ -7,13 +7,11 @@
 
 mod support;
 
-use litho_core::optics::{
-    SOURCE_ANGLES_ISOLATED, SOURCE_ANGLES_PERIODIC, SOURCE_RINGS_ISOLATED, SOURCE_RINGS_PERIODIC,
-};
+use litho_core::optics::{SOURCES_2D, SOURCES_CONTACT_FINE, SOURCES_LINE};
 use litho_core::{
     Complex32, Complex64, DISPLAY_UPSAMPLE, GridSpec, LithoError, Magnification, Mask, MaskNm,
     OpticalConditions, Rect, SourcePoint, TileKind, WaferNm, abbe_aerial, annular_points,
-    fft2_forward, fft2_inverse, mask_spectrum, sample_bandlimited, smooth_ceil,
+    fft2_forward, fft2_inverse, mask_spectrum, sample_bandlimited, smooth_ceil, source_points,
 };
 use support::reference_f64 as rf;
 use support::summary::{self, Entry};
@@ -88,18 +86,22 @@ fn as_ref_sources(points: &[SourcePoint]) -> Vec<rf::Src> {
         .collect()
 }
 
-fn engine_image(grid: &GridSpec, pat: &Pat, n_r: usize, n_phi: usize) -> Vec<f32> {
+fn engine_image(grid: &GridSpec, pat: &Pat, sources: &[SourcePoint]) -> Vec<f32> {
     let mask = pat.engine(cell_of(grid));
     let spectrum = mask_spectrum(&mask, grid, &O);
-    abbe_aerial(&spectrum, grid, &engine_sources(n_r, n_phi), &O)
+    abbe_aerial(&spectrum, grid, sources, &O)
 }
 
-fn periodic_image(grid: &GridSpec, pat: &Pat) -> Vec<f32> {
-    engine_image(grid, pat, SOURCE_RINGS_PERIODIC, SOURCE_ANGLES_PERIODIC)
+// The images below use the source points the engine asks for that kind of mask (C-08).
+
+/// A mask that does not vary along y.
+fn line_image(grid: &GridSpec, pat: &Pat) -> Vec<f32> {
+    engine_image(grid, pat, &source_points(&O, SOURCES_LINE))
 }
 
-fn isolated_image(grid: &GridSpec, pat: &Pat) -> Vec<f32> {
-    engine_image(grid, pat, SOURCE_RINGS_ISOLATED, SOURCE_ANGLES_ISOLATED)
+/// A mask that varies along x and y on the isolated tile.
+fn plane_image(grid: &GridSpec, pat: &Pat) -> Vec<f32> {
+    engine_image(grid, pat, &source_points(&O, SOURCES_2D))
 }
 
 /// Isolated chrome line of width `cd` on the 4096 nm tile, bright background.
@@ -150,7 +152,7 @@ mod clear_field {
         let (mut w32, mut w64) = (0.0f64, 0.0f64);
         for grid in grids() {
             for (n_r, n_phi) in SOURCE_SETS {
-                let image = engine_image(&grid, &pat, n_r, n_phi);
+                let image = engine_image(&grid, &pat, &engine_sources(n_r, n_phi));
                 w32 = w32.max(max_abs(image.iter().map(|&v| (v as f64 - target).abs())));
 
                 let pts: Vec<(f64, f64)> = [0, grid.nx() / 3, grid.nx() / 2, grid.nx() - 1]
@@ -221,7 +223,7 @@ mod cutoff {
 
     fn contrast_and_mean(pitch: f64) -> (f64, f64) {
         let grid = GridSpec::periodic(pitch, &O).unwrap();
-        let image = periodic_image(&grid, &dense_ls(pitch, pitch / 2.0));
+        let image = line_image(&grid, &dense_ls(pitch, pitch / 2.0));
         let (mut lo, mut hi, mut sum) = (f64::MAX, f64::MIN, 0.0f64);
         for &v in &image {
             lo = lo.min(v as f64);
@@ -284,8 +286,8 @@ mod cutoff {
 
     #[test]
     fn pitch_above_the_cutoff_has_contrast_c05() {
-        // The sampled source reaches radius 0.877 (not 0.9), so the first order
-        // starts to enter at 76.2 nm; 80 nm is clearly above (RESEARCH).
+        // The sampled source reaches radius 0.897 (not 0.9), so the first order
+        // starts to enter at 75.35 nm; 80 nm is clearly above.
         let (contrast, _) = contrast_and_mean(80.0);
         summary::record(Entry::at_least(
             "cutoff_p80_contrast",
@@ -318,7 +320,8 @@ mod two_beam {
         for (pitch, cd) in CASES {
             let grid = GridSpec::periodic(pitch, &O).unwrap();
             let (nx, ny) = (grid.nx(), grid.ny());
-            let image = periodic_image(&grid, &dense_ls(pitch, cd));
+            let image = line_image(&grid, &dense_ls(pitch, cd));
+            let count = source_points(&O, SOURCES_LINE).len();
             let mut worst = 0.0f64;
             for iy in 0..ny {
                 for ix in 0..nx {
@@ -330,10 +333,10 @@ mod two_beam {
             summary::record(Entry::at_most(
                 &format!("two_beam_p{pitch:.0}_cd{cd:.0}"),
                 REQ,
-                &format!("max |engine - closed form|, P = {pitch} nm, CD = {cd} nm, S = 768"),
+                &format!("max |engine - closed form|, P = {pitch} nm, CD = {cd} nm, S = {count}"),
                 worst,
                 tol::TWO_BEAM_ABS,
-                "O-3 three-beam closed form; S = 768 quadrature error <= 9e-4",
+                "O-3 three-beam closed form; the difference is the source quadrature error",
             ));
             assert!(worst <= tol::TWO_BEAM_ABS, "P {pitch} CD {cd}: {worst:e}");
         }
@@ -368,15 +371,19 @@ mod two_beam {
         }
     }
 
+    /// 12 rings x 64 angles. Both sides use the same points, so their number does not
+    /// matter to the comparison.
+    const SAME_POINTS: (usize, usize) = (12, 64);
+
     #[test]
     fn f32_engine_matches_f64_reference_on_the_same_source_points() {
-        let points = engine_sources(SOURCE_RINGS_PERIODIC, SOURCE_ANGLES_PERIODIC);
+        let points = engine_sources(SAME_POINTS.0, SAME_POINTS.1);
         let src = as_ref_sources(&points);
         for (pitch, cd) in CASES {
             let grid = GridSpec::periodic(pitch, &O).unwrap();
             let (nx, ny) = (grid.nx(), grid.ny());
             let pat = dense_ls(pitch, cd);
-            let image = periodic_image(&grid, &pat);
+            let image = engine_image(&grid, &pat, &points);
             let ix_list = pixel_stride(nx, 64);
             let iy = ny / 2;
             let pts: Vec<(f64, f64)> = ix_list
@@ -442,7 +449,7 @@ mod contact_hard_points {
     }
 
     /// `[min, max]` of the continuous f64 reference image over one unit cell, on
-    /// the same 768 source points. It uses neither engine images nor the engine's
+    /// the given source points. It uses neither engine images nor the engine's
     /// interpolant or refinement.
     fn reference_extrema(pitch: f64, cd: f64, src: &[rf::Src]) -> [f64; 2] {
         let mask = contact(cd).reference((pitch, pitch));
@@ -496,15 +503,14 @@ mod contact_hard_points {
 
     #[test]
     fn f32_engine_matches_f64_reference_on_the_computation_grid() {
-        let src = as_ref_sources(&engine_sources(
-            SOURCE_RINGS_PERIODIC,
-            SOURCE_ANGLES_PERIODIC,
-        ));
+        // The same 768 points (12 rings x 64 angles) on both sides.
+        let points = engine_sources(12, 64);
+        let src = as_ref_sources(&points);
         let mut worst = (0.0f64, (0.0, 0.0));
         for (pitch, cd) in POINTS {
             let grid = GridSpec::periodic(pitch, &O).unwrap();
             let (nx, ny) = (grid.nx(), grid.ny());
-            let image = periodic_image(&grid, &contact(cd));
+            let image = engine_image(&grid, &contact(cd), &points);
             let pts: Vec<(f64, f64)> = (0..nx * ny)
                 .map(|k| {
                     (
@@ -541,10 +547,10 @@ mod contact_hard_points {
 
     #[test]
     fn reported_extrema_match_the_f64_reference_c13() {
-        let src = as_ref_sources(&engine_sources(
-            SOURCE_RINGS_PERIODIC,
-            SOURCE_ANGLES_PERIODIC,
-        ));
+        // `simulate` picks its own points; all four pitches are fine-pitch contacts.
+        let points = source_points(&O, SOURCES_CONTACT_FINE);
+        let count = points.len();
+        let src = as_ref_sources(&points);
         let mut worst = (0.0f64, (0.0, 0.0));
         for (pitch, cd) in POINTS {
             let out = simulate(&Scenario {
@@ -553,6 +559,7 @@ mod contact_hard_points {
                 ..Scenario::of(PresetId::ContactArray)
             })
             .expect("a valid contact array");
+            assert_eq!(out.meta.source_points, count);
             let [lo, hi] = reference_extrema(pitch, cd, &src);
             let low = f64::from(out.stats.min) - lo;
             let high = f64::from(out.stats.max) - hi;
@@ -573,7 +580,9 @@ mod contact_hard_points {
             ),
             worst.0,
             tol::F32_VS_F64,
-            "f64 reference searched directly over one unit cell, same 768 source points (C-13)",
+            &format!(
+                "f64 reference searched directly over one unit cell, same {count} source points (C-13)"
+            ),
         ));
         assert!(worst.0 <= tol::F32_VS_F64, "{:e} at {:?}", worst.0, worst.1);
     }
@@ -680,7 +689,11 @@ mod invariances {
             ),
         ];
         for (name, pat, transpose) in cases {
-            let image = isolated_image(&grid, &pat);
+            let image = if name == "line" {
+                line_image(&grid, &pat)
+            } else {
+                plane_image(&grid, &pat)
+            };
             let worst = symmetry_error(&image, n, transpose);
             summary::record(Entry::at_most(
                 &format!("invariances_symmetry_{name}"),
@@ -713,7 +726,7 @@ mod invariances {
         static BASE: OnceLock<(GridSpec, Vec<f32>)> = OnceLock::new();
         BASE.get_or_init(|| {
             let grid = GridSpec::isolated(&O).unwrap();
-            let image = isolated_image(&grid, &rect_pat(0.0, 0.0));
+            let image = plane_image(&grid, &rect_pat(0.0, 0.0));
             (grid, image)
         })
     }
@@ -747,7 +760,7 @@ mod invariances {
         );
         runner
             .run(&strategy, |(dx, dy, x, y)| {
-                let shifted = isolated_image(grid, &rect_pat(dx, dy));
+                let shifted = plane_image(grid, &rect_pat(dx, dy));
                 let a = read(grid, base, x, y);
                 let b = read(grid, &shifted, x + dx, y + dy);
                 let d = (a - b).abs();
@@ -787,7 +800,7 @@ mod invariances {
         // Negative control: reading the shifted image at the *unshifted* point
         // must differ clearly, otherwise the translation test proves nothing.
         let (grid, base) = base_image();
-        let shifted = isolated_image(grid, &rect_pat(7.3, 0.0));
+        let shifted = plane_image(grid, &rect_pat(7.3, 0.0));
         let worst = (0..40)
             .map(|i| {
                 let x = -60.0 + 3.0 * i as f64;
@@ -836,7 +849,7 @@ mod invariances {
             bg: 1.0,
             rects: vec![(200.0, 100.0, 400.0, 200.0, 0.0)],
         };
-        let image = isolated_image(&grid, &pat);
+        let image = plane_image(&grid, &pat);
         let (cx, cy) = centroid(&grid, &image, dark_core);
         let err = (cx - 300.0).abs().max((cy - 150.0).abs());
         summary::record(Entry::at_most(
@@ -923,7 +936,7 @@ mod subpixel_cd {
 
     fn centre_value(cd: f64) -> f64 {
         let grid = GridSpec::isolated(&O).unwrap();
-        let image = isolated_image(&grid, &isolated_line(cd));
+        let image = line_image(&grid, &isolated_line(cd));
         sample_bandlimited(
             &image,
             grid.nx(),
@@ -956,9 +969,10 @@ mod subpixel_cd {
 }
 
 mod quadrature_convergence {
-    //! The engine's source quadrature (S = 768 periodic, 144 isolated) against
-    //! the f64 reference with S = 8640 (24 rings x 360 angles) on the same masks.
-    //! see docs/CONVENTIONS.md C-12.
+    //! The engine's source quadrature against the f64 reference with S = 34560
+    //! (48 rings x 720 angles) on the same masks. The reference has more than twice the
+    //! points of the largest engine count. see docs/CONVENTIONS.md C-12.
+    //! The wider set of conditions is in `optics.rs`, module `quadrature`.
     use super::*;
 
     enum Tile {
@@ -971,6 +985,8 @@ mod quadrature_convergence {
         tile: Tile,
         pat: Pat,
         select: Select,
+        /// Source points the engine asks for this mask (C-08).
+        count: usize,
     }
 
     /// Which pixels to compare at.
@@ -1020,12 +1036,14 @@ mod quadrature_convergence {
                 tile: Tile::Periodic(120.0),
                 pat: dense_ls(120.0, 60.0),
                 select: Select::RowAcrossTile,
+                count: SOURCES_LINE,
             },
             Case {
                 name: "isolated_line_60",
                 tile: Tile::Isolated,
                 pat: isolated_line(60.0),
                 select: Select::RowAroundCentre,
+                count: SOURCES_LINE,
             },
             Case {
                 // Two lines of CD 60 facing each other across a 100 nm tip gap.
@@ -1039,6 +1057,7 @@ mod quadrature_convergence {
                     ],
                 },
                 select: Select::Lattice(3),
+                count: SOURCES_2D,
             },
             Case {
                 name: "contact_120_60_dark",
@@ -1048,6 +1067,7 @@ mod quadrature_convergence {
                     rects: vec![(-30.0, -30.0, 30.0, 30.0, 1.0)],
                 },
                 select: Select::Lattice(3),
+                count: SOURCES_CONTACT_FINE,
             },
             Case {
                 // Inner corner at the origin; the arms do not overlap (they share the edge y = 0).
@@ -1061,27 +1081,22 @@ mod quadrature_convergence {
                     ],
                 },
                 select: Select::Lattice(3),
+                count: SOURCES_2D,
             },
         ]
     }
 
     #[test]
-    fn engine_quadrature_agrees_with_s8640_c12() {
+    fn engine_quadrature_agrees_with_s34560_c12() {
         let reference_sources =
-            rf::annular_points_f64(O.sigma_in, O.sigma_out, O.pupil_radius(), 24, 360);
+            rf::annular_points_f64(O.sigma_in, O.sigma_out, O.pupil_radius(), 48, 720);
         for case in cases() {
-            let (grid, image) = match case.tile {
-                Tile::Periodic(p) => {
-                    let g = GridSpec::periodic(p, &O).unwrap();
-                    let i = periodic_image(&g, &case.pat);
-                    (g, i)
-                }
-                Tile::Isolated => {
-                    let g = GridSpec::isolated(&O).unwrap();
-                    let i = isolated_image(&g, &case.pat);
-                    (g, i)
-                }
+            let sources = source_points(&O, case.count);
+            let grid = match case.tile {
+                Tile::Periodic(p) => GridSpec::periodic(p, &O).unwrap(),
+                Tile::Isolated => GridSpec::isolated(&O).unwrap(),
             };
+            let image = engine_image(&grid, &case.pat, &sources);
             let (nx, ny) = (grid.nx(), grid.ny());
             let pixels = case.select.pixels(nx, ny);
             let points: Vec<(f64, f64)> = pixels
@@ -1100,21 +1115,18 @@ mod quadrature_convergence {
                     .zip(&r)
                     .map(|(&(ix, iy), v)| (image[iy * nx + ix] as f64 - v).abs()),
             );
-            let s = match case.tile {
-                Tile::Periodic(_) => SOURCE_RINGS_PERIODIC * SOURCE_ANGLES_PERIODIC,
-                Tile::Isolated => SOURCE_RINGS_ISOLATED * SOURCE_ANGLES_ISOLATED,
-            };
+            let s = sources.len();
             summary::record(Entry::at_most(
                 &format!("quadrature_convergence_{}", case.name),
                 REQ,
                 &format!(
-                    "max |engine (S = {s}) - f64 reference (S = 8640)| at {} points, {}",
+                    "max |engine (S = {s}) - f64 reference (S = 34560)| at {} points, {}",
                     points.len(),
                     case.name
                 ),
                 worst,
                 tol::QUADRATURE_ABS,
-                "RESEARCH 'Abbe Quadrature' measurement table: <= 1.7e-3 isolated, <= 9e-4 periodic",
+                "C-12: the engine's source count for this mask against a reference with far more points",
             ));
             assert!(worst <= tol::QUADRATURE_ABS, "{}: {worst:e}", case.name);
         }

@@ -77,7 +77,7 @@ describe("WASM compute 대 네이티브", () => {
     expect(meta.grid).toEqual([54, 54]);
     expect(meta.display_grid).toEqual([216, 216]);
     expect(meta.tile_nm).toEqual([1920, 1920]);
-    expect(meta.source_points).toBe(768);
+    expect(meta.source_points).toBe(6120);
     expect(meta.boundary).toBe("periodic");
     expect(meta.tone).toBe("bright_field");
     expect(meta.anchor_nm).toEqual([0, 0]);

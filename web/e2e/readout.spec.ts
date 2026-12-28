@@ -188,7 +188,7 @@ test("(11) 조건 패널과 계산 정보에 코어가 계산한 값이 나온�
   }
   await expect(conditions(page)).toContainText("디포커스");
   await expect(conditions(page)).toContainText("원점 = 타일 중심, +y = 위쪽");
-  for (const v of ["54 × 54", "1920", "768"]) {
+  for (const v of ["54 × 54", "1920", "6120"]) {
     await expect(computeInfo(page)).toContainText(v);
   }
 });
@@ -203,7 +203,7 @@ test("(12) 해상 한계 피치는 주기 프리셋에만 나오고 계산 정�
   await expect(conditions(page)).not.toContainText(
     ko["conditions.cutoff.hint"],
   );
-  for (const v of ["120 × 120", "4096", "144"]) {
+  for (const v of ["120 × 120", "4096", "6120"]) {
     await expect(computeInfo(page)).toContainText(v);
   }
 });

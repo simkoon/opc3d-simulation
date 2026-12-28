@@ -11,12 +11,14 @@
 mod support;
 
 use litho_core::optics::{
-    SOURCE_ANGLES_ISOLATED, SOURCE_ANGLES_PERIODIC, SOURCE_RINGS_ISOLATED, SOURCE_RINGS_PERIODIC,
+    CONTACT_FINE_PITCH_MAX_NM, SOURCES_2D, SOURCES_CONTACT_COARSE, SOURCES_CONTACT_FINE,
+    SOURCES_LINE,
 };
 use litho_core::presets::PITCH_DEFAULT_NM;
 use litho_core::{
     BandLimited, DISPLAY_UPSAMPLE, GridSpec, Mask, OpticalConditions, OpticsInput, PresetId,
     Scenario, SourcePoint, Spectrum, abbe_aerial, annular_points, mask_of, mask_spectrum, simulate,
+    source_points,
 };
 use support::legacy_abbe::legacy_abbe_aerial;
 
@@ -84,8 +86,36 @@ fn scenario_of(&(_, preset, pitch_nm, cd_nm, gap_nm): &Case) -> Scenario {
     }
 }
 
-/// 지금 엔진이 `simulate`에서 만드는 것과 같은 풀이 입력.
-fn inputs(case: &Case) -> (GridSpec, Spectrum, Vec<SourcePoint>) {
+/// 접점 배열에서 엔진이 `source_points`에 요청하는 점 수(C-08).
+fn contact_count(pitch_nm: f64) -> usize {
+    if pitch_nm <= CONTACT_FINE_PITCH_MAX_NM {
+        SOURCES_CONTACT_FINE
+    } else {
+        SOURCES_CONTACT_COARSE
+    }
+}
+
+/// 지금 엔진이 `simulate`에서 만드는 것과 같은 광원점.
+fn engine_points(case: &Case) -> Vec<SourcePoint> {
+    let count = match case.1 {
+        PresetId::DenseLs | PresetId::IsoLine => SOURCES_LINE,
+        PresetId::ContactArray => contact_count(case.2.unwrap_or(PITCH_DEFAULT_NM)),
+        _ => SOURCES_2D,
+    };
+    source_points(&O, count)
+}
+
+/// 풀이 함수끼리 견주는 광원점. 점 수와 무관한 비교라 768점(주기)과 144점(고립)을 둔다.
+fn solver_points(case: &Case) -> Vec<SourcePoint> {
+    let (rings, angles) = match case.1 {
+        PresetId::DenseLs | PresetId::ContactArray => (12, 64),
+        _ => (6, 24),
+    };
+    annular_points(O.sigma_in, O.sigma_out, rings, angles, O.pupil_radius())
+}
+
+/// 지금 엔진이 `simulate`에서 만드는 것과 같은 격자와 스펙트럼.
+fn inputs(case: &Case) -> (GridSpec, Spectrum) {
     let s = scenario_of(case);
     let periodic = matches!(s.preset, PresetId::DenseLs | PresetId::ContactArray);
     let grid = if periodic {
@@ -96,13 +126,7 @@ fn inputs(case: &Case) -> (GridSpec, Spectrum, Vec<SourcePoint>) {
     .expect("the grid of a valid scenario");
     let mask = mask_of(&s).expect("a valid scenario");
     let spectrum = mask_spectrum(&mask, &grid, &O);
-    let (rings, angles) = if periodic {
-        (SOURCE_RINGS_PERIODIC, SOURCE_ANGLES_PERIODIC)
-    } else {
-        (SOURCE_RINGS_ISOLATED, SOURCE_ANGLES_ISOLATED)
-    };
-    let sources = annular_points(O.sigma_in, O.sigma_out, rings, angles, O.pupil_radius());
-    (grid, spectrum, sources)
+    (grid, spectrum)
 }
 
 /// 비트가 다른 첫 픽셀의 번호와 두 값. 모두 같으면 `None`이다.
@@ -128,7 +152,8 @@ fn assert_same_bits(name: &str, got: &[f32], legacy: &[f32]) {
 #[test]
 fn solver_matches_the_legacy_bits() {
     for case in &CASES {
-        let (grid, spectrum, sources) = inputs(case);
+        let (grid, spectrum) = inputs(case);
+        let sources = solver_points(case);
         let got = abbe_aerial(&spectrum, &grid, &sources, &O);
         let legacy = legacy_abbe_aerial(&spectrum, &grid, &sources, &O);
         assert_same_bits(case.0, &got, &legacy);
@@ -138,7 +163,8 @@ fn solver_matches_the_legacy_bits() {
 #[test]
 fn simulate_matches_the_legacy_path() {
     for case in &CASES {
-        let (grid, spectrum, sources) = inputs(case);
+        let (grid, spectrum) = inputs(case);
+        let sources = engine_points(case);
         let legacy = legacy_abbe_aerial(&spectrum, &grid, &sources, &O);
         let band = BandLimited::new(&legacy, grid.nx(), grid.ny());
         let display = band.upsample(DISPLAY_UPSAMPLE);
@@ -170,7 +196,8 @@ fn simulate_matches_the_legacy_path() {
 
 #[test]
 fn the_comparison_sees_one_ulp() {
-    let (grid, spectrum, sources) = inputs(&CASES[0]);
+    let (grid, spectrum) = inputs(&CASES[0]);
+    let sources = solver_points(&CASES[0]);
     let legacy = legacy_abbe_aerial(&spectrum, &grid, &sources, &O);
     assert_eq!(first_bit_difference(&legacy, &legacy), None);
 
@@ -186,10 +213,10 @@ fn the_comparison_sees_one_ulp() {
 /// 콘택은 한 주기만 풀고 계수를 타일로 옮긴다(C-10). 타일 전체를 푼 결과와 견준다.
 mod unit_cell {
     use super::*;
-    use litho_core::{SourceShape, abbe_unit_cell, source_points};
+    use litho_core::{SourceShape, abbe_unit_cell};
 
-    /// 콘택에서 엔진이 `source_points`에 요청하는 점 수.
-    const ENGINE_POINTS: usize = 768;
+    /// 점 수와 무관한 검사에 쓰는 점 수.
+    const FEW_POINTS: usize = 768;
     /// `(피치, CD)` nm. 셀 표본 수는 4, 5, 14, 27이다.
     const CONTACTS: [(f64, f64); 4] = [
         (120.0, 60.0),
@@ -261,7 +288,7 @@ mod unit_cell {
                 let out = simulate(&s).expect("a valid contact array");
                 let grid = GridSpec::periodic(pitch, &O).unwrap();
                 // `source_points`는 요청한 수의 근처를 준다. 엔진이 요청한 수를 그대로 준다.
-                let sources = source_points(&optics, ENGINE_POINTS);
+                let sources = source_points(&optics, contact_count(pitch));
                 assert_eq!(sources.len(), out.meta.source_points, "{pitch}/{cd} {name}");
                 let mask = mask_of(&s).unwrap();
                 let (display, stats) = tile_solution(&grid, &mask, &optics, &sources);
@@ -290,7 +317,7 @@ mod unit_cell {
         for (pitch, cd) in CONTACTS {
             let grid = GridSpec::periodic(pitch, &O).unwrap();
             let mask = mask_of(&contact(pitch, cd, &O)).unwrap();
-            let sources = source_points(&O, ENGINE_POINTS);
+            let sources = source_points(&O, FEW_POINTS);
             let (display, _) = tile_solution(&grid, &mask, &O, &sources);
             let cell = abbe_unit_cell(&mask, &sources, &O, O.na).unwrap();
             let m = cell.samples;
@@ -316,7 +343,7 @@ mod unit_cell {
 
     #[test]
     fn the_cell_samples_cover_the_intensity_band() {
-        let sources = source_points(&O, ENGINE_POINTS);
+        let sources = source_points(&O, FEW_POINTS);
         for (pitch, samples) in [(60.0, 4), (120.0, 4), (156.0, 5), (480.0, 14), (955.0, 27)] {
             let mask = mask_of(&contact(pitch, pitch / 2.0, &O)).unwrap();
             let cell = abbe_unit_cell(&mask, &sources, &O, O.na).unwrap();

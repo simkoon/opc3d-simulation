@@ -9,8 +9,8 @@ pub mod source;
 pub(crate) use pupil::PhaseTable;
 pub use pupil::{defocus_phase, pupil_contains};
 pub use source::{
-    SOURCE_ANGLES_ISOLATED, SOURCE_ANGLES_PERIODIC, SOURCE_RINGS_ISOLATED, SOURCE_RINGS_PERIODIC,
-    SourcePoint, SourceShape, annular_points, source_points,
+    CONTACT_FINE_PITCH_MAX_NM, SOURCES_2D, SOURCES_CONTACT_COARSE, SOURCES_CONTACT_FINE,
+    SOURCES_LINE, SourcePoint, SourceShape, annular_points, source_points,
 };
 
 /// Optical conditions. Lengths are wafer nanometres.

@@ -16,8 +16,8 @@ use crate::grid::{DISPLAY_UPSAMPLE, GridSpec};
 use crate::imaging::{BandLimited, Extrema, abbe_aerial, abbe_unit_cell};
 use crate::mask::{Mask, Rect, mask_spectrum, rasterize};
 use crate::optics::{
-    OpticalConditions, SOURCE_ANGLES_ISOLATED, SOURCE_ANGLES_PERIODIC, SOURCE_RINGS_ISOLATED,
-    SOURCE_RINGS_PERIODIC, SourcePoint, SourceShape, source_points,
+    CONTACT_FINE_PITCH_MAX_NM, OpticalConditions, SOURCES_2D, SOURCES_CONTACT_COARSE,
+    SOURCES_CONTACT_FINE, SOURCES_LINE, SourcePoint, SourceShape, source_points,
 };
 use rustfft::num_complex::Complex64;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -74,10 +74,6 @@ pub const DEFOCUS_DEFAULT_NM: f64 = OpticalConditions::ICCAD13.defocus_nm;
 /// The interval is also well inside the sampling limit of the 4096 nm tile, about
 /// 760 nm (C-05).
 pub const DEFOCUS_RANGE: (f64, f64) = (-200.0, 200.0);
-/// Source points of a periodic preset.
-const SOURCE_COUNT_PERIODIC: usize = SOURCE_RINGS_PERIODIC * SOURCE_ANGLES_PERIODIC;
-/// Source points of an isolated preset.
-const SOURCE_COUNT_ISOLATED: usize = SOURCE_RINGS_ISOLATED * SOURCE_ANGLES_ISOLATED;
 
 /// Which preset to simulate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -722,6 +718,28 @@ struct Layout {
     cutoff_pitch_nm: Option<CutoffPitch>,
 }
 
+/// Source points asked for the final image of a preset. `pitch_nm` is read for the contact
+/// array only.
+///
+/// The number depends on the mask alone, not on the scenario's optics, and the largest one
+/// is a constant. It was chosen at the quadrature test points of C-12: what does not vary
+/// along y is cheap and takes many points; a contact array solves one cell (C-10), which
+/// costs more the larger the pitch; the two-dimensional patterns solve the whole tile and
+/// take the fewest.
+fn final_source_count(preset: PresetId, pitch_nm: Option<f64>) -> usize {
+    match preset {
+        PresetId::DenseLs | PresetId::IsoLine => SOURCES_LINE,
+        PresetId::ContactArray => {
+            if pitch_nm.unwrap_or(PITCH_DEFAULT_NM) <= CONTACT_FINE_PITCH_MAX_NM {
+                SOURCES_CONTACT_FINE
+            } else {
+                SOURCES_CONTACT_COARSE
+            }
+        }
+        PresetId::LineEnd | PresetId::LShape => SOURCES_2D,
+    }
+}
+
 /// Build the grid, mask and source of a validated scenario.
 fn layout(s: &Scenario, optics: &OpticalConditions) -> Result<Layout, Vec<Violation>> {
     let control = |f: ParamField| {
@@ -791,11 +809,7 @@ fn layout(s: &Scenario, optics: &OpticalConditions) -> Result<Layout, Vec<Violat
             (grid, mask, dims)
         }
     };
-    let count = if is_periodic(s.preset) {
-        SOURCE_COUNT_PERIODIC
-    } else {
-        SOURCE_COUNT_ISOLATED
-    };
+    let count = final_source_count(s.preset, dims.pitch_nm);
     let cutoff_pitch_nm = is_periodic(s.preset).then(|| {
         let [x, y] = optics.cutoff_pitches_nm();
         // Dense lines repeat along x only.

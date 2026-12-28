@@ -56,14 +56,30 @@ pub struct SourcePoint {
     pub w: f64,
 }
 
-/// Rings for periodic presets.
-pub const SOURCE_RINGS_PERIODIC: usize = 12;
-/// Angles per ring for periodic presets (S = 768).
-pub const SOURCE_ANGLES_PERIODIC: usize = 64;
-/// Rings for isolated presets.
-pub const SOURCE_RINGS_ISOLATED: usize = 6;
-/// Angles per ring for isolated presets (S = 144).
-pub const SOURCE_ANGLES_ISOLATED: usize = 24;
+// Source points of the final image, by what the mask needs. They are the counts asked of
+// `source_points`, which returns about as many. Each was chosen at the test points of
+// `tests/optics.rs` (module `quadrature`, C-12); the comment gives the largest error
+// measured there with that count, against the same engine with far more points. Between
+// the test points nothing was measured.
+
+/// Masks that do not vary along y: dense lines and spaces and the isolated line.
+///
+/// Largest error 2.2e-3: dense L/S pitch 152, conventional 0.95, NA 1.35, in focus.
+pub const SOURCES_LINE: usize = 6144;
+/// Contact arrays with a pitch up to [`CONTACT_FINE_PITCH_MAX_NM`].
+///
+/// Largest error 2.1e-3: pitch 264 CD 198, conventional 0.95, NA 1.35, in focus.
+pub const SOURCES_CONTACT_FINE: usize = 12_288;
+/// Contact arrays with a larger pitch, where one unit cell costs much more.
+///
+/// Largest error 3.8e-3: pitch 594 CD 446, conventional 0.95, NA 0.60, in focus.
+pub const SOURCES_CONTACT_COARSE: usize = 6144;
+/// Largest contact-array pitch in nm that takes [`SOURCES_CONTACT_FINE`].
+pub const CONTACT_FINE_PITCH_MAX_NM: f64 = 480.0;
+/// Masks that vary along x and y on the isolated tile: line end and L shape.
+///
+/// Largest error 3.5e-3: L width 90, conventional 0.95, NA 1.35, defocus 200 nm.
+pub const SOURCES_2D: usize = 1152;
 
 /// Equal-area ring midpoint quadrature of an annulus `[sigma_in, sigma_out]`.
 ///
@@ -124,15 +140,8 @@ pub fn source_points(optics: &OpticalConditions, count: usize) -> Vec<SourcePoin
     let (sigma_in, sigma_out) = (optics.inner_sigma(), optics.sigma_out);
     let rp = optics.pupil_radius();
     if shape.pole_axes_deg().is_empty() {
-        // The formula gives 5 x 28 at 144, but the isolated presets have used 6 x 24
-        // since Phase 1 and their images are compared bit for bit. 02-06 changes the
-        // point counts and removes this exception.
-        let (rings, angles) = if count == SOURCE_RINGS_ISOLATED * SOURCE_ANGLES_ISOLATED {
-            (SOURCE_RINGS_ISOLATED, SOURCE_ANGLES_ISOLATED)
-        } else {
-            let rings = ((count as f64 / 5.33).sqrt().round() as usize).max(1);
-            (rings, 4 * (count / rings / 4).max(1))
-        };
+        let rings = ((count as f64 / 5.33).sqrt().round() as usize).max(1);
+        let angles = 4 * (count / rings / 4).max(1);
         return annular_points(sigma_in, sigma_out, rings, angles, rp);
     }
     pole_points(shape, sigma_in, sigma_out, optics.pole_angle_deg, count, rp)
@@ -248,13 +257,7 @@ mod tests {
 
     #[test]
     fn isolated_source_has_144_points() {
-        let p = annular_points(
-            0.7,
-            0.9,
-            SOURCE_RINGS_ISOLATED,
-            SOURCE_ANGLES_ISOLATED,
-            1.35 / 193.0,
-        );
+        let p = annular_points(0.7, 0.9, 6, 24, 1.35 / 193.0);
         assert_eq!(p.len(), 144);
     }
 

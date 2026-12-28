@@ -281,7 +281,14 @@ mod source {
     #[test]
     fn the_default_annulus_keeps_its_points_c08() {
         let rp = O.pupil_radius();
-        for (count, rings, angles) in [(768, 12, 64), (144, 6, 24)] {
+        // 768은 Phase 1의 점, 144는 같은 식이 주는 점, 나머지는 엔진이 쓰는 수다.
+        for (count, rings, angles) in [
+            (768, 12, 64),
+            (144, 5, 28),
+            (1152, 15, 76),
+            (6144, 34, 180),
+            (12_288, 48, 256),
+        ] {
             assert_eq!(
                 source_points(&O, count),
                 litho_core::annular_points(0.7, 0.9, rings, angles, rp),
