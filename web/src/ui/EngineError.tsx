@@ -25,7 +25,7 @@ export function EngineError({ kind, details, onRetry }: EngineErrorProps) {
         type="button"
         data-testid="engine-retry"
         onClick={onRetry}
-        className="h-10 self-start border border-accent bg-accent px-4 text-body font-semibold text-page focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
+        className="h-10 self-start border border-accent bg-accent px-4 text-body font-semibold text-on-accent focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
       >
         {t("engine.failed.retry")}
       </button>

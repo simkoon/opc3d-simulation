@@ -22,7 +22,7 @@ export function Stats({ stats, stale, preset }: StatsProps) {
     <div className="flex flex-col gap-2">
       <div className="grid grid-cols-3 gap-2">
         {tiles.map(({ key, label }) => (
-          <div key={key} className="bg-secondary px-4 py-2">
+          <div key={key} className="bg-panel px-4 py-2">
             <div className="text-label font-semibold text-ink-secondary">
               {t(label)}
             </div>

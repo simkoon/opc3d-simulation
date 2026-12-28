@@ -14,7 +14,7 @@ function Skeleton() {
       className="flex flex-col gap-2"
     >
       {[0, 1, 2, 3, 4].map((i) => (
-        <div key={i} className="h-14 w-full bg-secondary" />
+        <div key={i} className="h-14 w-full bg-panel" />
       ))}
     </div>
   );
@@ -49,7 +49,7 @@ export function PresetPicker() {
               key={p.id}
               value={p.id}
               data-testid={`preset-radio-${p.id}`}
-              className={`flex min-h-11 w-full cursor-pointer items-start gap-3 border border-line-control bg-page px-3 py-2 text-left data-[state=checked]:border-2 data-[state=checked]:border-accent ${focusRing}`}
+              className={`flex min-h-11 w-full cursor-pointer items-start gap-2 border border-line-control bg-page px-2 py-2 text-left data-[state=checked]:border-2 data-[state=checked]:border-accent ${focusRing}`}
             >
               <span
                 aria-hidden="true"

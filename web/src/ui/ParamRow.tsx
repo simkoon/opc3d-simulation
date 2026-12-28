@@ -27,8 +27,8 @@ export function ParamRowSkeleton({
         // 자리 막대는 순서가 바뀌지 않고 상태가 없다.
         // biome-ignore lint/suspicious/noArrayIndexKey: 막대에는 id가 없다
         <div key={i} className="flex flex-col gap-2">
-          <div className="h-5 w-24 bg-secondary" />
-          <div className="h-10 w-full bg-secondary" />
+          <div className="h-5 w-24 bg-panel" />
+          <div className="h-10 w-full bg-panel" />
         </div>
       ))}
     </div>

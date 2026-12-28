@@ -1,35 +1,84 @@
 @import "tailwindcss";
 
-/* UI-SPEC 색 토큰. 밝은 테마 하나만 둔다. 외부 글꼴은 내려받지 않는다. */
-@theme {
-  --color-page: #ffffff;
-  --color-secondary: #f1f4f8;
-  --color-accent: #1d4ed8;
-  --color-error: #b42318;
-  --color-ink: #0f172a;
-  --color-ink-secondary: #475569;
-  --color-line: #cbd5e1;
-  --color-line-control: #64748b;
-  /* 히트맵 위에 올라가는 칩의 배경(스케일 바) */
-  --color-overlay-chip-bg: rgba(15, 23, 42, 0.72);
+/* 02-UI-SPEC의 토큰. 어두운 테마 하나만 둔다(D-25). 색과 간격은 여기서만 온다(ui/tokens.test.ts가
+   검사하고, ui/contrast.test.ts가 대비를 계산한다). 외부 글꼴은 내려받지 않는다.
+   static: 이후 phase가 쓸 토큰도 지금 내보낸다. */
+@theme static {
+  --color-page: #0c0f14;
+  --color-panel: #141922;
+  --color-raised: #1c2330;
+  --color-accent-soft: #241d3d;
+  --color-accent: #a78bfa;
+  --color-on-accent: #0c0f14;
+  --color-ink: #e8edf4;
+  --color-ink-secondary: #a3afc0;
+  --color-error: #ff8f85;
+  --color-warning: #f2b84b;
+  --color-good: #4cc38a;
+  /* 장식용 구분선. 뜻을 담지 않는다. 컨트롤과 플롯의 테두리는 line-control이다. */
+  --color-line: #2c3646;
+  --color-line-control: #6f7e94;
+
+  /* 히트맵과 마스크 위의 선은 밝은 심 + 불투명한 어두운 후광이다. accent를 쓰지 않는다. */
+  --color-overlay-line: #ffffff;
+  --color-overlay-halo: #0c0f14;
+  --color-overlay-chip: rgba(12, 15, 20, 0.8);
+  --color-overlay-before: #ff9d57;
+  --color-overlay-after: #5cd6e6;
+  /* 패널 위 그래프의 계열 색과 3D 빔. 이후 phase가 쓴다. */
+  --color-series-before: #e76624;
+  --color-series-after: #00a888;
+  --color-beam: #a78bfa;
+
+  --motion-fast: 100ms;
+  --motion-base: 160ms;
+  --motion-slow: 320ms;
+  --motion-camera: 800ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
 
   --font-sans:
     system-ui, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR",
     "Malgun Gothic", sans-serif;
 
-  /* 글자 크기는 4개: Body 14, Label 12, Heading 18, Display 24 */
+  /* 글자 크기는 4개: Body 14, Label 12, Heading 18, Display 24. 줄 높이는 4px 격자에 맞춘다. */
   --text-body: 14px;
-  --text-body--line-height: 1.5;
+  --text-body--line-height: 20px;
   --text-label: 12px;
-  --text-label--line-height: 1.5;
+  --text-label--line-height: 16px;
   --text-heading: 18px;
-  --text-heading--line-height: 1.2;
+  --text-heading--line-height: 24px;
   --text-display: 24px;
-  --text-display--line-height: 1.2;
+  --text-display--line-height: 28px;
+}
+
+/* 촘촘한 크기: 폭 900px 이상이면서 정밀한 포인터. 그 밖(좁거나 터치)은 넉넉한 기본 크기다. */
+@custom-variant compact {
+  @media (min-width: 900px) and (pointer: fine) {
+    @slot;
+  }
+}
+
+/* 누름 상태. 버튼, 토글, 프리셋 항목이 쓴다. 끄는 대상(슬라이더 썸, 컷라인 손잡이)은 쓰지 않는다. */
+@utility press {
+  transition-property: transform, background-color;
+  transition-duration: var(--motion-fast);
+  transition-timing-function: var(--ease-standard);
+
+  &:active:not([aria-disabled="true"]) {
+    transform: scale(0.96);
+  }
+
+  /* 움직임 줄이기에서는 크기를 바꾸지 않고 바탕만 바꾼다. */
+  @media (prefers-reduced-motion: reduce) {
+    &:active:not([aria-disabled="true"]) {
+      transform: none;
+      background-color: var(--color-raised);
+    }
+  }
 }
 
 html {
-  color-scheme: light;
+  color-scheme: dark;
 }
 
 body {
@@ -38,10 +87,21 @@ body {
   color: var(--color-ink);
   font-family: var(--font-sans);
   font-size: var(--text-body);
-  line-height: 1.5;
+  line-height: var(--text-body--line-height);
   font-weight: 400;
+  /* 한글은 단어 단위로 줄을 바꾸고, 넘치는 긴 글자만 중간에서 자른다. */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   /* 값이 바뀔 때 자릿수 폭이 흔들리지 않게 한다. */
   font-variant-numeric: tabular-nums;
+}
+
+/* 강제 색 모드에서는 바탕색이 사라지므로 선택을 테두리로 보인다. */
+@media (forced-colors: active) {
+  [aria-checked="true"],
+  [data-state="on"] {
+    border: 2px solid Highlight;
+  }
 }
 
 /* 움직임 줄이기 설정에서는 전환과 회전을 끈다. 계산 중 표시는 글자만 남는다.

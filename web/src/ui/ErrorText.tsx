@@ -14,7 +14,7 @@ export function WarningIcon() {
       viewBox="0 0 16 16"
       width="16"
       height="16"
-      className="mt-0.5 shrink-0"
+      className="shrink-0"
       fill="none"
       stroke="currentColor"
       strokeWidth="1.5"
@@ -96,7 +96,7 @@ export function NotComputedBadge({
   return (
     <div
       data-testid={testId}
-      className="flex max-w-[90%] flex-col gap-1 border border-error bg-page px-4 py-2 text-error"
+      className="flex max-w-[90%] flex-col gap-1 rounded-sm border border-error bg-raised px-4 py-2 text-error"
     >
       <div className="flex items-center gap-1 text-label font-semibold">
         <WarningIcon />

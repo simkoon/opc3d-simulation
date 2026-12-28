@@ -109,7 +109,7 @@ function TickLabel({ tick, top }: { tick: LegendTick; top: string }) {
             <Tooltip.Content
               side="right"
               sideOffset={8}
-              className="z-10 max-w-[240px] bg-ink px-2 py-1 text-label text-white"
+              className="z-10 max-w-[240px] rounded-sm border border-line-control bg-raised px-2 py-1 text-label text-ink"
             >
               {t("legend.aerial.clear_tooltip")}
             </Tooltip.Content>

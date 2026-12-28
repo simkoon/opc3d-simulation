@@ -44,7 +44,7 @@ export function VerifiedBadge() {
               side="bottom"
               align="end"
               sideOffset={4}
-              className="z-10 max-w-[280px] bg-ink px-2 py-1 text-label text-white"
+              className="z-10 max-w-[280px] rounded-sm border border-line-control bg-raised px-2 py-1 text-label text-ink"
             >
               {t("app.verified.tooltip")}
             </Tooltip.Content>

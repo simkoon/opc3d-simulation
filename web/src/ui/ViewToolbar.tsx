@@ -8,7 +8,7 @@ import { Minimap } from "./Minimap";
 const focusRing =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
-const itemClass = `min-h-11 min-w-11 border border-line-control px-4 text-body font-semibold text-ink data-[state=on]:border-accent data-[state=on]:bg-accent data-[state=on]:text-white ${focusRing}`;
+const itemClass = `min-h-11 min-w-11 border border-line-control px-4 text-body font-semibold text-ink data-[state=on]:border-accent data-[state=on]:bg-accent data-[state=on]:text-on-accent ${focusRing}`;
 
 /**
  * 본문 맨 위의 한 줄. 두 패널이 공유하는 표시 영역을 바꾼다(관심 영역 또는 계산 타일 전체).
@@ -73,7 +73,7 @@ export function ViewToolbar() {
       <div className="flex h-8 w-8 shrink-0 items-center justify-center">
         {meta && view && <Minimap view={view} meta={meta} />}
       </div>
-      <div className="flex min-w-0 flex-wrap gap-x-3 text-label text-ink-secondary">
+      <div className="flex min-w-0 flex-wrap gap-x-4 text-label text-ink-secondary">
         <span data-testid="tile-caption">{caption}</span>
         <span data-testid="boundary-caption">{boundary}</span>
         {stale && meta && (

@@ -24,7 +24,7 @@ function Row({
   children: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-px sm:flex-row sm:gap-4">
+    <div className="flex flex-col sm:flex-row sm:gap-4">
       <dt className="shrink-0 text-ink-secondary sm:w-32">{label}</dt>
       <dd
         data-testid={testId}
@@ -48,7 +48,7 @@ function OpticalConditions({ meta }: { meta: Meta | null }) {
     <section
       data-testid="conditions-panel"
       aria-labelledby="conditions-title"
-      className="flex flex-col gap-2 bg-secondary px-4 py-4"
+      className="flex flex-col gap-2 bg-panel px-4 py-4"
     >
       <h2 id="conditions-title" className="m-0 text-body font-semibold">
         {t("conditions.title")}
@@ -110,7 +110,7 @@ function ComputeInfo({
     <section
       data-testid="compute-info"
       aria-labelledby="compute-title"
-      className="flex flex-col gap-2 bg-secondary px-4 py-4"
+      className="flex flex-col gap-2 bg-panel px-4 py-4"
     >
       <div className="flex items-baseline justify-between gap-2">
         <h2 id="compute-title" className="m-0 text-body font-semibold">

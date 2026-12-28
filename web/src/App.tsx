@@ -99,7 +99,7 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-page text-body text-ink">
-      <header className="bg-secondary">
+      <header className="bg-page">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-4 min-[900px]:px-6">
           <div>
             <h1

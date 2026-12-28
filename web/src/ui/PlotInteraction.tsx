@@ -11,23 +11,72 @@ import { nmToPlot } from "../render/view";
 import { useReadCursor, useSimStore, useView } from "../store/simStore";
 import type { PanelId } from "./Axes";
 
-const HALO = "rgba(15, 23, 42, 0.6)";
 const ANCHOR_HALF_PX = 4;
 const SHIFT_CELLS = 10;
 
-interface LineProps {
+/** 히트맵과 마스크 위 선의 심과 후광 굵기(px). 02-UI-SPEC "히트맵 위의 요소" 표. */
+export const OVERLAY_WIDTHS = {
+  cursor: { core: 1, halo: 3 },
+  anchor: { core: 1.5, halo: 4 },
+  tile: { core: 1.5, halo: 4 },
+} as const;
+
+interface OverlayShapeProps {
+  width: { core: number; halo: number };
+  dash?: string;
+}
+
+interface LineProps extends OverlayShapeProps {
   x1: string | number;
   y1: string | number;
   x2: string | number;
   y2: string | number;
 }
 
-/** 선 한 줄: 흰색 1.5px 선 + 어두운 3px 후광(`overlay-line`). 어느 배경에서도 보인다. */
-function Line(p: LineProps) {
+/** 선 한 줄: 밝은 심 + 불투명한 어두운 후광. 어느 배경에서도 보인다. */
+function Line({ width, dash, ...ends }: LineProps) {
   return (
     <>
-      <line {...p} stroke={HALO} strokeWidth={3} />
-      <line {...p} stroke="#ffffff" strokeWidth={1.5} />
+      <line
+        {...ends}
+        className="stroke-overlay-halo"
+        strokeWidth={width.halo}
+        strokeDasharray={dash}
+      />
+      <line
+        {...ends}
+        className="stroke-overlay-line"
+        strokeWidth={width.core}
+        strokeDasharray={dash}
+      />
+    </>
+  );
+}
+
+interface RectProps extends OverlayShapeProps {
+  x: string;
+  y: string;
+  w: string;
+  h: string;
+}
+
+/** `Line`과 같은 두 겹으로 그리는 빈 사각형. */
+export function OverlayRect({ x, y, w, h, width, dash }: RectProps) {
+  const box = { x, y, width: w, height: h, fill: "none" };
+  return (
+    <>
+      <rect
+        {...box}
+        className="stroke-overlay-halo"
+        strokeWidth={width.halo}
+        strokeDasharray={dash}
+      />
+      <rect
+        {...box}
+        className="stroke-overlay-line"
+        strokeWidth={width.core}
+        strokeDasharray={dash}
+      />
     </>
   );
 }
@@ -61,15 +110,39 @@ export function PlotMarks({ panel }: { panel: PanelId }) {
             height={1}
             overflow="visible"
           >
-            <Line x1={-ANCHOR_HALF_PX} y1={0} x2={ANCHOR_HALF_PX} y2={0} />
-            <Line x1={0} y1={-ANCHOR_HALF_PX} x2={0} y2={ANCHOR_HALF_PX} />
+            <Line
+              x1={-ANCHOR_HALF_PX}
+              y1={0}
+              x2={ANCHOR_HALF_PX}
+              y2={0}
+              width={OVERLAY_WIDTHS.anchor}
+            />
+            <Line
+              x1={0}
+              y1={-ANCHOR_HALF_PX}
+              x2={0}
+              y2={ANCHOR_HALF_PX}
+              width={OVERLAY_WIDTHS.anchor}
+            />
           </svg>
         </g>
       )}
       {c && (
         <g data-testid={`crosshair-${panel}`}>
-          <Line x1="0%" y1={`${c.y}%`} x2="100%" y2={`${c.y}%`} />
-          <Line x1={`${c.x}%`} y1="0%" x2={`${c.x}%`} y2="100%" />
+          <Line
+            x1="0%"
+            y1={`${c.y}%`}
+            x2="100%"
+            y2={`${c.y}%`}
+            width={OVERLAY_WIDTHS.cursor}
+          />
+          <Line
+            x1={`${c.x}%`}
+            y1="0%"
+            x2={`${c.x}%`}
+            y2="100%"
+            width={OVERLAY_WIDTHS.cursor}
+          />
         </g>
       )}
     </>

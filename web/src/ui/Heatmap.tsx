@@ -204,13 +204,13 @@ export function Heatmap({
       {view && barNm > 0 && (
         <div
           data-testid={scalebarTestId}
-          className="pointer-events-none absolute bottom-2 left-2 flex items-center gap-2 bg-overlay-chip-bg px-2 py-1 text-label font-semibold text-white"
+          className="pointer-events-none absolute bottom-2 left-2 flex items-center gap-2 bg-overlay-chip px-2 py-1 text-label font-semibold text-overlay-line"
         >
           <span
             aria-hidden="true"
             data-testid={`${scalebarTestId}-bar`}
             style={{ width: barPx }}
-            className="block h-[3px] bg-white"
+            className="block h-[3px] bg-overlay-line"
           />
           <span>{t("scalebar.label", { len: formatAxisTick(barNm) })}</span>
         </div>
