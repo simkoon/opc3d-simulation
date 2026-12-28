@@ -114,6 +114,28 @@ describe("simStore 컷라인", () => {
     expect(state().cutline).toEqual(at(0));
   });
 
+  it("엔진이 준비되기 전에 바꾼 표시 영역은 첫 계산에 실린다", () => {
+    const workers: FakeWorker[] = [];
+    startEngine(() => {
+      const w = new FakeWorker();
+      workers.push(w);
+      return w;
+    });
+    state().setViewMode("full");
+    const optics = { shapes: [], default_shape: "annular" as const };
+    workers[0].emit({ type: "ready", version: "t", catalog, optics });
+    expect(workers[0].posted).toEqual([
+      {
+        type: "compute",
+        seq: 1,
+        scenario: { preset: "dense_ls" },
+        quality: "final",
+        cut: at(0),
+        viewMode: "full",
+      },
+    ]);
+  });
+
   it("옮기면 계산하지 않고 cutline 요청을 보낸다", () => {
     const { w, sent } = boot();
     state().moveCutline(40);

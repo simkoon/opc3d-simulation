@@ -125,7 +125,14 @@ const ok = (center: number): ComputeResult => ({
   ok: true,
   aerial: new Float32Array([center]),
   stats: { min: 0, max: center, center },
-  meta: { preset: "dense_ls", quality: "final" } as unknown as Meta,
+  meta: {
+    preset: "dense_ls",
+    quality: "final",
+    tile_nm: [1920, 1920],
+    anchor_nm: [0, 0],
+    boundary: "periodic",
+    dims: { pitch_nm: 120, cd_nm: 60, gap_nm: null },
+  } as unknown as Meta,
 });
 
 function boot() {
@@ -499,6 +506,8 @@ describe("simStore 컷라인", () => {
   it("프리셋을 바꾸면 그 프리셋의 처음 자리를 청한다", () => {
     const w = boot();
     useSimStore.setState({ cutline: moved });
+    // 자리가 바뀌면 cutline 요청이 나간다. 답해야 다음 계산이 나간다.
+    w.emit({ type: "cutline", seq: 1, cut: null });
     state().setPreset("l_shape");
     const want = { orientation: "horizontal", position_nm: 222 };
     expect(state().cutline).toEqual(want);
@@ -517,6 +526,7 @@ describe("simStore 컷라인", () => {
   it("치수, 광학, 조명 형태, 되돌리기는 컷라인을 옮기지 않는다", () => {
     const w = boot();
     useSimStore.setState({ cutline: moved });
+    w.emit({ type: "cutline", seq: 1, cut: null });
     const actions = [
       () => state().setDim("cd", 61),
       () => state().setOptic("na", 0.9),

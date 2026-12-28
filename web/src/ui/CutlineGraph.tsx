@@ -74,8 +74,9 @@ export function CutlineGraph() {
   const meta = useSimStore((s) => s.meta);
   const view = useView();
   const notComputed = useSimStore((s) => s.violations.length > 0);
-  // 표본 배열은 React 상태가 아니다. resultVersion이 새 결과를 알린다.
+  // 표본 배열은 React 상태가 아니다. resultVersion이 새 결과를, cutVersion이 새 표본을 알린다.
   useSimStore((s) => s.resultVersion);
+  useSimStore((s) => s.cutVersion);
   const cut = getCut();
   const opacity = notComputed ? 0.4 : 1;
   const threshold = meta ? heightOf(meta.threshold_over_dose) : null;

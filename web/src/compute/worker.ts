@@ -1,6 +1,6 @@
 // 계산 전용 모듈 워커. WASM 인스턴스를 소유하고 계산 외의 일은 하지 않는다.
-import { clampCut, cutRange } from "../render/cutline";
-import { computeView } from "../render/view";
+import { clampCut, cursorOnCut, cutRange } from "../render/cutline";
+import { computeView, type ViewMode } from "../render/view";
 import init, {
   compute,
   cutline,
@@ -10,9 +10,10 @@ import init, {
   sample_aerial,
 } from "../wasm-pkg/litho_wasm.js";
 import type {
-  ComputeRequest,
   ComputeResult,
   CutData,
+  CutPosition,
+  Meta,
   OpticsInfo,
   PresetInfo,
   WorkerRequest,
@@ -48,16 +49,16 @@ const initialized: Promise<boolean> = init()
 
 // WASM이 보관한 영상을 만든 compute의 번호
 let imageSeq = 0;
+// 그 영상의 메타. 마지막 결과가 위반이면 읽을 영상이 없어 null이다.
+let imageMeta: Meta | null = null;
 
-/** 방금 계산한 영상에서 표시 영역을 가로지르는 컷라인 한 줄을 읽는다. */
+/** 보관한 영상에서 표시 영역을 가로지르는 컷라인 한 줄을 읽는다. */
 function readCut(
-  request: ComputeRequest,
-  meta: Extract<ComputeResult, { ok: true }>["meta"],
+  wanted: CutPosition,
+  viewMode: ViewMode,
+  meta: Meta,
 ): CutData | undefined {
-  const wanted =
-    request.cut ?? catalog.find((p) => p.id === request.scenario.preset)?.cut;
-  if (!wanted) return undefined;
-  const view = computeView(request.viewMode, meta);
+  const view = computeView(viewMode, meta);
   const cut = clampCut(wanted, view);
   const [fromNm, toNm] = cutRange(cut, view);
   const values = cutline(cut.orientation, cut.position_nm, fromNm, toNm);
@@ -71,20 +72,42 @@ ctx.onmessage = async (e) => {
   if (!(await initialized)) return;
   try {
     if (msg.type === "sample") {
-      const { seq, xNm, yNm } = msg;
-      const value = seq === imageSeq ? (sample_aerial(xNm, yNm) ?? null) : null;
-      ctx.postMessage({ type: "sample", seq, sample: { xNm, yNm, value } });
+      const { seq, xNm, yNm, cut } = msg;
+      const read = (x: number, y: number) =>
+        seq === imageSeq ? (sample_aerial(x, y) ?? null) : null;
+      const sample = { xNm, yNm, value: read(xNm, yNm) };
+      const on = cut && cursorOnCut({ xNm, yNm }, cut);
+      ctx.postMessage({
+        type: "sample",
+        seq,
+        sample: on ? { ...sample, cutValue: read(on.xNm, on.yNm) } : sample,
+      });
+      return;
+    }
+    if (msg.type === "cutline") {
+      const { seq, cut, viewMode } = msg;
+      const data =
+        seq === imageSeq && imageMeta
+          ? (readCut(cut, viewMode, imageMeta) ?? null)
+          : null;
+      ctx.postMessage(
+        { type: "cutline", seq, cut: data },
+        data ? [data.values.buffer as ArrayBuffer] : [],
+      );
       return;
     }
     const result = compute(msg.scenario, {
       quality: msg.quality,
     }) as ComputeResult;
     imageSeq = msg.seq;
+    imageMeta = result.ok ? result.meta : null;
     const transfer: Transferable[] = [];
     if (result.ok) {
       transfer.push(result.aerial.buffer as ArrayBuffer);
       if (result.mask) transfer.push(result.mask.buffer as ArrayBuffer);
-      const cut = readCut(msg, result.meta);
+      const wanted =
+        msg.cut ?? catalog.find((p) => p.id === msg.scenario.preset)?.cut;
+      const cut = wanted && readCut(wanted, msg.viewMode, result.meta);
       if (cut) {
         result.cut = cut;
         transfer.push(cut.values.buffer as ArrayBuffer);

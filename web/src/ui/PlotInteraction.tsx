@@ -121,8 +121,10 @@ export function PlotMarks({ panel }: { panel: PanelId }) {
   const view = useView();
   const meta = useSimStore((s) => s.meta);
   const cursor = useReadCursor();
-  // 컷라인은 마지막 결과의 표본이 읽은 자리에 그린다. resultVersion이 새 결과를 알린다.
+  // 컷라인은 마지막 표본이 읽은 자리에 그린다. resultVersion이 새 결과를, cutVersion이 새 표본을
+  // 알린다.
   useSimStore((s) => s.resultVersion);
+  useSimStore((s) => s.cutVersion);
   const cut = getCut();
   if (!view || !meta) return null;
 

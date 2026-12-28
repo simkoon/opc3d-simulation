@@ -215,15 +215,27 @@ export type SampleRequest = {
   seq: number;
   xNm: number;
   yNm: number;
+  /** 있으면 커서를 이 컷라인 위로 옮긴 점도 함께 읽는다. */
+  cut?: CutPosition;
 };
 
-export type WorkerRequest = ComputeRequest | SampleRequest;
+/** 이미 푼 영상에서 컷라인 한 줄만 다시 읽는 요청. seq는 그 영상을 만든 compute의 번호다. */
+export type CutlineRequest = {
+  type: "cutline";
+  seq: number;
+  cut: CutPosition;
+  viewMode: ViewMode;
+};
+
+export type WorkerRequest = ComputeRequest | CutlineRequest | SampleRequest;
 
 /** 한 점의 강도. 타일 밖이면 value가 null이다. */
 export interface AerialSample {
   xNm: number;
   yNm: number;
   value: number | null;
+  /** 같은 커서를 컷라인 위로 옮긴 점의 강도. 요청에 컷라인이 있었을 때만 있다. */
+  cutValue?: number | null;
 }
 
 // 워커 메시지 (worker -> main)
@@ -237,6 +249,8 @@ export type WorkerResponse =
       optics: OpticsInfo;
     }
   | { type: "result"; seq: number; result: ComputeResult }
+  // cut이 null이면 읽을 영상이 없었다.
+  | { type: "cutline"; seq: number; cut: CutData | null }
   | { type: "sample"; seq: number; sample: AerialSample }
   | { type: "fatal"; seq: number; message: string }
   | { type: "init-failed"; message: string };

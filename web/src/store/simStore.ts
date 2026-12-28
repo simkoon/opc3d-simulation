@@ -9,6 +9,7 @@ import type {
   AerialSample,
   ControlSpec,
   CutData,
+  CutOrientation,
   CutPosition,
   DimField,
   Meta,
@@ -24,6 +25,7 @@ import type {
   Stats,
   Violation,
 } from "../compute/types";
+import { clampCut, cutRange } from "../render/cutline";
 import { type Cursor, cursorInView } from "../render/sample";
 import { computeView, type View, type ViewMode } from "../render/view";
 
@@ -47,7 +49,7 @@ let cutData: CutData | null = null;
 
 export const getAerial = (): Float32Array | null => aerialData;
 export const getMask = (): Float32Array | null => maskData;
-/** 마지막 유효 결과의 컷라인 표본. resultVersion과 함께 바뀐다. */
+/** 마지막 유효 결과의 컷라인 표본. resultVersion이나 cutVersion과 함께 바뀐다. */
 export const getCut = (): CutData | null => cutData;
 
 /** 응답이 이 시간 안에 오면 "계산 중" 표시를 깜빡이지 않는다(UI-SPEC). */
@@ -85,8 +87,15 @@ interface SimState {
   viewMode: ViewMode;
   setViewMode: (mode: ViewMode) => void;
   // 컷라인의 자리. 처음 자리는 코어의 카탈로그가 정하므로 카탈로그가 오기 전에는 null이다.
-  // 프리셋을 바꾸면 그 프리셋의 처음 자리로 돌아가고, 치수와 광학은 옮기지 않는다.
+  // 프리셋을 바꾸면 그 프리셋의 처음 자리로 돌아가고, 치수와 광학은 옮기지 않는다(표시 영역 밖에
+  // 놓이면 끝으로 당긴다). 이 값이 위치의 유일한 기준이고 워커의 답은 덮어쓰지 않는다.
   cutline: CutPosition | null;
+  // 컷라인만 다시 읽은 표본이 오면 오른다. 히트맵은 다시 그리지 않는다.
+  cutVersion: number;
+  /** 표시 영역 안으로 당겨 옮긴다. NaN과 계산되지 않은 상태에서는 아무 일이 없다. */
+  moveCutline: (positionNm: number) => void;
+  /** 방향을 바꾸고 위치를 0으로 둔다(표시 영역 안으로 당긴다). */
+  setCutOrientation: (orientation: CutOrientation) => void;
   // 읽기 커서(웨이퍼 nm 좌표 한 점). 숫자 두 개뿐이고 배열은 들어 있지 않다. 두 패널이 같은 커서를 그린다.
   cursor: Cursor | null;
   setCursor: (cursor: Cursor | null) => void;
@@ -132,6 +141,7 @@ const initialState = {
   resultVersion: 0,
   viewMode: "roi" as ViewMode,
   cutline: null as CutPosition | null,
+  cutVersion: 0,
   cursor: null as Cursor | null,
   aerialSample: null as AerialSample | null,
   focusedPlot: null as "mask" | "aerial" | null,
@@ -297,6 +307,47 @@ export function selectControlSpecs(
   );
 }
 
+/** 컷라인을 옮길 수 있는 상태인가. 마지막 곡선이 다른 위치의 것으로 보이지 않게 한다. */
+export function selectCutMovable(
+  state: Pick<SimState, "meta" | "violations">,
+): boolean {
+  return state.meta !== null && state.violations.length === 0;
+}
+
+/** 자리가 같으면 객체를 그대로 돌려준다. 바뀌지 않은 값이 요청을 만들지 않게 한다. */
+function keepCut(
+  from: CutPosition | null,
+  to: CutPosition | null,
+): CutPosition | null {
+  return from?.orientation === to?.orientation &&
+    from?.position_nm === to?.position_nm
+    ? from
+    : to;
+}
+
+/** 표시 영역 안으로 당긴 컷라인 */
+function cutInView(
+  cut: CutPosition | null,
+  meta: Meta | null,
+  viewMode: ViewMode,
+): CutPosition | null {
+  if (!cut || !meta) return cut;
+  return keepCut(cut, clampCut(cut, computeView(viewMode, meta)));
+}
+
+/** 가진 표본이 지금의 방향, 위치, 표시 영역의 것인가 */
+function cutIsDrawn(state: SimState): boolean {
+  const { cutline, meta, viewMode } = state;
+  if (!cutData || !cutline || !meta) return false;
+  const [from, to] = cutRange(cutline, computeView(viewMode, meta));
+  return (
+    cutData.orientation === cutline.orientation &&
+    cutData.positionNm === cutline.position_nm &&
+    cutData.fromNm === from &&
+    cutData.toNm === to
+  );
+}
+
 /** 그 프리셋의 컷라인 처음 자리 */
 function firstCut(
   catalog: PresetInfo[] | null,
@@ -307,9 +358,33 @@ function firstCut(
 
 export const useSimStore = create<SimState>()((set, get) => ({
   ...initialState,
-  // 표시 영역이 바뀌면 커서가 새 영역 밖에 놓일 수 있어 지운다.
+  // 표시 영역이 바뀌면 커서가 새 영역 밖에 놓일 수 있어 지운다. 컷라인은 끝으로 당긴다.
   setViewMode: (viewMode) =>
-    set({ viewMode, cursor: null, aerialSample: null }),
+    set((s) => ({
+      viewMode,
+      cutline: cutInView(s.cutline, s.meta, viewMode),
+      cursor: null,
+      aerialSample: null,
+    })),
+  moveCutline: (positionNm) => {
+    const s = get();
+    if (!s.cutline || !selectCutMovable(s) || Number.isNaN(positionNm)) return;
+    const cutline = cutInView(
+      { orientation: s.cutline.orientation, position_nm: positionNm },
+      s.meta,
+      s.viewMode,
+    );
+    if (keepCut(s.cutline, cutline) !== s.cutline) set({ cutline });
+  },
+  setCutOrientation: (orientation) => {
+    const s = get();
+    if (!selectCutMovable(s) || s.cutline?.orientation === orientation) return;
+    // 직전의 한 점 값은 다른 방향의 컷라인에서 읽은 것이다.
+    set({
+      cutline: cutInView({ orientation, position_nm: 0 }, s.meta, s.viewMode),
+      aerialSample: null,
+    });
+  },
   setCursor: (cursor) =>
     set(cursor ? { cursor } : { cursor, aerialSample: null }),
   setFocusedPlot: (focusedPlot) => set({ focusedPlot }),
@@ -482,6 +557,10 @@ function onClientEvent(e: ClientEvent): void {
           meta: r.meta,
           resultQuality: r.meta.quality,
           drawnImage: e.latest ? imageKey(s.scenario) : s.drawnImage,
+          // 치수가 바뀌어 표시 영역이 줄었으면 끝으로 당긴다. 워커도 같은 함수로 당겨 읽었다.
+          cutline: e.latest
+            ? cutInView(s.cutline, r.meta, s.viewMode)
+            : s.cutline,
           violations: [],
           resultVersion: s.resultVersion + 1,
         }));
@@ -505,6 +584,11 @@ function onClientEvent(e: ClientEvent): void {
       }
       return;
     }
+    case "cutline":
+      if (!e.cut) return;
+      cutData = e.cut;
+      useSimStore.setState((s) => ({ cutVersion: s.cutVersion + 1 }));
+      return;
     case "sample":
       // 답이 오기 전에 커서가 지워졌으면 버린다.
       useSimStore.setState((s) => (s.cursor ? { aerialSample: e.sample } : {}));
@@ -541,24 +625,33 @@ export function startEngine(factory?: WorkerFactory): ComputeClient {
     // 값이 바뀌면 다시 요청한다. 값은 같고 미리보기에서 최종으로 올릴 때도 요청한다.
     const upgraded =
       s.quality === "final" && prev.quality === "preview" && !finalIsDrawn(s);
-    // 표시 영역이 바뀌면 컷라인의 범위가 바뀐다. 코어가 영상을 다시 쓰므로 풀이는 없다. 멈춘
-    // 엔진은 이것으로 다시 만들지 않는다.
-    const viewChanged =
-      s.viewMode !== prev.viewMode && s.status !== "engine-crashed";
-    if (s.scenario !== prev.scenario || upgraded || viewChanged) {
+    if (s.scenario !== prev.scenario || upgraded) {
       c.request({
         scenario: s.scenario,
         quality: s.quality,
         cut: s.cutline,
         viewMode: s.viewMode,
       });
+    } else if (
+      s.cutline &&
+      (s.cutline !== prev.cutline || s.viewMode !== prev.viewMode) &&
+      // 카탈로그가 처음 자리를 채운 것은 보낼 것이 없다. 워커가 같은 자리를 쓴다. 그 전에 표시
+      // 영역을 바꿨으면 기다리는 계산에 실어야 한다.
+      !(prev.cutline === null && s.viewMode === "roi") &&
+      // 결과를 받으며 당긴 자리가 그 결과에 실려 온 표본의 것이면 다시 읽지 않는다.
+      !(s.resultVersion !== prev.resultVersion && cutIsDrawn(s))
+    ) {
+      // 컷라인이나 표시 영역만 바뀌었다. 영상은 그대로라 그 줄만 읽는다.
+      c.cutline(s.cutline, s.viewMode);
     }
-    // 커서가 움직였거나 새 결과가 왔으면 그 점을 다시 읽는다.
+    // 커서나 컷라인이 움직였거나 새 결과가 왔으면 그 점을 다시 읽는다.
     if (
       s.cursor &&
-      (s.cursor !== prev.cursor || s.resultVersion !== prev.resultVersion)
+      (s.cursor !== prev.cursor ||
+        s.cutline !== prev.cutline ||
+        s.resultVersion !== prev.resultVersion)
     ) {
-      c.sample(s.cursor.xNm, s.cursor.yNm);
+      c.sample(s.cursor.xNm, s.cursor.yNm, s.cutline);
     }
   });
   const { scenario, cutline, viewMode } = useSimStore.getState();
