@@ -96,8 +96,12 @@ function graphLabel(cut: CutData, meta: Meta): string {
 /** 그래프 제목 줄: 방향 토글과 위치 입력. 끌기를 대신하는 방법이다(D-23). */
 function CutControls() {
   const view = useView();
-  const cut = useDrawnCut();
+  const drawn = useDrawnCut();
+  const stored = useSimStore((s) => s.cutline);
   const movable = useSimStore(selectCutMovable);
+  // 컨트롤은 슬라이더처럼 고른 값을 보인다. 새 패턴의 결과를 기다리는 동안에도 누른 것과 같은 값을
+  // 가리킨다. 계산되지 않음이면 화면에 남은 곡선의 자리다.
+  const cut = movable && stored ? stored : drawn;
   const moveCutline = useSimStore((s) => s.moveCutline);
   const setCutOrientation = useSimStore((s) => s.setCutOrientation);
   if (!view || !cut) return null;

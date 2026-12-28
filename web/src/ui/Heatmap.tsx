@@ -173,10 +173,11 @@ export function Heatmap({
   const barPx = view ? (barNm / (2 * view.halfWidth)) * sizePx : 0;
 
   return (
+    // 컷라인 손잡이가 테두리 밖으로 6px 나온다. 오른쪽의 범례가 그 위를 덮지 않게 앞에 둔다.
     <div
       ref={boxRef}
       data-testid={testId}
-      className="relative aspect-square w-full max-w-[480px] bg-page"
+      className="relative z-1 aspect-square w-full max-w-[480px] bg-page"
     >
       {hasData && (
         <canvas

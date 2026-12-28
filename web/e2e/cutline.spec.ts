@@ -574,6 +574,92 @@ test("(16) 계산되지 않음이면 손잡이, 토글, 입력이 움직이지 �
   );
 });
 
+test("(18) 플롯 밖으로 나온 손잡이 반쪽도 범례에 가리지 않고 잡힌다", async ({
+  page,
+}) => {
+  // 손잡이 12px 가운데 6px가 테두리 밖이다. 그 자리의 맨 위 요소가 플롯의 입력이어야 한다.
+  const OUT_PX = 4;
+  for (const orientation of ["horizontal", "vertical"] as const) {
+    await page.getByTestId(`cutline-${orientation}`).click();
+    for (const panel of ["mask", "aerial"] as const) {
+      const b = await box(page, `plot-${panel}`);
+      const cx = b.x + b.width / 2;
+      const cy = b.y + b.height / 2;
+      const ends =
+        orientation === "horizontal"
+          ? [
+              [b.x - OUT_PX, cy],
+              [b.x + b.width + OUT_PX, cy],
+            ]
+          : [
+              [cx, b.y - OUT_PX],
+              [cx, b.y + b.height + OUT_PX],
+            ];
+      for (const [x, y] of ends) {
+        const hit = await page.evaluate(
+          ([px, py]) =>
+            document.elementFromPoint(px, py)?.getAttribute("data-testid"),
+          [x, y],
+        );
+        expect(hit, `${orientation} ${panel} ${x} ${y}`).toBe(
+          `plot-interact-${panel}`,
+        );
+      }
+    }
+  }
+});
+
+test("(19) 새 패턴의 결과를 기다리는 동안 방향 토글은 고를 컷라인을 보인다", async ({
+  page,
+}) => {
+  // 계산 요청을 붙잡아 기다리는 구간을 만든다.
+  await page.addInitScript(() => {
+    const held: (() => void)[] = [];
+    const w = window as unknown as { __hold: boolean; __release: () => void };
+    w.__hold = false;
+    w.__release = () => {
+      w.__hold = false;
+      for (const send of held.splice(0)) send();
+    };
+    const post = Worker.prototype.postMessage as (
+      this: Worker,
+      message: { type: string },
+    ) => void;
+    Worker.prototype.postMessage = function (
+      this: Worker,
+      message: { type: string },
+    ) {
+      if (w.__hold && message.type === "compute") {
+        held.push(() => post.call(this, message));
+      } else {
+        post.call(this, message);
+      }
+    } as Worker["postMessage"];
+  });
+  await page.reload();
+  await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
+  await page.evaluate(() => {
+    (window as unknown as { __hold: boolean }).__hold = true;
+  });
+
+  // 라인 엔드의 첫 컷라인은 세로선이다. 화면의 선은 아직 앞 패턴의 가로선이다.
+  await page.getByTestId("preset-radio-line_end").click();
+  const horizontal = page.getByTestId("cutline-horizontal");
+  const vertical = page.getByTestId("cutline-vertical");
+  await expect(vertical).toHaveAttribute("data-state", "on");
+  await horizontal.click();
+  await expect(horizontal).toHaveAttribute("data-state", "on");
+
+  await page.evaluate(() => {
+    (window as unknown as { __release: () => void }).__release();
+  });
+  await expect(page.getByTestId("fixed-dims-text")).toHaveText(/1500/);
+  await expect(horizontal).toHaveAttribute("data-state", "on");
+  await expect(
+    page.locator('[data-testid="cutline-aerial"] line').last(),
+  ).toHaveAttribute("y1", "50%");
+});
+
 test.describe("터치", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 780 } });
 
