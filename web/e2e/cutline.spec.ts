@@ -555,6 +555,43 @@ test("(15) 손잡이는 aerial 플롯 다음의 slider이고 방향키, PageUp, 
   await expect(h).toHaveAttribute("aria-valuetext", "x = 0 nm");
 });
 
+test("(15b) 플롯, 손잡이, 그래프는 수식 키와 함께 누른 방향키를 브라우저에 넘긴다", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const w = window as unknown as { __swallowed: string[] };
+    w.__swallowed = [];
+    window.addEventListener("keydown", (e) => {
+      if (e.defaultPrevented) w.__swallowed.push(e.key);
+      // 뒤로 가기 같은 실제 동작은 막는다.
+      e.preventDefault();
+    });
+  });
+  const swallowed = () =>
+    page.evaluate(
+      () => (window as unknown as { __swallowed: string[] }).__swallowed,
+    );
+  for (const id of [
+    "plot-interact-mask",
+    "plot-interact-aerial",
+    "cutline-handle",
+    "plot-cutline",
+  ]) {
+    await page.getByTestId(id).focus();
+    for (const modifier of ["Alt", "Control", "Meta"]) {
+      await page.keyboard.press(`${modifier}+ArrowLeft`);
+      await page.keyboard.press(`${modifier}+Home`);
+    }
+    expect(await swallowed(), id).toEqual([]);
+  }
+  await expect(handle(page)).toHaveAttribute("aria-valuenow", "0");
+  // 수식 키가 없으면 그대로 읽고 옮긴다.
+  await handle(page).focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(handle(page)).toHaveAttribute("aria-valuenow", "-1");
+  expect(await swallowed()).toEqual(["ArrowLeft"]);
+});
+
 test("(16) 계산되지 않음이면 손잡이, 토글, 입력이 움직이지 않는다", async ({
   page,
 }) => {

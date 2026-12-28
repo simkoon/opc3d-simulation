@@ -106,6 +106,8 @@ export function CutlineHandle() {
   );
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    // Alt+왼쪽 같은 브라우저 단축키는 넘긴다.
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
     const step = e.shiftKey ? BIG_STEP_NM : STEP_NM;
     const to: Record<string, number> = {
       ArrowUp: cut.position_nm + step,
