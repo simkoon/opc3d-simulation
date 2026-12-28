@@ -2,7 +2,7 @@ import { Popover } from "radix-ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { t } from "../i18n/t";
 import { linkQuery } from "../state/urlSync";
-import { useSimStore } from "../store/simStore";
+import { selectAnswered, useSimStore, whenAnswered } from "../store/simStore";
 import { CheckIcon } from "./icons";
 import { focusRing } from "./ParamRow";
 
@@ -39,9 +39,14 @@ export function ShareLink({
   };
 
   const copy = async () => {
-    const query = linkQuery(useSimStore.getState(), []);
+    if (!ready) return;
+    // 답을 기다리는 동안의 위반은 앞 값의 것이다. 지금 값의 답을 보고 정한다.
+    // 기다릴 것이 없으면 누른 그 자리에서 복사한다. 클립보드 권한이 누른 순간에 묶인 브라우저가 있다.
+    if (!selectAnswered(useSimStore.getState())) await whenAnswered();
+    const state = useSimStore.getState();
+    const query = linkQuery(state, []);
     if (query === null) return;
-    if (blocked) {
+    if (state.violations.length > 0) {
       reset();
       setBox({ kind: "unavailable" });
       onAnnounce(t("share.unavailable"));

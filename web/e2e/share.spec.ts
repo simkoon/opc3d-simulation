@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { ko } from "../src/i18n/ko";
+import { hold, installHold, release } from "./hold";
 
 // 링크 공유의 e2e(APP-03): 주소창 동기화, 새 탭과 새로고침의 복원, 링크 복사, 잘못된 링크의 알림.
 // 고정 sleep을 쓰지 않는다.
@@ -438,6 +439,41 @@ test.describe("링크 복사", () => {
     await expect(live).toHaveText(ko["status.done_sr"]);
     expect(await added()).toEqual([ko["share.copied_sr"]]);
     await expect(fallback(page)).toHaveCount(0);
+  });
+
+  test("(11b) 계산을 기다리는 동안 누르면 그 값의 결과를 보고 복사하거나 막는다", async ({
+    page,
+  }) => {
+    await installHold(page);
+    await page.addInitScript(() => {
+      const w = window as unknown as Probed;
+      w.__clipboard = [];
+      navigator.clipboard.writeText = async (text) => {
+        w.__clipboard.push(text);
+      };
+    });
+    const copied = () =>
+      page.evaluate(() => (window as unknown as Probed).__clipboard);
+    await open(page);
+
+    // 화면에는 아직 위반이 없지만 넣은 값은 계산할 수 없다.
+    await hold(page);
+    await commit(page, "control-na-input", "2");
+    await copyButton(page).click();
+    await release(page);
+    await expect(fallback(page)).toContainText(ko["share.unavailable"]);
+    expect(await copied()).toEqual([]);
+    await page.keyboard.press("Escape");
+
+    // 화면에는 아직 위반이 남았지만 고친 값은 계산할 수 있다.
+    await hold(page);
+    await commit(page, "control-na-input", "1.2");
+    await copyButton(page).click({ force: true });
+    await release(page);
+    await expect(copyButton(page)).toHaveText(ko["share.copied"]);
+    await expect(fallback(page)).toHaveCount(0);
+    const [link] = await copied();
+    expect(new URL(link).searchParams.get("na")).toBe("1.2");
   });
 
   test("(12) 검증됨 앞에 있고, 주소창의 해시와 모르는 항목은 복사하지 않는다", async ({

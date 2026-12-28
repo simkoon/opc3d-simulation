@@ -297,6 +297,27 @@ export function selectDoneAnnounced(
   );
 }
 
+/** 마지막 요청의 답을 받았는가. 그 전에는 위반이 앞 값의 것이다. 멈춘 엔진은 답이 오지 않는다. */
+export function selectAnswered({ status }: Pick<SimState, "status">): boolean {
+  return !(
+    status === "engine-loading" ||
+    status === "computing-first" ||
+    status === "recomputing"
+  );
+}
+
+/** 마지막 요청의 답을 기다린다. 기다리는 것이 없으면 바로 끝난다. */
+export function whenAnswered(): Promise<void> {
+  if (selectAnswered(useSimStore.getState())) return Promise.resolve();
+  return new Promise((resolve) => {
+    const stop = useSimStore.subscribe((s) => {
+      if (!selectAnswered(s)) return;
+      stop();
+      resolve();
+    });
+  });
+}
+
 /** 프리셋을 바꾸거나 치수를 되돌릴 때 남기는 것: 프리셋과, 바꾼 적이 있으면 광학. */
 function withoutDims(scenario: Scenario, preset: PresetId): Scenario {
   return scenario.optics ? { preset, optics: scenario.optics } : { preset };

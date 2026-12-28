@@ -27,6 +27,7 @@ import {
   startEngine,
   stopEngine,
   useSimStore,
+  whenAnswered,
 } from "./simStore";
 
 /** 기록된 메시지가 compute 요청인지 확인하고 돌려준다. */
@@ -287,6 +288,35 @@ describe("simStore 치수 상태", () => {
   it("selectMaskPreset은 그려진 것이 없으면 고른 패턴이다", () => {
     useSimStore.setState({ catalog, scenario: { preset: "l_shape" } });
     expect(selectMaskPreset(useSimStore.getState())?.id).toBe("l_shape");
+  });
+
+  it("whenAnswered는 마지막 요청의 답이나 엔진 오류까지 기다린다", async () => {
+    const w = boot();
+    await whenAnswered();
+    let answered = 0;
+    const wait = () =>
+      whenAnswered().then(() => {
+        answered += 1;
+      });
+    const { setDim } = useSimStore.getState();
+    const settle = () => vi.advanceTimersByTimeAsync(0);
+
+    setDim("cd", 61);
+    setDim("cd", 500);
+    const first = wait();
+    w.emit({ type: "result", seq: 2, result: ok(0.2) });
+    await settle();
+    // 앞 값의 답이다.
+    expect(answered).toBe(0);
+    w.emit({ type: "result", seq: 3, result: { ok: false, violations: [] } });
+    await first;
+    expect(answered).toBe(1);
+
+    setDim("cd", 40);
+    const second = wait();
+    w.emit({ type: "init-failed", message: "no wasm" });
+    await second;
+    expect(answered).toBe(2);
   });
 
   it("결과의 mask 배열을 getMask로 읽고, mask가 없는 결과는 null이다", () => {
