@@ -2,8 +2,8 @@ import { expect, type Page, test } from "@playwright/test";
 import { ko } from "../src/i18n/ko";
 
 // 슬라이더를 끄는 동안의 e2e(APP-02, T-01-34). 결과가 따라오고, 워커에는 계산이 하나만 나가 있고,
-// 손을 뗀 뒤의 값은 마지막으로 고른 값의 것이어야 한다. 고정 sleep을 쓰지 않는다. 끄는 걸음은
-// 화면 프레임에 맞춘다.
+// 손을 뗀 뒤의 값은 마지막으로 고른 값의 것이어야 한다. 느린 패턴은 끄는 동안 미리보기이고 놓으면
+// 최종이다(P-02). 고정 sleep을 쓰지 않는다. 끄는 걸음은 화면 프레임에 맞춘다.
 //
 // 빠른 기계에서는 계산이 한 프레임보다 먼저 끝나 늦은 결과가 생기지 않는다. 그러면 "늦은 결과를
 // 버리는" 규칙도 통과하므로, 계산 응답을 몇 프레임 늦게 앱에 넘겨 느린 패턴을 만든다.
@@ -115,7 +115,7 @@ async function settled(page: Page) {
   await expect.poll(async () => (await traffic(page)).pending).toBe(0);
 }
 
-async function selectPreset(page: Page, id: "l_shape") {
+async function selectPreset(page: Page, id: "l_shape" | "dense_ls") {
   const before = await page.getByTestId("stats-anchor").innerText();
   await page.getByTestId(`preset-radio-${id}`).click();
   await expect(page.getByTestId("stats-anchor")).not.toHaveText(before);
@@ -155,7 +155,10 @@ const nextFrame = (page: Page) =>
     () => new Promise<void>((done) => requestAnimationFrame(() => done())),
   );
 
-/** NA 썸을 누른 채로 왼쪽으로 옮기는 손. 한 걸음은 슬라이더 폭의 2%이고 한 프레임에 한 걸음이다. */
+/**
+ * NA 썸을 누른 채로 옮기는 손. 한 걸음은 슬라이더 폭의 2%이고 한 프레임에 한 걸음이다. 걸음이
+ * 양수면 왼쪽(NA가 작아지는 쪽), 음수면 오른쪽이다.
+ */
 async function grabNa(page: Page) {
   const slider = page.getByTestId("control-na-slider");
   const thumb = slider.getByRole("slider");
@@ -168,8 +171,8 @@ async function grabNa(page: Page) {
   await page.mouse.move(x, y);
   await page.mouse.down();
   return async (steps: number) => {
-    for (let i = 0; i < steps; i += 1) {
-      x -= track.width * 0.02;
+    for (let i = 0; i < Math.abs(steps); i += 1) {
+      x -= Math.sign(steps) * track.width * 0.02;
       await page.mouse.move(x, y);
       await nextFrame(page);
     }
@@ -199,6 +202,7 @@ test("(1) L/T에서 NA를 끄는 동안 통계가 따라오고 계산은 하나�
   expect(after.maxPending).toBe(1);
   expect(after.results).toBe(after.computes);
   expect(after.fatals).toBe(0);
+  await expect(chip(page)).toHaveAttribute("data-quality", "final");
 
   const input = page.getByTestId("control-na-input");
   const na = await input.inputValue();
@@ -245,4 +249,139 @@ test("(2) 끄는 도중 프리셋을 바꾸면 마지막 결과는 새 프리셋
   const later = after.drawn.slice(atSwitch.drawn).map((d) => d.anchor);
   expect(later.length).toBeGreaterThan(0);
   expect(later.filter((text) => text !== anchor)).toEqual([]);
+});
+
+const chip = (page: Page) => page.getByTestId("result-status");
+
+/** 상태 칩에 나타난 data-quality를 차례로 모으기 시작한다. */
+async function recordQuality(page: Page): Promise<() => Promise<string[]>> {
+  await chip(page).evaluate((el) => {
+    const seen: string[] = [el.getAttribute("data-quality") ?? ""];
+    (window as unknown as { __quality: string[] }).__quality = seen;
+    new MutationObserver(() => {
+      seen.push(el.getAttribute("data-quality") ?? "");
+    }).observe(el, { attributes: true, attributeFilter: ["data-quality"] });
+  });
+  return () =>
+    page.evaluate(
+      () => (window as unknown as { __quality: string[] }).__quality,
+    );
+}
+
+/** 칩, aerial 패널 제목, 통계 기준 줄의 자리. 상태가 바뀌어도 움직이지 않아야 한다. */
+async function places(page: Page) {
+  const box = async (locator: ReturnType<Page["getByTestId"]>) => {
+    const b = await locator.boundingBox();
+    if (!b) throw new Error("자리를 읽지 못했다");
+    return [b.x, b.y, b.width, b.height].map(Math.round);
+  };
+  const title = page.getByRole("heading", { name: ko["panel.aerial.title"] });
+  return {
+    chip: await box(chip(page)),
+    title: await box(title),
+    conditions: (await box(page.getByTestId("conditions-panel")))[1],
+  };
+}
+
+test("(3) L/T에서 NA를 끄는 동안은 미리보기이고 놓으면 최종 결과다", async ({
+  page,
+}) => {
+  await expect(chip(page)).toHaveAttribute("data-quality", "final");
+  await expect(chip(page)).toHaveText(ko["status.final"]);
+  await expect(page.getByTestId("stats-preview")).toHaveCount(0);
+  const final = await places(page);
+  expect(final.chip[2]).toBe(112);
+
+  const drag = await grabNa(page);
+  await drag(8);
+  await settled(page);
+  // 포인터를 누른 채 멈춰 있다. 최종은 오지 않는다.
+  await expect(chip(page)).toHaveAttribute("data-quality", "preview");
+  await expect(chip(page)).toHaveText(ko["status.preview"]);
+  await expect(chip(page)).toHaveCSS("border-top-style", "dashed");
+  await expect(page.getByTestId("stats-preview")).toHaveText(
+    ko["stats.preview"],
+  );
+  expect(await places(page)).toEqual(final);
+  const preview = await stats(page);
+
+  await page.mouse.up();
+  await expect(chip(page)).toHaveAttribute("data-quality", "final");
+  await expect(chip(page)).toHaveText(ko["status.final"]);
+  await expect(chip(page)).toHaveCSS("border-top-style", "solid");
+  await expect(page.getByTestId("stats-preview")).toHaveCount(0);
+  // 같은 NA의 최종 영상은 미리보기와 다른 값이다.
+  expect(await stats(page)).not.toBe(preview);
+  expect(await places(page)).toEqual(final);
+});
+
+test("(4) 끌었다가 처음 자리로 되돌려 놓아도 최종 결과가 남는다", async ({
+  page,
+}) => {
+  const before = await stats(page);
+  const input = page.getByTestId("control-na-input");
+  const na = await input.inputValue();
+  const drag = await grabNa(page);
+  await drag(6);
+  await expect(chip(page)).toHaveAttribute("data-quality", "preview");
+  await drag(-6);
+  await expect(input).toHaveValue(na);
+  await page.mouse.up();
+  await expect(chip(page)).toHaveAttribute("data-quality", "final");
+  await expect.poll(() => stats(page)).toBe(before);
+});
+
+test("(5) 방향키는 미리보기를 거쳐 잠시 뒤 최종 결과가 된다", async ({
+  page,
+}) => {
+  const seen = await recordQuality(page);
+  const thumb = page.getByTestId("control-na-slider").getByRole("slider");
+  await thumb.press("ArrowLeft");
+  await expect.poll(seen).toContain("preview");
+  await expect(chip(page)).toHaveAttribute("data-quality", "final");
+  await settled(page);
+  expect((await seen()).at(-1)).toBe("final");
+});
+
+test("(6) 밀집 L/S는 끄는 동안 미리보기가 한 번도 나오지 않는다", async ({
+  page,
+}) => {
+  await selectPreset(page, "dense_ls");
+  const start = await traffic(page);
+  const seen = await recordQuality(page);
+  const drag = await grabNa(page);
+  await drag(20);
+  await settled(page);
+  await page.mouse.up();
+  await settled(page);
+
+  expect((await traffic(page)).computes).toBeGreaterThan(start.computes + 2);
+  expect(await seen()).not.toContain("preview");
+  await expect(chip(page)).toHaveAttribute("data-quality", "final");
+  await expect(page.getByTestId("stats-preview")).toHaveCount(0);
+});
+
+test("(7) 390 px에서도 미리보기와 최종이 배치를 밀지 않는다", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const final = await places(page);
+  const drag = await grabNa(page);
+  await drag(8);
+  await settled(page);
+  await expect(chip(page)).toHaveAttribute("data-quality", "preview");
+  // 손잡이를 잡느라 화면이 스크롤되므로 페이지 안의 좌표로 견준다.
+  const scrolled = async () => {
+    const p = await places(page);
+    const y = await page.evaluate(() => Math.round(window.scrollY));
+    return {
+      chip: [p.chip[0], p.chip[1] + y, p.chip[2], p.chip[3]],
+      title: [p.title[0], p.title[1] + y, p.title[2], p.title[3]],
+      conditions: p.conditions + y,
+    };
+  };
+  expect(await scrolled()).toEqual(final);
+  await page.mouse.up();
+  await expect(chip(page)).toHaveAttribute("data-quality", "final");
+  expect(await scrolled()).toEqual(final);
 });

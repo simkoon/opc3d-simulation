@@ -1,0 +1,505 @@
+import * as fc from "fast-check";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { WorkerLike } from "../compute/client";
+import type {
+  ComputeRequest,
+  ComputeResult,
+  Meta,
+  PresetId,
+  Quality,
+  Scenario,
+  WorkerRequest,
+  WorkerResponse,
+} from "../compute/types";
+import {
+  FINAL_AFTER_KEY_MS,
+  resetSimStore,
+  retryEngine,
+  startEngine,
+  stopEngine,
+  useSimStore,
+} from "./simStore";
+
+// 미리보기에서 최종으로 가는 규칙(P-02, APP-02). 끄는 동안은 preview, 멈추면 final이다. 지켜야 할
+// 것은 하나다: 기다리는 요청도 타이머도 눌린 포인터도 없는데 화면이 미리보기인 상태는 없다.
+
+/** 워커가 답하지 않은 계산까지 기억하는 가짜 워커. */
+class FakeWorker implements WorkerLike {
+  posted: WorkerRequest[] = [];
+  answered = 0;
+  onmessage: ((e: { data: WorkerResponse }) => void) | null = null;
+  onerror: ((e: { message?: string }) => void) | null = null;
+  postMessage(msg: WorkerRequest): void {
+    this.posted.push(msg);
+  }
+  terminate(): void {}
+  emit(data: WorkerResponse): void {
+    this.onmessage?.({ data });
+  }
+  computes(): ComputeRequest[] {
+    return this.posted.filter((m) => m.type === "compute");
+  }
+}
+
+/** 가짜 코어가 거부하는 CD. 끌다가 위반에 들어가는 경우를 만든다. */
+const CD_LIMIT = 100;
+
+/** 시나리오를 알아볼 수 있는 숫자. 화면의 결과가 어느 값의 것인지 본다. */
+function marker(s: Scenario): number {
+  return (s.cd_nm ?? 60) + 1000 * (s.optics?.na ?? 1.35);
+}
+
+/** 코어처럼 답한다. 밀집 L/S는 미리보기를 청해도 final이다(점 수가 같다). */
+function fakeCore(req: ComputeRequest): ComputeResult {
+  const cd = req.scenario.cd_nm ?? 60;
+  if (cd > CD_LIMIT) {
+    return {
+      ok: false,
+      violations: [
+        {
+          field: "cd",
+          error: {
+            code: "out_of_range",
+            params: { field: "cd", value: cd, min: 10, max: CD_LIMIT },
+          },
+        },
+      ],
+    };
+  }
+  const quality: Quality =
+    req.scenario.preset === "dense_ls" ? "final" : req.quality;
+  const center = marker(req.scenario);
+  return {
+    ok: true,
+    aerial: new Float32Array([center]),
+    stats: { min: 0, max: center, center },
+    meta: { preset: req.scenario.preset, quality } as unknown as Meta,
+  };
+}
+
+const optics = { shapes: [], default_shape: "annular" as const };
+const ready: WorkerResponse = {
+  type: "ready",
+  version: "t",
+  catalog: [],
+  optics,
+};
+
+const state = () => useSimStore.getState();
+
+/** 첫 결과까지 마친 스토어와 그 워커들. */
+function boot() {
+  const workers: FakeWorker[] = [];
+  startEngine(() => {
+    const w = new FakeWorker();
+    workers.push(w);
+    return w;
+  });
+  const current = () => workers[workers.length - 1];
+  const pending = () => current().computes().length - current().answered;
+  const answer = () => {
+    if (pending() === 0) return;
+    const w = current();
+    const req = w.computes()[w.answered];
+    w.answered += 1;
+    w.emit({ type: "result", seq: req.seq, result: fakeCore(req) });
+  };
+  const answerAll = () => {
+    while (pending() > 0) answer();
+  };
+  const last = () => {
+    const req = current().computes().at(-1);
+    if (!req) throw new Error("계산 요청이 없다");
+    return req;
+  };
+  const qualities = () => current().computes().map((m) => m.quality);
+  current().emit(ready);
+  answer();
+  return { workers, current, pending, answer, answerAll, last, qualities };
+}
+
+/** 미리보기가 있는 패턴을 고르고 결과까지 받는다. */
+function onSlowPreset(ctx: ReturnType<typeof boot>) {
+  state().setPreset("l_shape");
+  ctx.answerAll();
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  stopEngine();
+  resetSimStore();
+  vi.useRealTimers();
+});
+
+describe("요청의 등급", () => {
+  it("첫 계산, 숫자 입력, 프리셋, 형태, 되돌리기, setScenario는 바로 final이다", () => {
+    const ctx = boot();
+    const acts = [
+      () => state().setDim("cd", 70),
+      () => state().setOptic("na", 1.2),
+      () => state().setPreset("l_shape"),
+      () => state().setShape("conventional"),
+      () => state().resetDims(),
+      () => state().resetOptics(),
+      () => state().setScenario({ preset: "line_end" }),
+    ];
+    for (const act of acts) {
+      act();
+      expect(ctx.last().quality).toBe("final");
+      ctx.answerAll();
+    }
+    expect(ctx.qualities()).toEqual(Array(acts.length + 1).fill("final"));
+  });
+
+  it("live 변경은 preview로 청한다", () => {
+    const ctx = boot();
+    onSlowPreset(ctx);
+    state().beginSlide();
+    state().setOptic("na", 1.2, "live");
+    expect(ctx.last()).toMatchObject({ quality: "preview" });
+    ctx.answerAll();
+    state().setDim("cd", 70, "live");
+    expect(ctx.last()).toMatchObject({ quality: "preview" });
+  });
+});
+
+describe("포인터를 놓을 때", () => {
+  it("마지막 요청이 preview였으면 final을 한 번 청한다", () => {
+    const ctx = boot();
+    onSlowPreset(ctx);
+    state().beginSlide();
+    state().setOptic("na", 1.2, "live");
+    ctx.answerAll();
+    const before = ctx.current().computes().length;
+
+    state().settle();
+    // lostpointercapture와 pointercancel이 이어 와도 한 번이다.
+    state().settle();
+    expect(ctx.current().computes()).toHaveLength(before + 1);
+    expect(ctx.last()).toMatchObject({
+      quality: "final",
+      scenario: { preset: "l_shape", optics: { na: 1.2 } },
+    });
+    expect(state().status).toBe("recomputing");
+    ctx.answerAll();
+    expect(state()).toMatchObject({ status: "ready", resultQuality: "final" });
+  });
+
+  it("미리보기 답이 오기 전에 놓아도 final이 뒤따른다", () => {
+    const ctx = boot();
+    onSlowPreset(ctx);
+    state().beginSlide();
+    state().setOptic("na", 1.2, "live");
+    state().settle();
+    ctx.answer();
+    expect(state()).toMatchObject({
+      status: "recomputing",
+      resultQuality: "preview",
+    });
+    expect(ctx.last().quality).toBe("final");
+    ctx.answerAll();
+    expect(state()).toMatchObject({ status: "ready", resultQuality: "final" });
+  });
+
+  it("그려진 결과가 이미 마지막 값의 최종이면 청하지 않는다", () => {
+    const ctx = boot();
+    state().beginSlide();
+    state().setOptic("na", 1.2, "live");
+    ctx.answerAll();
+    const before = ctx.current().computes().length;
+    state().settle();
+    vi.runAllTimers();
+    expect(ctx.current().computes()).toHaveLength(before);
+    expect(state()).toMatchObject({ status: "ready", resultQuality: "final" });
+  });
+
+  it("움직이지 않고 눌렀다 놓으면 아무것도 청하지 않는다", () => {
+    const ctx = boot();
+    onSlowPreset(ctx);
+    const before = ctx.current().computes().length;
+    state().beginSlide();
+    state().settle();
+    expect(ctx.current().computes()).toHaveLength(before);
+  });
+
+  it("누른 채 멈춰 있으면 final을 보내지 않는다", () => {
+    const ctx = boot();
+    onSlowPreset(ctx);
+    state().beginSlide();
+    state().setOptic("na", 1.2, "live");
+    ctx.answerAll();
+    vi.advanceTimersByTime(60_000);
+    expect(ctx.last().quality).toBe("preview");
+    expect(state()).toMatchObject({
+      status: "ready",
+      resultQuality: "preview",
+    });
+  });
+
+  it("누른 채 숫자를 확정한 뒤 더 끌어도 놓으면 final이다", () => {
+    const ctx = boot();
+    onSlowPreset(ctx);
+    state().beginSlide();
+    state().setOptic("na", 1.2, "live");
+    state().setDim("cd", 70);
+    state().setOptic("na", 1.1, "live");
+    vi.advanceTimersByTime(FINAL_AFTER_KEY_MS * 2);
+    ctx.answerAll();
+    expect(ctx.last().quality).toBe("preview");
+    state().settle();
+    ctx.answerAll();
+    expect(state().resultQuality).toBe("final");
+  });
+});
+
+describe("키보드", () => {
+  it(`마지막 변경 뒤 ${FINAL_AFTER_KEY_MS} ms에 final을 청하고, 그 전에 다시 누르면 다시 잰다`, () => {
+    const ctx = boot();
+    onSlowPreset(ctx);
+    state().setOptic("na", 1.34, "live");
+    expect(ctx.last().quality).toBe("preview");
+    ctx.answerAll();
+    vi.advanceTimersByTime(FINAL_AFTER_KEY_MS - 1);
+    state().setOptic("na", 1.33, "live");
+    ctx.answerAll();
+    vi.advanceTimersByTime(FINAL_AFTER_KEY_MS - 1);
+    expect(ctx.last().quality).toBe("preview");
+    vi.advanceTimersByTime(1);
+    expect(ctx.last()).toMatchObject({
+      quality: "final",
+      scenario: { optics: { na: 1.33 } },
+    });
+    ctx.answerAll();
+    expect(state()).toMatchObject({ status: "ready", resultQuality: "final" });
+  });
+
+  it("타이머 전에 숫자를 확정하면 final은 한 번뿐이다", () => {
+    const ctx = boot();
+    onSlowPreset(ctx);
+    state().setOptic("na", 1.34, "live");
+    state().setOptic("na", 1.2);
+    ctx.answerAll();
+    const before = ctx.current().computes().length;
+    vi.runAllTimers();
+    expect(ctx.current().computes()).toHaveLength(before);
+  });
+
+  it("stopEngine은 타이머를 지운다", () => {
+    const ctx = boot();
+    onSlowPreset(ctx);
+    state().setOptic("na", 1.34, "live");
+    stopEngine();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("늦은 미리보기, 위반, 엔진 오류", () => {
+  it("더 새 값의 final을 청한 뒤에 온 미리보기는 최종을 남기지 못하게 하지 않는다", () => {
+    const ctx = boot();
+    onSlowPreset(ctx);
+    state().beginSlide();
+    state().setDim("cd", 70, "live");
+    state().setDim("cd", 80);
+    ctx.answer();
+    ctx.answer();
+    expect(state()).toMatchObject({ status: "ready", resultQuality: "final" });
+    expect(state().stats?.center).toBe(marker(ctx.last().scenario));
+    state().settle();
+    expect(state()).toMatchObject({ status: "ready", resultQuality: "final" });
+  });
+
+  it("위반인 값을 끌다가 놓아도 마지막 응답이 위반이면 계산되지 않음이 남는다", () => {
+    const ctx = boot();
+    onSlowPreset(ctx);
+    state().beginSlide();
+    state().setDim("cd", 90, "live");
+    ctx.answerAll();
+    state().setDim("cd", 120, "live");
+    ctx.answerAll();
+    state().settle();
+    expect(ctx.last().quality).toBe("final");
+    ctx.answerAll();
+    vi.runAllTimers();
+    expect(state().status).toBe("not-computed");
+    expect(state().violations).toHaveLength(1);
+    // 흐리게 남은 그림은 마지막 유효 결과이고, 그것이 미리보기였다는 사실은 지워지지 않는다.
+    expect(state().resultQuality).toBe("preview");
+  });
+
+  it("끄는 중에 엔진이 죽고 놓은 뒤 다시 불러오면 최종까지 간다", () => {
+    const ctx = boot();
+    onSlowPreset(ctx);
+    state().beginSlide();
+    state().setOptic("na", 1.2, "live");
+    for (let i = 0; i < 2; i += 1) {
+      ctx.current().emit({ type: "fatal", seq: 0, message: "trap" });
+      ctx.current().emit(ready);
+    }
+    expect(state().status).toBe("engine-crashed");
+    state().settle();
+    // 놓는 것만으로는 오류 화면을 걷지 않는다.
+    expect(state().status).toBe("engine-crashed");
+
+    retryEngine();
+    ctx.current().emit(ready);
+    ctx.answerAll();
+    expect(ctx.last().quality).toBe("final");
+    expect(state()).toMatchObject({ status: "ready", resultQuality: "final" });
+  });
+});
+
+type Op =
+  | { kind: "down" | "up" | "answer" | "crash" | "retry" | "resetDims" }
+  | { kind: "live" | "number"; field: "cd" | "na"; value: number }
+  | { kind: "preset"; preset: PresetId }
+  | { kind: "time"; ms: number };
+
+const value = fc.oneof(
+  fc.constantFrom(60, 70, 120),
+  fc.integer({ min: 10, max: 130 }),
+);
+const change = (kind: "live" | "number") =>
+  fc.record({
+    kind: fc.constant(kind),
+    field: fc.constantFrom("cd" as const, "na" as const),
+    value,
+  });
+const simple = (kind: "down" | "up" | "answer" | "crash" | "retry") =>
+  fc.record({ kind: fc.constant(kind) });
+
+const op: fc.Arbitrary<Op> = fc.oneof(
+  { weight: 3, arbitrary: simple("down") },
+  { weight: 3, arbitrary: simple("up") },
+  { weight: 6, arbitrary: change("live") },
+  { weight: 2, arbitrary: change("number") },
+  { weight: 6, arbitrary: simple("answer") },
+  { weight: 1, arbitrary: simple("crash") },
+  { weight: 1, arbitrary: simple("retry") },
+  {
+    weight: 1,
+    arbitrary: fc.record({ kind: fc.constant("resetDims" as const) }),
+  },
+  {
+    weight: 2,
+    arbitrary: fc.record({
+      kind: fc.constant("preset" as const),
+      preset: fc.constantFrom("dense_ls" as const, "l_shape" as const),
+    }),
+  },
+  {
+    weight: 4,
+    arbitrary: fc.record({
+      kind: fc.constant("time" as const),
+      ms: fc.constantFrom(1, 150, FINAL_AFTER_KEY_MS, 1000),
+    }),
+  },
+);
+
+const broken = () =>
+  state().status === "engine-crashed" || state().status === "engine-failed";
+
+/** 조작 순서 하나를 돌린다. 걸음마다 불변 조건을 보고, 마지막에는 손을 놓고 다 기다린다. */
+function run(ops: Op[]) {
+  stopEngine();
+  resetSimStore();
+  vi.clearAllTimers();
+  const ctx = boot();
+  let down = false;
+  // 누른 뒤에 final을 청하는 조작(숫자, 프리셋, 되돌리기, 다시 불러오기)이 있었는가
+  let finalAsked = false;
+
+  const check = () => {
+    if (down || broken() || ctx.pending() > 0 || vi.getTimerCount() > 0) return;
+    // 이제 아무것도 더 일어나지 않는다. 화면은 마지막 값의 최종이거나 계산되지 않음이다.
+    const s = state();
+    if (s.status === "not-computed") return;
+    expect(s.status).toBe("ready");
+    expect(s.resultQuality).toBe("final");
+    expect(s.stats?.center).toBe(marker(s.scenario));
+  };
+
+  const apply = (o: Op) => {
+    switch (o.kind) {
+      case "down":
+        down = true;
+        finalAsked = false;
+        state().beginSlide();
+        return;
+      case "up":
+        down = false;
+        state().settle();
+        return;
+      case "live":
+      case "number": {
+        const mode = o.kind === "live" ? "live" : "final";
+        if (mode === "final") finalAsked = true;
+        if (o.field === "cd") state().setDim("cd", o.value, mode);
+        else state().setOptic("na", o.value / 100, mode);
+        return;
+      }
+      case "preset":
+        finalAsked = true;
+        state().setPreset(o.preset);
+        return;
+      case "resetDims":
+        finalAsked = true;
+        state().resetDims();
+        return;
+      case "answer":
+        ctx.answer();
+        return;
+      case "time":
+        vi.advanceTimersByTime(o.ms);
+        return;
+      case "crash":
+        if (broken()) return;
+        ctx.current().emit({ type: "fatal", seq: 0, message: "trap" });
+        if (!broken()) ctx.current().emit(ready);
+        return;
+      case "retry":
+        if (!broken()) return;
+        retryEngine();
+        ctx.current().emit(ready);
+        return;
+    }
+  };
+
+  for (const o of ops) {
+    const sent = ctx.current().computes().length;
+    const worker = ctx.current();
+    const wasDown = down;
+    const quiet = o.kind === "time" || o.kind === "answer";
+    apply(o);
+    // 누른 채 시간이 가거나 답이 오는 것만으로는 final이 나가지 않는다.
+    if (wasDown && quiet && !finalAsked && worker === ctx.current()) {
+      const fresh = worker.computes().slice(sent);
+      expect(fresh.map((m) => m.quality)).not.toContain("final");
+    }
+    check();
+  }
+
+  down = false;
+  state().settle();
+  if (broken()) apply({ kind: "retry" });
+  for (let i = 0; i < 10; i += 1) {
+    ctx.answerAll();
+    vi.runAllTimers();
+  }
+  expect(ctx.pending()).toBe(0);
+  check();
+  expect(["ready", "not-computed"]).toContain(state().status);
+}
+
+describe("불변 조건(속성 테스트)", () => {
+  it("어떤 조작 순서 뒤에도, 아무것도 남지 않은 화면은 미리보기가 아니다", async () => {
+    // fast-check 5의 assert는 동기 속성에서도 Promise를 낸다. 기다리지 않으면 실패가 이 테스트가
+    // 아니라 처리되지 않은 거부로 보인다.
+    await fc.assert(
+      fc.property(fc.array(op, { minLength: 1, maxLength: 40 }), run),
+      { numRuns: 500 },
+    );
+  });
+});
