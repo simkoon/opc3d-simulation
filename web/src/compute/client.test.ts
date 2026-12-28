@@ -100,9 +100,9 @@ describe("ComputeClient: 한 번에 하나", () => {
   it("요청 셋을 연달아 보내면 첫째만 나가고, 첫 응답 뒤에 셋째가 나간다", () => {
     const { workers, client } = boot();
     const w = workers[0];
-    client.request({ preset: "dense_ls" });
-    client.request({ preset: "dense_ls", pitch_nm: 130 });
-    client.request({ preset: "dense_ls", pitch_nm: 140 });
+    client.request({ scenario: { preset: "dense_ls" } });
+    client.request({ scenario: { preset: "dense_ls", pitch_nm: 130 } });
+    client.request({ scenario: { preset: "dense_ls", pitch_nm: 140 } });
     expect(w.posted.map((m) => m.seq)).toEqual([1]);
 
     w.emit({ type: "result", seq: 1, result: okResult(0.1) });
@@ -120,7 +120,7 @@ describe("ComputeClient: 한 번에 하나", () => {
       w.emit({ type: "result", seq: msg.seq, result: okResult(0.1) });
     };
     for (let i = 1; i <= 1000; i += 1) {
-      client.request({ preset: "dense_ls", pitch_nm: 100 + i });
+      client.request({ scenario: { preset: "dense_ls", pitch_nm: 100 + i } });
       worst = Math.max(worst, w.posted.length - answered);
       // 요청 일곱 번에 한 번꼴로만 워커가 답한다.
       if (i % 7 === 0) answer();
@@ -137,8 +137,8 @@ describe("ComputeClient: 한 번에 하나", () => {
   it("더 새 요청이 있어도 성공 결과는 latest가 false로 나가고 마지막 것은 true다", () => {
     const { workers, client, results } = boot();
     const w = workers[0];
-    client.request({ preset: "dense_ls" });
-    client.request({ preset: "dense_ls", pitch_nm: 130 });
+    client.request({ scenario: { preset: "dense_ls" } });
+    client.request({ scenario: { preset: "dense_ls", pitch_nm: 130 } });
     w.emit({ type: "result", seq: 1, result: okResult(0.1) });
     w.emit({ type: "result", seq: 2, result: okResult(0.2) });
 
@@ -151,8 +151,8 @@ describe("ComputeClient: 한 번에 하나", () => {
   it("결과의 프리셋이 마지막 요청의 프리셋과 다르면 이벤트를 내지 않는다", () => {
     const { workers, client, results } = boot();
     const w = workers[0];
-    client.request({ preset: "dense_ls" });
-    client.request({ preset: "iso_line" });
+    client.request({ scenario: { preset: "dense_ls" } });
+    client.request({ scenario: { preset: "iso_line" } });
     w.emit({ type: "result", seq: 1, result: okFor("dense_ls", 0.1) });
     expect(results()).toEqual([]);
 
@@ -165,8 +165,8 @@ describe("ComputeClient: 한 번에 하나", () => {
     const { workers, client, results } = boot();
     const w = workers[0];
     const rejected: ComputeResult = { ok: false, violations: [violation] };
-    client.request({ preset: "dense_ls", cd_nm: 200 });
-    client.request({ preset: "dense_ls", cd_nm: 210 });
+    client.request({ scenario: { preset: "dense_ls", cd_nm: 200 } });
+    client.request({ scenario: { preset: "dense_ls", cd_nm: 210 } });
     w.emit({ type: "result", seq: 1, result: rejected });
     expect(results()).toEqual([]);
 
@@ -177,11 +177,11 @@ describe("ComputeClient: 한 번에 하나", () => {
   it("계산과 한 점 읽기가 함께 기다리면 계산이 먼저 나간다", () => {
     const { workers, client } = boot();
     const w = workers[0];
-    client.request({ preset: "dense_ls" });
+    client.request({ scenario: { preset: "dense_ls" } });
     w.emit({ type: "result", seq: 1, result: okResult(0.2) });
     client.sample(1, 0); // 나가 있다
     client.sample(2, 0);
-    client.request({ preset: "dense_ls", pitch_nm: 130 });
+    client.request({ scenario: { preset: "dense_ls", pitch_nm: 130 } });
     expect(w.posted).toHaveLength(2);
 
     w.emit({
@@ -199,19 +199,25 @@ describe("ComputeClient: 계산 등급", () => {
   it("request()의 등급이 워커 메시지에 있고, 주지 않으면 final이다", () => {
     const { workers, client } = boot();
     const w = workers[0];
-    client.request({ preset: "l_shape" }, "preview");
+    client.request({ scenario: { preset: "l_shape" }, quality: "preview" });
     expect(computeOf(w.posted.at(-1)).quality).toBe("preview");
     w.emit({ type: "result", seq: 1, result: okFor("l_shape", 0.1) });
-    client.request({ preset: "l_shape" });
+    client.request({ scenario: { preset: "l_shape" } });
     expect(computeOf(w.posted.at(-1)).quality).toBe("final");
   });
 
   it("기다리는 동안 덮어쓴 요청은 마지막의 등급으로 나간다", () => {
     const { workers, client } = boot();
     const w = workers[0];
-    client.request({ preset: "l_shape" }, "preview");
-    client.request({ preset: "l_shape", cd_nm: 70 }, "preview");
-    client.request({ preset: "l_shape", cd_nm: 70 }, "final");
+    client.request({ scenario: { preset: "l_shape" }, quality: "preview" });
+    client.request({
+      scenario: { preset: "l_shape", cd_nm: 70 },
+      quality: "preview",
+    });
+    client.request({
+      scenario: { preset: "l_shape", cd_nm: 70 },
+      quality: "final",
+    });
     w.emit({ type: "result", seq: 1, result: okFor("l_shape", 0.1) });
     expect(w.posted.map((m) => computeOf(m).quality)).toEqual([
       "preview",
@@ -223,7 +229,7 @@ describe("ComputeClient: 계산 등급", () => {
     "다시 만든 워커와 retry()는 마지막 요청의 등급(%s)으로 계산한다",
     (quality) => {
       const { workers, client } = boot();
-      client.request({ preset: "l_shape" }, quality);
+      client.request({ scenario: { preset: "l_shape" }, quality });
       workers[0].emit({ type: "fatal", seq: 1, message: "trap" });
       workers[1].emit({ type: "ready", version: "t", catalog: [], optics });
       expect(computeOf(workers[1].posted[0]).quality).toBe(quality);
@@ -234,6 +240,45 @@ describe("ComputeClient: 계산 등급", () => {
       expect(computeOf(workers[2].posted[0]).quality).toBe(quality);
     },
   );
+});
+
+describe("ComputeClient: 컷라인과 표시 영역", () => {
+  const cut = { orientation: "vertical" as const, position_nm: 40 };
+
+  it("request()가 준 컷라인과 표시 영역이 워커 메시지에 있고, 주지 않으면 null과 roi다", () => {
+    const { workers, client } = boot();
+    const w = workers[0];
+    client.request({ scenario: { preset: "dense_ls" } });
+    expect(computeOf(w.posted.at(-1))).toMatchObject({
+      cut: null,
+      viewMode: "roi",
+    });
+    w.emit({ type: "result", seq: 1, result: okResult(0.1) });
+    client.request({
+      scenario: { preset: "dense_ls" },
+      cut,
+      viewMode: "full",
+    });
+    expect(computeOf(w.posted.at(-1))).toMatchObject({
+      cut,
+      viewMode: "full",
+    });
+  });
+
+  it("다시 만든 워커도 마지막 요청의 컷라인과 표시 영역으로 계산한다", () => {
+    const { workers, client } = boot();
+    client.request({
+      scenario: { preset: "dense_ls" },
+      cut,
+      viewMode: "full",
+    });
+    workers[0].emit({ type: "fatal", seq: 1, message: "trap" });
+    workers[1].emit({ type: "ready", version: "t", catalog: [], optics });
+    expect(computeOf(workers[1].posted[0])).toMatchObject({
+      cut,
+      viewMode: "full",
+    });
+  });
 });
 
 describe("ComputeClient: ready", () => {
@@ -261,9 +306,9 @@ describe("ComputeClient: ready 전 요청", () => {
     const client = new ComputeClient(factory);
     const w = workers[0];
 
-    client.request({ preset: "dense_ls" });
-    client.request({ preset: "dense_ls", pitch_nm: 130 });
-    client.request({ preset: "dense_ls", pitch_nm: 140 });
+    client.request({ scenario: { preset: "dense_ls" } });
+    client.request({ scenario: { preset: "dense_ls", pitch_nm: 130 } });
+    client.request({ scenario: { preset: "dense_ls", pitch_nm: 140 } });
     expect(w.posted).toHaveLength(0);
 
     w.emit({ type: "ready", version: "t", catalog: [], optics });
@@ -289,9 +334,9 @@ describe("ComputeClient: ready 이벤트 안의 요청", () => {
 
   it("구독자가 request()를 부르면 그 요청 하나만 나간다", () => {
     const { workers, client } = onReady((c) =>
-      c.request({ preset: "dense_ls", pitch_nm: 150 }),
+      c.request({ scenario: { preset: "dense_ls", pitch_nm: 150 } }),
     );
-    client.request({ preset: "dense_ls" });
+    client.request({ scenario: { preset: "dense_ls" } });
     ready(workers[0]);
     expect(workers[0].posted).toEqual([
       {
@@ -305,8 +350,8 @@ describe("ComputeClient: ready 이벤트 안의 요청", () => {
 
   it("구독자가 아무것도 부르지 않으면 보관한 마지막 요청 하나가 나간다", () => {
     const { workers, client } = onReady(() => {});
-    client.request({ preset: "dense_ls" });
-    client.request({ preset: "dense_ls", pitch_nm: 130 });
+    client.request({ scenario: { preset: "dense_ls" } });
+    client.request({ scenario: { preset: "dense_ls", pitch_nm: 130 } });
     ready(workers[0]);
     expect(workers[0].posted.map((m) => m.seq)).toEqual([2]);
   });
@@ -325,7 +370,7 @@ describe("ComputeClient: 워커 재생성", () => {
     const events: ClientEvent[] = [];
     client.subscribe((e) => events.push(e));
     workers[0].emit({ type: "ready", version: "t", catalog: [], optics });
-    client.request({ preset: "dense_ls" });
+    client.request({ scenario: { preset: "dense_ls" } });
 
     workers[0].emit({ type: "fatal", seq: 1, message: "unreachable" });
     expect(workers[0].terminated).toBe(true);
@@ -354,7 +399,7 @@ describe("ComputeClient: 워커 재생성", () => {
     const events: ClientEvent[] = [];
     client.subscribe((e) => events.push(e));
     workers[0].emit({ type: "ready", version: "t", catalog: [], optics });
-    client.request({ preset: "dense_ls" });
+    client.request({ scenario: { preset: "dense_ls" } });
 
     workers[0].emitError("script error");
     expect(workers).toHaveLength(2);
@@ -369,12 +414,12 @@ describe("ComputeClient: 워커 재생성", () => {
     const events: ClientEvent[] = [];
     client.subscribe((e) => events.push(e));
     workers[0].emit({ type: "ready", version: "t", catalog: [], optics });
-    client.request({ preset: "dense_ls" });
+    client.request({ scenario: { preset: "dense_ls" } });
     workers[0].emit({ type: "fatal", seq: 1, message: "x" });
     workers[1].emit({ type: "ready", version: "t", catalog: [], optics });
     workers[1].emit({ type: "result", seq: 1, result: okResult(0.2) });
 
-    client.request({ preset: "dense_ls", pitch_nm: 130 });
+    client.request({ scenario: { preset: "dense_ls", pitch_nm: 130 } });
     workers[1].emit({ type: "fatal", seq: 2, message: "y" });
     expect(workers).toHaveLength(3);
     expect(events.some((e) => e.type === "engine-crashed")).toBe(false);
@@ -386,7 +431,7 @@ describe("ComputeClient: 워커 재생성", () => {
     const events: ClientEvent[] = [];
     client.subscribe((e) => events.push(e));
     workers[0].emit({ type: "ready", version: "t", catalog: [], optics });
-    client.request({ preset: "dense_ls" });
+    client.request({ scenario: { preset: "dense_ls" } });
     workers[0].emit({ type: "fatal", seq: 1, message: "x" });
     workers[0].emit({ type: "result", seq: 1, result: okResult(0.9) });
     expect(events.filter((e) => e.type === "result")).toHaveLength(0);
@@ -396,13 +441,13 @@ describe("ComputeClient: 워커 재생성", () => {
     const { workers, factory } = makeFactory();
     const client = new ComputeClient(factory);
     workers[0].emit({ type: "ready", version: "t", catalog: [], optics });
-    client.request({ preset: "dense_ls" });
+    client.request({ scenario: { preset: "dense_ls" } });
     workers[0].emit({ type: "fatal", seq: 1, message: "x" });
     workers[1].emit({ type: "ready", version: "t", catalog: [], optics });
     workers[1].emit({ type: "fatal", seq: 1, message: "y" });
     expect(workers).toHaveLength(2);
 
-    client.request({ preset: "dense_ls", pitch_nm: 130 });
+    client.request({ scenario: { preset: "dense_ls", pitch_nm: 130 } });
     expect(workers).toHaveLength(3);
     workers[2].emit({ type: "ready", version: "t", catalog: [], optics });
     expect(workers[2].posted).toHaveLength(1);
@@ -415,7 +460,7 @@ describe("ComputeClient: init-failed", () => {
     const client = new ComputeClient(factory);
     const events: ClientEvent[] = [];
     client.subscribe((e) => events.push(e));
-    client.request({ preset: "dense_ls" });
+    client.request({ scenario: { preset: "dense_ls" } });
     workers[0].emit({ type: "init-failed", message: "wasm 404" });
     expect(events.at(-1)).toEqual({
       type: "engine-failed",
@@ -426,7 +471,7 @@ describe("ComputeClient: init-failed", () => {
   it("retry()는 워커를 새로 만들고 마지막 요청을 ready 뒤에 보낸다", () => {
     const { workers, factory } = makeFactory();
     const client = new ComputeClient(factory);
-    client.request({ preset: "dense_ls" });
+    client.request({ scenario: { preset: "dense_ls" } });
     workers[0].emit({ type: "init-failed", message: "wasm 404" });
 
     client.retry();
@@ -443,7 +488,7 @@ describe("ComputeClient: ready 전의 워커 오류", () => {
     const client = new ComputeClient(factory);
     const events: ClientEvent[] = [];
     client.subscribe((e) => events.push(e));
-    client.request({ preset: "dense_ls" });
+    client.request({ scenario: { preset: "dense_ls" } });
     workers[0].emitError("load failed");
     workers[1].emitError("load failed 2");
     return { workers, client, events };
@@ -464,7 +509,7 @@ describe("ComputeClient: ready 전의 워커 오류", () => {
     const client = new ComputeClient(factory);
     const events: ClientEvent[] = [];
     client.subscribe((e) => events.push(e));
-    client.request({ preset: "dense_ls" });
+    client.request({ scenario: { preset: "dense_ls" } });
 
     workers[0].emitError("load failed");
     expect(workers).toHaveLength(2);
@@ -499,7 +544,7 @@ describe("ComputeClient: 응답을 다 받은 뒤의 retry()", () => {
     const events: ClientEvent[] = [];
     client.subscribe((e) => events.push(e));
     workers[0].emit({ type: "ready", version: "t", catalog: [], optics });
-    client.request({ preset: "dense_ls", pitch_nm: 130 });
+    client.request({ scenario: { preset: "dense_ls", pitch_nm: 130 } });
     workers[0].emit({ type: "result", seq: 1, result: okResult(0.2) });
     return { workers, client, events };
   }
@@ -509,6 +554,8 @@ describe("ComputeClient: 응답을 다 받은 뒤의 retry()", () => {
     seq: 1,
     scenario: { preset: "dense_ls", pitch_nm: 130 },
     quality: "final",
+    cut: null,
+    viewMode: "roi",
   };
 
   // 유휴 상태에서 두 번 죽어 engine-crashed가 된 뒤 retry()까지.
@@ -691,7 +738,7 @@ describe("ComputeClient: 한 점 읽기", () => {
       if (e.type === "sample") samples.push(e.sample);
     });
     workers[0].emit({ type: "ready", version: "t", catalog: [], optics });
-    client.request({ preset: "dense_ls" });
+    client.request({ scenario: { preset: "dense_ls" } });
     return { workers, client, samples };
   }
 
@@ -720,7 +767,7 @@ describe("ComputeClient: 한 점 읽기", () => {
     const w = workers[0];
     w.emit({ type: "result", seq: 1, result: okResult(0.2) });
     client.sample(1, 0);
-    client.request({ preset: "dense_ls", pitch_nm: 130 });
+    client.request({ scenario: { preset: "dense_ls", pitch_nm: 130 } });
     const onScreen = { xNm: 1, yNm: 0, value: 0.5 };
     w.emit({ type: "sample", seq: 1, sample: onScreen });
     expect(samples).toEqual([onScreen]);
@@ -737,7 +784,7 @@ describe("ComputeClient: 한 점 읽기", () => {
     const { workers, client } = readyClient();
     const w = workers[0];
     w.emit({ type: "result", seq: 1, result: okResult(0.2) });
-    client.request({ preset: "dense_ls", pitch_nm: 130 });
+    client.request({ scenario: { preset: "dense_ls", pitch_nm: 130 } });
     client.sample(1, 0);
     client.sample(2, 0);
     expect(w.posted.map((m) => m.type)).toEqual(["compute", "compute"]);
@@ -778,7 +825,7 @@ describe("ComputeClient: 종류별 크래시 횟수", () => {
 
   it("T-01-33: sample이 매번 죽으면 계산이 성공해도 두 번째에 engine-crashed로 끝나고 워커가 늘지 않는다", () => {
     const { workers, client, events } = boot();
-    client.request({ preset: "dense_ls" });
+    client.request({ scenario: { preset: "dense_ls" } });
     ok(workers[0]);
     client.sample(1, 0);
     workers[0].emit({ type: "fatal", seq: 1, message: "sample 1" });
@@ -798,7 +845,7 @@ describe("ComputeClient: 종류별 크래시 횟수", () => {
 
   it("돌던 것이 없을 때 죽으면 계산 크래시로 세고, 새 워커에 다시 보내지 않는다", () => {
     const { workers, client, events } = boot();
-    client.request({ preset: "dense_ls" });
+    client.request({ scenario: { preset: "dense_ls" } });
     ok(workers[0]);
     workers[0].emitError("idle 1");
     ready(workers[1]);
@@ -814,7 +861,7 @@ describe("ComputeClient: 종류별 크래시 횟수", () => {
 
   it("한 점 읽기가 성공하면 한 점 읽기 크래시 횟수를 되돌린다", () => {
     const { workers, client, events } = boot();
-    client.request({ preset: "dense_ls" });
+    client.request({ scenario: { preset: "dense_ls" } });
     ok(workers[0]);
     client.sample(1, 0);
     workers[0].emitError("sample 1");

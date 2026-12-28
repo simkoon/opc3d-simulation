@@ -150,12 +150,12 @@ describe("WASM 광학", () => {
         s.controls.map((c) => c.field).join(" "),
       ]),
     ).toEqual([
-      ["conventional", "conventional", "sigma_out na defocus"],
-      ["annular", "annular", "sigma_out sigma_in na defocus"],
-      ["dipole_x", "dipole", "sigma_out sigma_in pole_angle na defocus"],
-      ["dipole_y", "dipole", "sigma_out sigma_in pole_angle na defocus"],
-      ["cquad", "quadrupole", "sigma_out sigma_in pole_angle na defocus"],
-      ["quasar", "quadrupole", "sigma_out sigma_in pole_angle na defocus"],
+      ["conventional", "conventional", "sigma_out na defocus dose"],
+      ["annular", "annular", "sigma_out sigma_in na defocus dose"],
+      ["dipole_x", "dipole", "sigma_out sigma_in pole_angle na defocus dose"],
+      ["dipole_y", "dipole", "sigma_out sigma_in pole_angle na defocus dose"],
+      ["cquad", "quadrupole", "sigma_out sigma_in pole_angle na defocus dose"],
+      ["quasar", "quadrupole", "sigma_out sigma_in pole_angle na defocus dose"],
     ]);
     const quasar = info.shapes.at(-1);
     expect(quasar?.controls).toEqual([
@@ -203,6 +203,15 @@ describe("WASM 광학", () => {
         step: 1,
         unit: "nm",
         digits: null,
+      },
+      {
+        field: "dose",
+        default: 1,
+        min: 0.5,
+        max: 1.5,
+        step: 0.01,
+        unit: "none",
+        digits: 2,
       },
     ]);
   });

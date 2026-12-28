@@ -61,6 +61,15 @@ const specs: ControlSpec[] = [
     unit: "nm",
     digits: null,
   },
+  {
+    field: "dose",
+    default: 1,
+    min: 0.5,
+    max: 1.5,
+    step: 0.01,
+    unit: "none",
+    digits: 2,
+  },
 ];
 
 // 코어의 코드 유니온이 늘면 이 객체가 컴파일 오류를 낸다(소진 검사).
@@ -329,5 +338,23 @@ describe("violationMessage: 디포커스", () => {
         specs,
       ),
     ).toBe("디포커스: 숫자를 입력해 주세요.");
+  });
+});
+
+describe("도즈의 위반 문장", () => {
+  it("단위 없이 코어가 준 범위를 두 자리로 적는다", () => {
+    const text = violationMessage(
+      {
+        field: "dose",
+        error: {
+          code: "out_of_range",
+          params: { field: "dose", value: 1.6, min: 0.5, max: 1.5 },
+        },
+      },
+      specs,
+    );
+    expect(text).toBe(
+      "도즈 1.6: 허용 범위(0.50~1.50) 밖입니다. 범위 안의 값으로 바꾸세요.",
+    );
   });
 });

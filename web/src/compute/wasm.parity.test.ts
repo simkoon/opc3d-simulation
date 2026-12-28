@@ -2,7 +2,12 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
-import { compute, initSync, sample_aerial } from "../wasm-pkg/litho_wasm.js";
+import {
+  compute,
+  cutline,
+  initSync,
+  sample_aerial,
+} from "../wasm-pkg/litho_wasm.js";
 import type { ComputeResult, Scenario } from "./types";
 
 // WASM(Node)과 네이티브 litho-core가 같은 시나리오에서 같은 aerial image를 내는지 본다.
@@ -256,5 +261,58 @@ describe("sample_aerial", () => {
     expect(sample_aerial(0, 0)).toBeTypeOf("number");
     expect(compute({ preset: "dense_ls", cd_nm: 500 }).ok).toBe(false);
     expect(sample_aerial(0, 0)).toBeUndefined();
+  });
+});
+
+describe("cutline", () => {
+  const at = (i: number) => -600 + (1200 * i) / 512;
+
+  it("양 끝을 포함한 513점이고 점마다 sample_aerial과 같다", () => {
+    mustBeOk(compute({ preset: "l_shape" }));
+    const horizontal = cutline("horizontal", 250, -600, 600);
+    const vertical = cutline("vertical", -30, -600, 600);
+    expect(horizontal).toBeInstanceOf(Float32Array);
+    expect([horizontal?.length, vertical?.length]).toEqual([513, 513]);
+    for (const i of [0, 1, 137, 256, 400, 512]) {
+      for (const [got, want] of [
+        [horizontal?.[i], sample_aerial(at(i), 250)],
+        [vertical?.[i], sample_aerial(-30, at(i))],
+      ]) {
+        expect(Math.abs((got ?? 9) - (want ?? -9))).toBeLessThanOrEqual(1e-6);
+      }
+    }
+  });
+
+  it("타일 밖, 위반 뒤에는 undefined이고 모르는 방향은 예외다", () => {
+    mustBeOk(compute(dense));
+    expect(cutline("horizontal", 0, -5000, 600)).toBeUndefined();
+    expect(cutline("horizontal", Number.NaN, -600, 600)).toBeUndefined();
+    expect(() => cutline("diagonal", 0, -600, 600)).toThrow();
+    expect(compute({ preset: "dense_ls", cd_nm: 500 }).ok).toBe(false);
+    expect(cutline("horizontal", 0, -600, 600)).toBeUndefined();
+  });
+});
+
+describe("도즈", () => {
+  it("영상은 그대로이고 임계선만 옮긴다", () => {
+    const base = mustBeOk(compute(dense));
+    const more = mustBeOk(compute({ ...dense, optics: { dose: 1.25 } }));
+    expect(base.meta.threshold).toBe(0.225);
+    expect(base.meta.threshold_over_dose).toBe(0.225);
+    expect(more.meta.threshold_over_dose).toBe(0.225 / 1.25);
+    expect(more.meta.optics.dose).toBe(1.25);
+    expect(more.aerial).toEqual(base.aerial);
+    expect(more.stats).toEqual(base.stats);
+  });
+
+  it("최종 영상이 있으면 도즈만 바꾼 미리보기 요청에도 최종이 온다", () => {
+    const l: Scenario = { preset: "l_shape" };
+    const full = mustBeOk(compute(l));
+    const low = mustBeOk(
+      compute({ ...l, optics: { dose: 0.8 } }, { quality: "preview" }),
+    );
+    expect(low.meta.quality).toBe("final");
+    expect(low.meta.source_points).toBe(full.meta.source_points);
+    expect(low.aerial).toEqual(full.aerial);
   });
 });

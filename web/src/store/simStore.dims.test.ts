@@ -4,6 +4,7 @@ import type {
   ComputeRequest,
   ComputeResult,
   ControlSpec,
+  CutData,
   Meta,
   OpticsField,
   OpticsInfo,
@@ -13,7 +14,9 @@ import type {
 } from "../compute/types";
 import {
   COMPUTING_INDICATOR_DELAY_MS,
+  FINAL_AFTER_KEY_MS,
   getAerial,
+  getCut,
   getMask,
   resetSimStore,
   scenarioOptic,
@@ -70,6 +73,16 @@ const catalog: PresetInfo[] = [
       },
     ],
     fixed: {},
+    cut: { orientation: "horizontal", position_nm: 0 },
+  },
+  {
+    id: "l_shape",
+    tone: "bright_field",
+    boundary: "window",
+    anchor_nm: [0, 0],
+    controls: [],
+    fixed: {},
+    cut: { orientation: "horizontal", position_nm: 222 },
   },
 ];
 
@@ -451,5 +464,150 @@ describe("simStore 끄는 동안의 결과", () => {
     expect(useSimStore.getState().showComputing).toBe(false);
     vi.advanceTimersByTime(1);
     expect(useSimStore.getState().showComputing).toBe(true);
+  });
+});
+
+describe("simStore 컷라인", () => {
+  const state = () => useSimStore.getState();
+  const requestOf = (w: FakeWorker) => computeOf(w.posted.at(-1));
+  const first = { orientation: "horizontal", position_nm: 0 };
+  const moved = { orientation: "vertical" as const, position_nm: 42 };
+  const cutData: CutData = {
+    orientation: "horizontal",
+    positionNm: 0,
+    fromNm: -600,
+    toNm: 600,
+    values: new Float32Array([0.5]),
+  };
+
+  it("카탈로그가 오기 전에는 없고 ready가 지금 프리셋의 처음 자리로 채운다", () => {
+    const workers: FakeWorker[] = [];
+    startEngine(() => {
+      const w = new FakeWorker();
+      workers.push(w);
+      return w;
+    });
+    expect(state().cutline).toBeNull();
+    workers[0].emit({ type: "ready", version: "t", catalog, optics });
+    expect(state().cutline).toEqual(first);
+    // ready는 새 요청을 만들지 않는다.
+    expect(workers[0].posted).toHaveLength(1);
+    expect(requestOf(workers[0])).toMatchObject({ cut: null, viewMode: "roi" });
+  });
+
+  it("프리셋을 바꾸면 그 프리셋의 처음 자리를 청한다", () => {
+    const w = boot();
+    useSimStore.setState({ cutline: moved });
+    state().setPreset("l_shape");
+    const want = { orientation: "horizontal", position_nm: 222 };
+    expect(state().cutline).toEqual(want);
+    expect(requestOf(w).cut).toEqual(want);
+  });
+
+  it("링크처럼 시나리오가 통째로 와도 프리셋이 바뀌면 처음 자리다", () => {
+    boot();
+    useSimStore.setState({ cutline: moved });
+    state().setScenario({ preset: "dense_ls", cd_nm: 61 });
+    expect(state().cutline).toEqual(moved);
+    state().setScenario({ preset: "l_shape" });
+    expect(state().cutline?.position_nm).toBe(222);
+  });
+
+  it("치수, 광학, 조명 형태, 되돌리기는 컷라인을 옮기지 않는다", () => {
+    const w = boot();
+    useSimStore.setState({ cutline: moved });
+    const actions = [
+      () => state().setDim("cd", 61),
+      () => state().setOptic("na", 0.9),
+      () => state().setShape("quasar"),
+      () => state().resetDims(),
+      () => state().resetOptics(),
+    ];
+    for (const act of actions) {
+      act();
+      expect(state().cutline).toEqual(moved);
+      expect(requestOf(w).cut).toEqual(moved);
+      answer(w);
+    }
+  });
+
+  it("표시 영역을 바꾸면 같은 시나리오를 그 영역으로 다시 청한다", () => {
+    const w = boot();
+    const sent = w.posted.length;
+    state().setViewMode("full");
+    expect(w.posted).toHaveLength(sent + 1);
+    expect(requestOf(w)).toMatchObject({
+      scenario: { preset: "dense_ls" },
+      quality: "final",
+      viewMode: "full",
+      cut: first,
+    });
+    answer(w);
+    // 같은 영역을 다시 고르면 청하지 않는다.
+    state().setViewMode("full");
+    expect(w.posted).toHaveLength(sent + 1);
+  });
+
+  it("결과의 컷을 getCut이 주고 위반 뒤에도 마지막 유효 컷이 남는다", () => {
+    const w = boot();
+    state().setDim("cd", 61);
+    w.emit({
+      type: "result",
+      seq: 2,
+      result: {
+        ...(ok(0.2) as Extract<ComputeResult, { ok: true }>),
+        cut: cutData,
+      },
+    });
+    expect(getCut()).toBe(cutData);
+    state().setDim("cd", 500);
+    w.emit({ type: "result", seq: 3, result: { ok: false, violations: [] } });
+    expect(getCut()).toBe(cutData);
+  });
+});
+
+// 도즈는 영상을 바꾸지 않는다(D-22). 상태 칩이 움직이지 않도록 등급을 건드리지 않는다.
+describe("simStore 도즈", () => {
+  const state = () => useSimStore.getState();
+  const requestOf = (w: FakeWorker) => computeOf(w.posted.at(-1));
+
+  it("도즈를 끌어도 최종으로 청하고 타이머를 걸지 않는다", () => {
+    const w = boot();
+    const sent = w.posted.length;
+    state().beginSlide();
+    state().setOptic("dose", 1.2, "live");
+    expect(requestOf(w)).toMatchObject({
+      quality: "final",
+      scenario: { optics: { dose: 1.2 } },
+    });
+    expect(state().quality).toBe("final");
+    answer(w);
+    state().settle();
+    vi.advanceTimersByTime(FINAL_AFTER_KEY_MS * 2);
+    expect(w.posted).toHaveLength(sent + 1);
+  });
+
+  it("방향키로 도즈를 옮겨도 등급은 그대로다", () => {
+    const w = boot();
+    const sent = w.posted.length;
+    state().setOptic("dose", 1.01, "live");
+    answer(w);
+    vi.advanceTimersByTime(FINAL_AFTER_KEY_MS * 2);
+    expect(state().quality).toBe("final");
+    expect(w.posted).toHaveLength(sent + 1);
+  });
+
+  it("다른 값의 최종을 기다리는 중에 도즈를 바꿔도 그 최종은 나간다", () => {
+    const w = boot();
+    state().setOptic("na", 1.1, "live");
+    state().setOptic("dose", 1.2, "live");
+    expect(state().quality).toBe("preview");
+    answer(w);
+    vi.advanceTimersByTime(FINAL_AFTER_KEY_MS);
+    answer(w);
+    expect(requestOf(w)).toMatchObject({
+      quality: "final",
+      scenario: { optics: { na: 1.1, dose: 1.2 } },
+    });
   });
 });

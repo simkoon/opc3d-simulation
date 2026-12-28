@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { WorkerRequest, WorkerResponse } from "./types";
+import type { CutPosition, WorkerRequest, WorkerResponse } from "./types";
 
 // 실제 worker.ts를 불러 초기화의 실패 경로를 검사한다. WASM 패키지만 가짜로 바꾸고,
 // 전역 self는 보낸 메시지를 기록하는 가짜 워커 스코프로 바꾼다.
@@ -10,6 +10,7 @@ const wasm = vi.hoisted(() => ({
   preset_catalog: vi.fn<() => unknown>(),
   optics_catalog: vi.fn<() => unknown>(),
   sample_aerial: vi.fn<(x: number, y: number) => number | undefined>(),
+  cutline: vi.fn<(...args: unknown[]) => Float32Array | undefined>(),
 }));
 
 vi.mock("../wasm-pkg/litho_wasm.js", () => ({
@@ -19,14 +20,18 @@ vi.mock("../wasm-pkg/litho_wasm.js", () => ({
   preset_catalog: wasm.preset_catalog,
   optics_catalog: wasm.optics_catalog,
   sample_aerial: wasm.sample_aerial,
+  cutline: wasm.cutline,
 }));
 
-const catalog = [{ id: "dense_ls" }];
+const catalog = [
+  { id: "dense_ls", cut: { orientation: "horizontal", position_nm: 0 } },
+];
 const optics = { shapes: [{ id: "annular" }], default_shape: "annular" };
 
 interface FakeScope {
   posted: WorkerResponse[];
-  postMessage(msg: WorkerResponse): void;
+  transfers: Transferable[][];
+  postMessage(msg: WorkerResponse, transfer?: Transferable[]): void;
   onmessage: ((e: MessageEvent<WorkerRequest>) => unknown) | null;
 }
 
@@ -34,8 +39,10 @@ interface FakeScope {
 async function loadWorker(): Promise<FakeScope> {
   const scope: FakeScope = {
     posted: [],
-    postMessage(msg) {
+    transfers: [],
+    postMessage(msg, transfer) {
       this.posted.push(msg);
+      this.transfers.push(transfer ?? []);
     },
     onmessage: null,
   };
@@ -54,6 +61,7 @@ beforeEach(() => {
   wasm.preset_catalog.mockReset().mockReturnValue(catalog);
   wasm.optics_catalog.mockReset().mockReturnValue(optics);
   wasm.sample_aerial.mockReset();
+  wasm.cutline.mockReset();
 });
 
 describe("worker 초기화", () => {
@@ -106,6 +114,8 @@ describe("worker 초기화", () => {
             seq: 1,
             scenario: { preset: "dense_ls" },
             quality: "final",
+            cut: null,
+            viewMode: "roi",
           },
         } as MessageEvent<WorkerRequest>),
       ),
@@ -127,6 +137,8 @@ describe("worker의 한 점 읽기", () => {
       seq: 3,
       scenario: { preset: "dense_ls" },
       quality: "final",
+      cut: null,
+      viewMode: "roi",
     });
     wasm.sample_aerial.mockReturnValueOnce(0.25).mockReturnValueOnce(undefined);
     await send(scope, { type: "sample", seq: 3, xNm: 1, yNm: -2 });
@@ -152,9 +164,123 @@ describe("worker의 계산 등급", () => {
       wasm.compute.mockReturnValue({ ok: false, violations: [] });
       const scenario = { preset: "l_shape" as const };
       await scope.onmessage?.({
-        data: { type: "compute", seq: 1, scenario, quality },
+        data: {
+          type: "compute",
+          seq: 1,
+          scenario,
+          quality,
+          cut: null,
+          viewMode: "roi",
+        },
       } as MessageEvent<WorkerRequest>);
       expect(wasm.compute.mock.calls).toEqual([[scenario, { quality }]]);
     },
   );
+});
+
+describe("worker의 컷라인", () => {
+  // 밀집 L/S 기본값의 모양. 관심 영역은 반폭 600, 전체 보기는 960이다.
+  const meta = {
+    tile_nm: [1920, 1920],
+    display_grid: [864, 864],
+    anchor_nm: [0, 0],
+    boundary: "periodic",
+    dims: { pitch_nm: 120, cd_nm: 60, gap_nm: null },
+  };
+  const ok = () => ({ ok: true, aerial: new Float32Array(4), meta });
+  const values = () => new Float32Array(513).fill(0.25);
+
+  async function computed(
+    cut: CutPosition | null,
+    viewMode: "roi" | "full" = "roi",
+  ) {
+    const scope = await loadWorker();
+    await scope.onmessage?.({
+      data: {
+        type: "compute",
+        seq: 1,
+        scenario: { preset: "dense_ls" },
+        quality: "final",
+        cut,
+        viewMode,
+      },
+    } as MessageEvent<WorkerRequest>);
+    const last = scope.posted.at(-1);
+    if (last?.type !== "result" || !last.result.ok) {
+      throw new Error("성공 결과가 아니다");
+    }
+    return { scope, result: last.result };
+  }
+
+  it("표시 영역의 양 끝 사이를 읽어 결과에 싣고 버퍼를 넘긴다", async () => {
+    wasm.compute.mockReturnValue(ok());
+    const read = values();
+    wasm.cutline.mockReturnValue(read);
+    const { scope, result } = await computed({
+      orientation: "vertical",
+      position_nm: 30,
+    });
+    expect(wasm.cutline.mock.calls).toEqual([["vertical", 30, -600, 600]]);
+    expect(result.cut).toEqual({
+      orientation: "vertical",
+      positionNm: 30,
+      fromNm: -600,
+      toNm: 600,
+      values: read,
+    });
+    expect(scope.transfers.at(-1)).toContain(read.buffer);
+    expect(scope.posted).toHaveLength(2);
+  });
+
+  it("전체 보기면 타일 전체를 읽는다", async () => {
+    wasm.compute.mockReturnValue(ok());
+    wasm.cutline.mockReturnValue(values());
+    const { result } = await computed(
+      { orientation: "horizontal", position_nm: 0 },
+      "full",
+    );
+    expect([result.cut?.fromNm, result.cut?.toNm]).toEqual([-960, 960]);
+  });
+
+  it("컷라인이 없으면 프리셋의 처음 자리를 읽는다", async () => {
+    wasm.compute.mockReturnValue(ok());
+    wasm.cutline.mockReturnValue(values());
+    const { result } = await computed(null);
+    expect(result.cut).toMatchObject({
+      orientation: "horizontal",
+      positionNm: 0,
+    });
+  });
+
+  it("영역 밖의 자리는 끝으로 당겨 읽고 당긴 값을 돌려준다", async () => {
+    wasm.compute.mockReturnValue(ok());
+    wasm.cutline.mockReturnValue(values());
+    const { result } = await computed({
+      orientation: "horizontal",
+      position_nm: 700,
+    });
+    expect(wasm.cutline.mock.calls[0]).toEqual(["horizontal", 600, -600, 600]);
+    expect(result.cut?.positionNm).toBe(600);
+  });
+
+  it("위반 결과에는 컷이 없다", async () => {
+    wasm.compute.mockReturnValue({ ok: false, violations: [] });
+    const scope = await loadWorker();
+    await scope.onmessage?.({
+      data: {
+        type: "compute",
+        seq: 1,
+        scenario: { preset: "dense_ls" },
+        quality: "final",
+        cut: null,
+        viewMode: "roi",
+      },
+    } as MessageEvent<WorkerRequest>);
+    expect(wasm.cutline).not.toHaveBeenCalled();
+    expect(scope.posted.at(-1)).toEqual({
+      type: "result",
+      seq: 1,
+      result: { ok: false, violations: [] },
+    });
+  });
 });
