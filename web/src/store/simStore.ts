@@ -616,7 +616,8 @@ let unsubscribeStore: (() => void) | null = null;
 let started = false;
 // startEngine이 받은 주소의 쿼리. 첫 ready에서 한 번만 읽는다.
 let linkSearch = "";
-// 주소의 모르는 키와 값. 주소를 다시 쓸 때만 쓰고 화면에는 넘기지 않는다(T-02-18).
+// 주소에 아는 키와 함께 온 모르는 키와 값(LinkRead.extra). 주소를 다시 쓸 때만 쓰고 화면에는 넘기지
+// 않는다(T-02-18).
 let linkExtra: [string, string][] = [];
 // 링크의 값으로 청한 계산의 결과를 기다린다. 그 사이에 사용자가 값을 바꾸면 거짓이 된다.
 let linkPending = false;

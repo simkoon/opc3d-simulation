@@ -179,7 +179,7 @@ describe("첫 ready", () => {
       position_nm: 222,
     });
     expect(state().linkNotice).toBeNull();
-    expect(getLinkExtra()).toEqual([["utm_source", "x"]]);
+    expect(getLinkExtra()).toEqual([]);
   });
 
   it("링크에 컷라인이 없으면 프리셋의 처음 자리다", () => {
@@ -259,6 +259,7 @@ describe("링크 알림", () => {
     ["?p=nope", "unreadable"],
     ["?v=99&p=l_shape", "newer"],
     ["?cd=70&foo=1", "ignored"],
+    ["?cd=70&foo=1&utm_source=x", "ignored"],
   ])("%s는 %s다", (search, notice) => {
     const ctx = start(search);
     ctx.emit(ready);

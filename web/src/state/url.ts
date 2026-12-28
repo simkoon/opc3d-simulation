@@ -51,15 +51,19 @@ export interface UrlState {
 }
 
 /**
- * none은 아는 키가 하나도 없는 주소, ignored는 일부를 빼고 읽은 주소다. unreadable과 newer의 상태는
- * 기본값이다.
+ * none은 아는 키가 하나도 없는 주소, ignored는 일부를 빼고 읽은 주소다. 추적용 키는 빼도 ignored가
+ * 아니다. unreadable과 newer의 상태는 기본값이다.
  */
 export type LinkStatus = "none" | "ok" | "ignored" | "unreadable" | "newer";
 
 export interface LinkRead {
   state: UrlState;
   status: LinkStatus;
-  /** 모르는 키와 값. 주소를 다시 쓸 때만 쓰고 화면에는 넘기지 않는다. */
+  /**
+   * 아는 키와 함께 온 모르는 키와 값. 주소를 다시 쓸 때만 쓰고 화면에는 넘기지 않는다. 추적용 키는
+   * 들어가지 않는다. none이면 비어 있다. 이 앱의 링크가 아니라서, 남기면 앱이 쓴 주소를 다시 열 때
+   * 아무것도 빠지지 않았는데 ignored가 된다.
+   */
   extra: [string, string][];
 }
 
@@ -84,6 +88,24 @@ const KNOWN_KEYS = new Set([
   "view",
   ...Object.values(CONTROL_KEYS),
 ]);
+
+/** 광고와 메일이 링크에 붙이는 추적용 키. 알리지도 않고 주소에 다시 적지도 않는다. */
+const TRACKING_KEYS = new Set([
+  "fbclid",
+  "gclid",
+  "gbraid",
+  "wbraid",
+  "dclid",
+  "msclkid",
+  "ttclid",
+  "twclid",
+  "li_fat_id",
+  "igshid",
+  "mc_cid",
+  "mc_eid",
+]);
+const isTracking = (key: string): boolean =>
+  key.startsWith("utm_") || TRACKING_KEYS.has(key);
 
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 
@@ -124,10 +146,11 @@ export function readUrl(search: string, catalog: UrlCatalog): LinkRead {
   const known = new Map<string, string>();
   const extra: [string, string][] = [];
   for (const [key, value] of new URLSearchParams(search)) {
+    if (isTracking(key)) continue;
     if (!KNOWN_KEYS.has(key)) extra.push([key, value]);
     else if (!known.has(key)) known.set(key, value);
   }
-  if (known.size === 0) return { ...rejected("none"), extra };
+  if (known.size === 0) return rejected("none");
 
   // 버전을 먼저 본다. 새 형식의 링크에는 이 앱이 모르는 이름이 있을 수 있다.
   const version = readNumber(known.get("v") ?? String(URL_VERSION));
@@ -158,6 +181,7 @@ export function readUrl(search: string, catalog: UrlCatalog): LinkRead {
   if (Object.keys(optics).length > 0) scenario.optics = optics;
   state.scenario = scenario;
 
+  // 버전을 올리지 않고 더한 새 키일 수 있어, 모르는 키는 뺐다고 알린다.
   let dropped = extra.length > 0;
   const cut = known.get("cut");
   if (cut !== undefined) {

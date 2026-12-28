@@ -325,6 +325,24 @@ test.describe("잘못된 링크", () => {
     await expectAlive(page);
   });
 
+  test("(8b) 추적용 항목만 있던 주소는 새로고침해도 알림이 없고 항목이 남지 않는다", async ({
+    page,
+  }) => {
+    await open(page, "?utm_source=linkedin&fbclid=x");
+    await expect.poll(() => param(page, "p")).toBe("dense_ls");
+    expect(param(page, "utm_source")).toBeNull();
+    expect(param(page, "fbclid")).toBeNull();
+    await page.reload();
+    await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
+    await expect(notice(page)).toHaveCount(0);
+    // 값이 담긴 링크에 붙어 와도 알리지 않는다.
+    await open(page, "?v=1&p=dense_ls&na=1.2&gclid=x");
+    await expect(page.getByTestId("control-na-input")).toHaveValue("1.20");
+    await expect(notice(page)).toHaveCount(0);
+    await expect.poll(() => param(page, "cd")).toBe("60");
+    expect(param(page, "gclid")).toBeNull();
+  });
+
   test("(9) 네 경우의 문구가 서로 다르다", () => {
     const texts = [
       ko["link.unreadable"],

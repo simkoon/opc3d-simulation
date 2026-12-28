@@ -203,8 +203,34 @@ describe("readUrl", () => {
       const link = read(search);
       expect(link.status, search).toBe("none");
       expect(link.state).toEqual(defaults());
+      // 앱이 쓴 주소를 다시 열었을 때 빼고 열었다고 알리지 않게 한다.
+      expect(link.extra, search).toEqual([]);
+      const again = read(writeUrl(link.state, catalog, link.extra));
+      expect(again.status, search).toBe("ok");
     }
-    expect(read("?utm_source=x").extra).toEqual([["utm_source", "x"]]);
+  });
+
+  it("추적용 키는 알리지 않고 다시 적지도 않는다", () => {
+    for (const key of [
+      "utm_source",
+      "utm_campaign",
+      "fbclid",
+      "gclid",
+      "msclkid",
+    ]) {
+      const link = read(`?cd=70&${key}=x`);
+      expect(link.status, key).toBe("ok");
+      expect(link.extra, key).toEqual([]);
+      expect(link.state.scenario.cd_nm).toBe(70);
+    }
+    // 다른 모르는 키가 있으면 알리고, 그 키만 남긴다.
+    const link = read("?cd=70&fbclid=x&foo=1");
+    expect(link.status).toBe("ignored");
+    expect(link.extra).toEqual([["foo", "1"]]);
+    // 비슷한 이름은 추적용 키가 아니다.
+    for (const key of ["utm", "Fbclid"]) {
+      expect(read(`?cd=70&${key}=x`).status, key).toBe("ignored");
+    }
   });
 
   it("빠진 키는 코어의 기본값에 맡기고 ok다", () => {
