@@ -48,9 +48,13 @@
 
 ### C-08 광원
 
-- 규칙: σ는 `NA/λ`로 정규화한 퓨필 좌표 반경이다. 환형 `[σ_in, σ_out]`을 등면적 링 중점 구적으로 나눈다. 링마다 각도를 반 스텝 엇갈리게 하고 링당 각도 수는 4의 배수라서 점 집합이 x 뒤집기, y 뒤집기, 전치에 닫힌다. 주기 프리셋은 12링 × 64각 = 768점, 고립 프리셋은 6링 × 24각 = 144점이다. 가중치의 합은 1이고, 영상은 퓨필 안에 든 광원 가중치의 합으로 나눈다(clear field = 1).
-- 코드 위치: `optics/source.rs`, `optics/mod.rs`.
-- 테스트: `source::weights_radii_and_symmetry_c08`(가중치 합, σ 범위, 등면적 링의 σ² 평균, D4 닫힘), `clear_field::clear_field_is_one_c02_c08`.
+- 규칙: σ는 `NA/λ`로 정규화한 퓨필 좌표 반경이다. 광원은 여섯 형태다. 원형(`conventional`)은 반지름 `σ_out`의 원판이고 `σ_in`을 읽지 않는다(0으로 본다). 환형(`annular`)은 `[σ_in, σ_out]`의 고리다. 다이폴 X(`dipole_x`, 극의 축 0°·180°), 다이폴 Y(`dipole_y`, 90°·270°), C-quad(`cquad`, 0°·90°·180°·270°), Quasar(`quasar`, 45°·135°·225°·315°)는 그 고리에서 극마다 전체 열림각 `θ`의 호만 남긴 것이다. 형태와 방향은 한 값(`SourceShape`)이라 없는 조합은 타입에 없다. 기본값은 환형 0.7/0.9, 열림각 35°다. 각도는 +x에서 반시계 방향이다(C-03).
+  - **원형과 환형의 점:** 등면적 링 중점 구적이다. 링마다 각도를 반 스텝 엇갈리게 하고 링당 각도 수는 4의 배수라서 점 집합이 x 뒤집기, y 뒤집기, 전치에 닫힌다. 점 수 S를 받으면 링 `round(√(S/5.33))`, 각도 `4·floor(S/링/4)`다. 주기 프리셋은 12링 × 64각 = 768점, 고립 프리셋은 6링 × 24각 = 144점이다(144는 식이 5 × 28을 주지만 Phase 1의 점을 그대로 쓰는 예외다).
+  - **극의 점:** 극 하나에 `S/극 수`점이다. 링 수는 극의 가로세로 비를 따라 `round(√(1.7·(S/극 수)·(σ_out − σ_in)/(σ_mid·θ)))`이고(`σ_mid`는 두 시그마의 평균, `θ`는 라디안), 2 이상이고 극의 점 수의 절반 이하다. `n = floor((S/극 수)/링)`일 때 짝수 링은 `n`점, 홀수 링은 `n+1`점을 극의 축에 대칭인 각도 중점에 놓고 링마다 무게가 같다. 링 전체의 반 스텝 엇갈림을 호에 그대로 쓰면 뒤집기 대칭이 깨지기 때문이다. 점 집합은 x·y 뒤집기에 닫히고, 두 쿼드러폴은 전치에도 닫히며 다이폴 X를 전치하면 다이폴 Y가 된다.
+  - **방향별 해상 한계:** 광원 영역과 그 축 사이의 가장 작은 각을 φ라 하면 `r = clamp(cot φ, σ_in, σ_out)`(φ = 0이면 `σ_out`), 닿는 거리 `r·cos φ + √(1 − r²·sin² φ)`, 한계 `λ/(NA·거리)`다. x와 y를 따로 낸다. 이산 광원점이 아니라 연속 영역에서 구하므로 점 수에 흔들리지 않는다. 원형, 환형, C-quad는 두 방향 모두 `λ/(NA(1+σ_out))`다. 환형 0.7/0.9, 35°, NA 1.35에서 다이폴 X는 x 75.24 nm, y 149.70 nm, Quasar는 83.71 nm다.
+  - 가중치의 합은 1이고, 영상은 퓨필 안에 든 광원 가중치의 합으로 나눈다(clear field = 1).
+- 코드 위치: `optics/source.rs`, `optics/mod.rs`(`cutoff_pitches_nm`).
+- 테스트: `source::weights_radii_and_symmetry_c08`(환형의 가중치 합, σ 범위, 등면적 링의 σ² 평균, D4 닫힘), `source::weights_radii_and_pole_angles_c08`, `source::flips_and_transpose_c08`, `source::pole_rings_follow_the_aspect_ratio_c08`, `source::poles_that_close_the_ring_image_like_the_annulus_c08`, `clear_field::clear_field_is_one_c02_c08`, `clear_field::clear_field_is_one_for_every_shape_and_na_c08`, `cutoff::the_image_follows_the_limit_c05`.
 
 ### C-09 SOCS 커널 경로
 

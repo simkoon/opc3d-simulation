@@ -23,7 +23,7 @@ pub use imaging::{
 };
 pub use mask::{MAX_RECTS, Mask, Rect, Spectrum, mask_spectrum, rasterize, spectrum_from_raster};
 pub use optics::pupil_contains;
-pub use optics::{OpticalConditions, SourcePoint, annular_points};
+pub use optics::{OpticalConditions, SourcePoint, SourceShape, annular_points, source_points};
 pub use presets::{
     Boundary, ControlSpec, Dims, ImageSampler, Meta, MetaOptics, OpticsInfo, OpticsInput, PresetId,
     PresetInfo, Scenario, SimOutput, Stats, Tone, Unit, mask_of, optics_catalog, preset_catalog,

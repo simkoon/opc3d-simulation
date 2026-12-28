@@ -1,7 +1,49 @@
-//! Annular source quadrature. see docs/CONVENTIONS.md C-08
+//! Source shapes and their quadrature. see docs/CONVENTIONS.md C-08
 //!
 //! Source points are real-valued frequencies, not snapped to the tile's FFT
 //! grid, so the tile size never quantizes sigma or NA.
+
+use super::OpticalConditions;
+use serde::{Deserialize, Serialize};
+
+/// Illumination shape. Shape and direction are one value, so a combination that does not
+/// exist (a diagonal dipole) cannot be written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum SourceShape {
+    /// A disc of radius `sigma_out`.
+    Conventional,
+    /// A ring between `sigma_in` and `sigma_out`.
+    Annular,
+    /// Two poles on the x axis.
+    DipoleX,
+    /// Two poles on the y axis.
+    DipoleY,
+    /// Four poles on the axes (C-quad).
+    Cquad,
+    /// Four poles on the diagonals (Quasar).
+    Quasar,
+}
+
+impl SourceShape {
+    /// Directions of the pole centres in degrees, counter-clockwise from +x.
+    /// Empty for the shapes without poles.
+    pub fn pole_axes_deg(self) -> &'static [f64] {
+        match self {
+            Self::Conventional | Self::Annular => &[],
+            Self::DipoleX => &[0.0, 180.0],
+            Self::DipoleY => &[90.0, 270.0],
+            Self::Cquad => &[0.0, 90.0, 180.0, 270.0],
+            Self::Quasar => &[45.0, 135.0, 225.0, 315.0],
+        }
+    }
+
+    /// Whether the shape has an inner radius. A conventional source starts at the centre.
+    pub fn has_sigma_in(self) -> bool {
+        self != Self::Conventional
+    }
+}
 
 /// One point of the discretized source in pupil-plane frequency (cycles/nm).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,6 +97,97 @@ pub fn annular_points(
                 fy: r * rp * phi.sin(),
                 w,
             });
+        }
+    }
+    v
+}
+
+/// Source points of the illumination in `optics`, about `count` of them.
+///
+/// Conventional and annular sources are [`annular_points`] with
+/// `round(sqrt(count / 5.33))` rings. A pole source gives every pole `count / poles`
+/// points, on rings whose number follows the aspect ratio of the pole (radial width over
+/// arc length):
+///
+/// `rings = round(sqrt(1.7 (count / poles) (sigma_out - sigma_in) / (sigma_mid theta)))`,
+///
+/// with `sigma_mid` the mean of the two sigmas and `theta` the opening angle in radians,
+/// kept between 2 and half the points of a pole. The default shape (0.70/0.90, 35 deg)
+/// gets the same number as `round(sqrt(0.7 count / poles))`; other shapes do not. With
+/// that fixed rule a narrow pole over a wide band (dipole X, 0.30/0.95, 15 deg) still
+/// missed dense L/S by up to 7.8e-3 at 6144 points, while following the ratio the same
+/// number of points kept every condition that was looked at below 4e-3.
+///
+/// The number of points returned is close to `count`, not equal to it.
+pub fn source_points(optics: &OpticalConditions, count: usize) -> Vec<SourcePoint> {
+    let shape = optics.shape;
+    let (sigma_in, sigma_out) = (optics.inner_sigma(), optics.sigma_out);
+    let rp = optics.pupil_radius();
+    if shape.pole_axes_deg().is_empty() {
+        // The formula gives 5 x 28 at 144, but the isolated presets have used 6 x 24
+        // since Phase 1 and their images are compared bit for bit. 02-06 changes the
+        // point counts and removes this exception.
+        let (rings, angles) = if count == SOURCE_RINGS_ISOLATED * SOURCE_ANGLES_ISOLATED {
+            (SOURCE_RINGS_ISOLATED, SOURCE_ANGLES_ISOLATED)
+        } else {
+            let rings = ((count as f64 / 5.33).sqrt().round() as usize).max(1);
+            (rings, 4 * (count / rings / 4).max(1))
+        };
+        return annular_points(sigma_in, sigma_out, rings, angles, rp);
+    }
+    pole_points(shape, sigma_in, sigma_out, optics.pole_angle_deg, count, rp)
+}
+
+/// Poles: equal-area rings, midpoints in angle inside each pole.
+///
+/// Even rings hold `n` points and odd rings `n + 1`, both centred on the pole axis, so the
+/// rings are staggered and the set stays closed under the flips. (Offsetting odd rings by
+/// half a step, as the full ring does, would break the flip symmetry of a pole.) Every
+/// ring has the same total weight.
+fn pole_points(
+    shape: SourceShape,
+    sigma_in: f64,
+    sigma_out: f64,
+    pole_angle_deg: f64,
+    count: usize,
+    rp: f64,
+) -> Vec<SourcePoint> {
+    let axes = shape.pole_axes_deg();
+    let per_pole = count / axes.len();
+    let theta = pole_angle_deg.to_radians();
+    let sigma_mid = (sigma_in + sigma_out) / 2.0;
+    let aspect = (sigma_out - sigma_in) / (sigma_mid * theta);
+    let rings = ((1.7 * per_pole as f64 * aspect).sqrt().round() as usize)
+        .min(per_pole / 2)
+        .max(2);
+    let n = (per_pole / rings).max(1);
+    let mut v = Vec::with_capacity(axes.len() * (rings * n + rings / 2));
+    for j in 0..rings {
+        let r2 = sigma_in.powi(2)
+            + (j as f64 + 0.5) / rings as f64 * (sigma_out.powi(2) - sigma_in.powi(2));
+        let r = r2.sqrt() * rp;
+        let on_ring = n + j % 2;
+        let w = 1.0 / (rings * axes.len() * on_ring) as f64;
+        for k in 0..on_ring {
+            // (2k + 1 - count) is an exact integer, so the angles on the two sides of the
+            // axis are exact negatives of each other.
+            let delta = theta * ((2 * k + 1) as f64 - on_ring as f64) / (2 * on_ring) as f64;
+            let (u, t) = (r * delta.cos(), r * delta.sin());
+            for &axis in axes {
+                // Turning by whole quarter turns only swaps and negates the two numbers,
+                // so the poles are exact images of each other.
+                let quarters = (axis / 90.0).floor();
+                let (mut x, mut y) = if axis - 90.0 * quarters == 0.0 {
+                    (u, t)
+                } else {
+                    let h = std::f64::consts::FRAC_1_SQRT_2;
+                    (h * (u - t), h * (u + t))
+                };
+                for _ in 0..quarters as usize {
+                    (x, y) = (-y, x);
+                }
+                v.push(SourcePoint { fx: x, fy: y, w });
+            }
         }
     }
     v

@@ -86,7 +86,6 @@ fn holes(pitch: f64) -> Mask {
 mod source {
     //! 여섯 형태의 광원점. see docs/CONVENTIONS.md C-08.
     use super::*;
-    use std::f64::consts::TAU;
 
     /// 무게 합의 오차. 보정 합(Neumaier)으로 더해 저장된 무게 자체를 본다.
     fn weight_error(points: &[SourcePoint]) -> f64 {
@@ -240,7 +239,8 @@ mod source {
         let cases = [
             (0.7, 0.9, 35.0, 768, 16, 24),
             (0.3, 0.95, 15.0, 6144, 144, 21),
-            (0.89, 0.90, 90.0, 768, 3, 128),
+            // 식이 1을 주는 얇은 띠는 아래쪽 묶음 2링이 된다.
+            (0.899, 0.90, 90.0, 768, 2, 192),
         ];
         for (sigma_in, sigma_out, angle, count, rings, n) in cases {
             let o = lit(SourceShape::DipoleX, sigma_in, sigma_out, angle);
