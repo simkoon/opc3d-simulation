@@ -8,9 +8,9 @@
 mod support;
 
 use litho_core::{
-    Boundary, ControlSpec, GridSpec, LithoError, OpticalConditions, OpticsInput, ParamField,
-    PresetId, PresetInfo, Scenario, TileKind, Tone, Unit, mask_of, optics_catalog, preset_catalog,
-    simulate, validate,
+    Boundary, ControlSpec, CutoffPitch, GridSpec, LithoError, OpticalConditions, OpticsInput,
+    ParamField, PresetId, PresetInfo, Scenario, ShapeGroup, SourceShape, TileKind, Tone, Unit,
+    mask_of, optics_catalog, preset_catalog, simulate, validate,
 };
 use proptest::prelude::*;
 use support::tolerances::CUTOFF_CONTRAST;
@@ -538,7 +538,10 @@ mod optics {
 
     fn with_na(preset: PresetId, na: f64) -> Scenario {
         Scenario {
-            optics: OpticsInput { na: Some(na) },
+            optics: OpticsInput {
+                na: Some(na),
+                ..Default::default()
+            },
             ..Scenario::of(preset)
         }
     }
@@ -568,20 +571,23 @@ mod optics {
     }
 
     #[test]
-    fn the_optics_catalog_holds_the_na_control() {
-        let controls = optics_catalog().controls;
-        assert_eq!(
-            controls,
-            [ControlSpec {
-                field: ParamField::Na,
-                default: OpticalConditions::ICCAD13.na,
-                min: 0.6,
-                max: 1.35,
-                step: 0.01,
-                unit: Unit::None,
-                digits: Some(2),
-            }]
-        );
+    fn the_optics_catalog_ends_every_shape_with_the_na_control() {
+        for shape in optics_catalog().shapes {
+            assert_eq!(
+                shape.controls.last(),
+                Some(&ControlSpec {
+                    field: ParamField::Na,
+                    default: OpticalConditions::ICCAD13.na,
+                    min: 0.6,
+                    max: 1.35,
+                    step: 0.01,
+                    unit: Unit::None,
+                    digits: Some(2),
+                }),
+                "{:?}",
+                shape.id
+            );
+        }
         for preset in ALL {
             for c in info(preset).controls {
                 assert_eq!((c.step, c.unit, c.digits), (1.0, Unit::Nm, None));
@@ -595,7 +601,8 @@ mod optics {
         assert_eq!(default.meta.optics.na, 1.35);
         let lower = simulate(&with_na(PresetId::DenseLs, 0.8)).unwrap();
         assert_eq!(lower.meta.optics.na, 0.8);
-        assert!((lower.meta.cutoff_pitch_nm.unwrap() - 193.0 / (0.8 * 1.9)).abs() < 1e-9);
+        let cutoff = lower.meta.cutoff_pitch_nm.unwrap();
+        assert!((cutoff.x - 193.0 / (0.8 * 1.9)).abs() < 1e-9);
     }
 
     #[test]
@@ -668,6 +675,323 @@ mod optics {
     }
 }
 
+mod illumination {
+    //! 조명 형태, 시그마, 열림각. 규약 C-05, C-08.
+    use super::*;
+
+    const SHAPES: [SourceShape; 6] = [
+        SourceShape::Conventional,
+        SourceShape::Annular,
+        SourceShape::DipoleX,
+        SourceShape::DipoleY,
+        SourceShape::Cquad,
+        SourceShape::Quasar,
+    ];
+
+    fn with(preset: PresetId, optics: OpticsInput) -> Scenario {
+        Scenario {
+            optics,
+            ..Scenario::of(preset)
+        }
+    }
+
+    fn shaped(preset: PresetId, shape: SourceShape) -> Scenario {
+        with(
+            preset,
+            OpticsInput {
+                shape: Some(shape),
+                ..Default::default()
+            },
+        )
+    }
+
+    /// 한 광학 값만 바꾼 입력.
+    fn one(shape: SourceShape, field: ParamField, value: f64) -> OpticsInput {
+        let mut o = OpticsInput {
+            shape: Some(shape),
+            ..Default::default()
+        };
+        match field {
+            ParamField::SigmaOut => o.sigma_out = Some(value),
+            ParamField::SigmaIn => o.sigma_in = Some(value),
+            ParamField::PoleAngle => o.pole_angle = Some(value),
+            ParamField::Na => o.na = Some(value),
+            _ => unreachable!("not an optical field"),
+        }
+        o
+    }
+
+    #[test]
+    fn a_scenario_without_a_shape_is_annular_c08() {
+        let m = simulate(&Scenario::of(PresetId::DenseLs)).unwrap().meta;
+        assert_eq!(m.optics.shape, SourceShape::Annular);
+        assert_eq!(m.optics.sigma_out, 0.9);
+        assert_eq!(m.optics.sigma_in, Some(0.7));
+        assert_eq!(m.optics.pole_angle_deg, None);
+        assert_eq!(optics_catalog().default_shape, SourceShape::Annular);
+    }
+
+    #[test]
+    fn each_shape_lists_its_own_controls_in_order() {
+        use ParamField::{Na, PoleAngle, SigmaIn, SigmaOut};
+        let shapes = optics_catalog().shapes;
+        let ids: Vec<_> = shapes.iter().map(|s| s.id).collect();
+        assert_eq!(ids, SHAPES);
+        for info in shapes {
+            let fields: Vec<_> = info.controls.iter().map(|c| c.field).collect();
+            let (group, want): (_, &[ParamField]) = match info.id {
+                SourceShape::Conventional => (ShapeGroup::Conventional, &[SigmaOut, Na]),
+                SourceShape::Annular => (ShapeGroup::Annular, &[SigmaOut, SigmaIn, Na]),
+                SourceShape::DipoleX | SourceShape::DipoleY => {
+                    (ShapeGroup::Dipole, &[SigmaOut, SigmaIn, PoleAngle, Na])
+                }
+                _ => (ShapeGroup::Quadrupole, &[SigmaOut, SigmaIn, PoleAngle, Na]),
+            };
+            assert_eq!(info.group, group, "{:?}", info.id);
+            assert_eq!(fields, want, "{:?}", info.id);
+            for c in &info.controls {
+                let spec = (c.default, c.min, c.max, c.step, c.unit, c.digits);
+                match c.field {
+                    SigmaOut => assert_eq!(spec, (0.9, 0.3, 0.95, 0.01, Unit::None, Some(2))),
+                    SigmaIn => assert_eq!(spec, (0.7, 0.0, 0.9, 0.01, Unit::None, Some(2))),
+                    PoleAngle => assert_eq!(spec, (35.0, 15.0, 90.0, 1.0, Unit::Degree, Some(0))),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_shape_and_group_names_are_the_wire_names() {
+        let info = serde_json::to_value(optics_catalog()).unwrap();
+        assert_eq!(info["default_shape"], "annular");
+        assert_eq!(info["shapes"][4]["id"], "cquad");
+        assert_eq!(info["shapes"][4]["group"], "quadrupole");
+        assert_eq!(info["shapes"][3]["controls"][2]["unit"], "degree");
+        let s: Scenario = serde_json::from_str(
+            r#"{"preset":"dense_ls","optics":
+                {"shape":"dipole_x","sigma_out":0.8,"sigma_in":0.5,"pole_angle":45}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            s.optics,
+            OpticsInput {
+                shape: Some(SourceShape::DipoleX),
+                sigma_out: Some(0.8),
+                sigma_in: Some(0.5),
+                pole_angle: Some(45.0),
+                na: None,
+            }
+        );
+        let unknown = r#"{"preset":"dense_ls","optics":{"shape":"hexapole"}}"#;
+        assert!(serde_json::from_str::<Scenario>(unknown).is_err());
+    }
+
+    #[test]
+    fn a_value_outside_its_range_is_rejected_on_its_own_field() {
+        use ParamField::{PoleAngle, SigmaIn, SigmaOut};
+        // (필드, 최소, 최대, 범위 밖 두 값). 다른 시그마와 부딪치지 않는 값만 쓴다.
+        let cases = [
+            (SigmaOut, 0.3, 0.95, [0.29, 0.96]),
+            (SigmaIn, 0.0, 0.9, [-0.01, 0.91]),
+            (PoleAngle, 15.0, 90.0, [14.0, 91.0]),
+        ];
+        for (field, min, max, values) in cases {
+            for preset in ALL {
+                for value in values {
+                    let s = with(preset, one(SourceShape::Quasar, field, value));
+                    let v = simulate(&s).unwrap_err();
+                    assert_eq!(v.len(), 1, "{field:?} {value}: {v:?}");
+                    assert_eq!(v[0].field, Some(field));
+                    assert_eq!(
+                        v[0].error,
+                        LithoError::OutOfRange {
+                            field,
+                            value,
+                            min,
+                            max
+                        }
+                    );
+                }
+                let s = with(preset, one(SourceShape::Quasar, field, f64::NAN));
+                let v = validate(&s);
+                assert_eq!(v.len(), 1, "{field:?} NaN: {v:?}");
+                assert_eq!(v[0].error, LithoError::NotFinite { field });
+            }
+        }
+    }
+
+    #[test]
+    fn a_value_the_shape_does_not_have_is_not_read() {
+        let hidden = [
+            (SourceShape::Conventional, ParamField::SigmaIn),
+            (SourceShape::Conventional, ParamField::PoleAngle),
+            (SourceShape::Annular, ParamField::PoleAngle),
+        ];
+        for preset in [PresetId::DenseLs, PresetId::IsoLine] {
+            for (shape, field) in hidden {
+                let plain = simulate(&shaped(preset, shape)).unwrap();
+                for value in [f64::NAN, 999.0, -1.0, 0.92] {
+                    let s = with(preset, one(shape, field, value));
+                    assert!(validate(&s).is_empty(), "{shape:?} {field:?} {value}");
+                    let out = simulate(&s).unwrap();
+                    let bits = |a: &[f32]| a.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+                    assert_eq!(bits(&out.aerial), bits(&plain.aerial));
+                    assert_eq!(out.stats, plain.stats);
+                    assert_eq!(out.meta, plain.meta);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn sigma_in_must_be_below_sigma_out() {
+        let check = |optics: OpticsInput, sigma_in: f64, sigma_out: f64| {
+            let v = simulate(&with(PresetId::DenseLs, optics)).unwrap_err();
+            assert_eq!(v.len(), 1, "{v:?}");
+            assert_eq!(v[0].field, Some(ParamField::SigmaIn));
+            assert_eq!(
+                v[0].error,
+                LithoError::SigmaInNotLessThanSigmaOut {
+                    sigma_in,
+                    sigma_out
+                }
+            );
+            let json = serde_json::to_value(&v[0]).unwrap();
+            assert_eq!(json["field"], "sigma_in");
+            assert_eq!(json["error"]["code"], "sigma_in_not_less_than_sigma_out");
+            assert_eq!(json["error"]["params"]["sigma_in"], sigma_in);
+            assert_eq!(json["error"]["params"]["sigma_out"], sigma_out);
+        };
+        // 비워 둔 값은 기본값으로 견준다.
+        check(
+            one(SourceShape::Annular, ParamField::SigmaOut, 0.6),
+            0.7,
+            0.6,
+        );
+        check(
+            one(SourceShape::DipoleX, ParamField::SigmaIn, 0.9),
+            0.9,
+            0.9,
+        );
+        // 범위를 벗어난 값이 있으면 관계는 적지 않는다.
+        let v = validate(&with(
+            PresetId::DenseLs,
+            one(SourceShape::Annular, ParamField::SigmaIn, 0.92),
+        ));
+        assert_eq!(v.len(), 1, "{v:?}");
+        assert!(matches!(v[0].error, LithoError::OutOfRange { .. }));
+        // 원형에는 안쪽 시그마가 없다.
+        let s = with(
+            PresetId::DenseLs,
+            one(SourceShape::Conventional, ParamField::SigmaOut, 0.5),
+        );
+        assert!(validate(&s).is_empty());
+    }
+
+    #[test]
+    fn the_meta_echoes_what_the_shape_has() {
+        for shape in SHAPES {
+            let m = simulate(&shaped(PresetId::DenseLs, shape)).unwrap().meta;
+            assert_eq!(m.optics.shape, shape);
+            assert_eq!(m.optics.sigma_out, 0.9);
+            assert_eq!(
+                m.optics.sigma_in,
+                (shape != SourceShape::Conventional).then_some(0.7),
+                "{shape:?}"
+            );
+            assert_eq!(
+                m.optics.pole_angle_deg,
+                (!shape.pole_axes_deg().is_empty()).then_some(35.0),
+                "{shape:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_limit_is_given_per_direction_of_the_pattern_c05() {
+        let cutoff = |preset, shape| {
+            simulate(&shaped(preset, shape))
+                .unwrap()
+                .meta
+                .cutoff_pitch_nm
+        };
+        let near = |got: Option<f64>, want: f64| (got.unwrap() - want).abs() < 0.01;
+        for shape in SHAPES {
+            assert_eq!(cutoff(PresetId::IsoLine, shape), None, "{shape:?}");
+        }
+        let CutoffPitch { x, y } = cutoff(PresetId::DenseLs, SourceShape::DipoleX).unwrap();
+        assert!(near(Some(x), 75.24) && y.is_none(), "{x} {y:?}");
+        let CutoffPitch { x, y } = cutoff(PresetId::DenseLs, SourceShape::DipoleY).unwrap();
+        assert!(near(Some(x), 149.70) && y.is_none(), "{x} {y:?}");
+        let CutoffPitch { x, y } = cutoff(PresetId::ContactArray, SourceShape::DipoleX).unwrap();
+        assert!(near(Some(x), 75.24) && near(y, 149.70), "{x} {y:?}");
+        let json = serde_json::to_value(cutoff(PresetId::DenseLs, SourceShape::Annular)).unwrap();
+        assert!(json["y"].is_null() && json["x"].is_f64(), "{json}");
+    }
+
+    /// 세로 라인(피치 120)은 x 방향 다이폴에서 대비가 있고 y 방향 다이폴에서 균일하다.
+    #[test]
+    fn a_dipole_images_only_its_own_direction_c05() {
+        let x = simulate(&shaped(PresetId::DenseLs, SourceShape::DipoleX)).unwrap();
+        let y = simulate(&shaped(PresetId::DenseLs, SourceShape::DipoleY)).unwrap();
+        assert!(x.stats.max - x.stats.min > 0.1, "{:?}", x.stats);
+        assert!(
+            f64::from(y.stats.max - y.stats.min) <= CUTOFF_CONTRAST,
+            "{:?}",
+            y.stats
+        );
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(32))]
+
+    #[test]
+    fn no_preset_panics_on_an_arbitrary_illumination(
+        which in 0usize..5,
+        shape in prop_oneof![
+            Just(SourceShape::Conventional),
+            Just(SourceShape::Annular),
+            Just(SourceShape::DipoleX),
+            Just(SourceShape::DipoleY),
+            Just(SourceShape::Cquad),
+            Just(SourceShape::Quasar),
+        ],
+        sigma_out in optical(0.3..=0.95),
+        sigma_in in optical(0.0..=0.9),
+        pole_angle in optical(15.0..=90.0),
+    ) {
+        let s = Scenario {
+            optics: OpticsInput {
+                shape: Some(shape),
+                sigma_out,
+                sigma_in,
+                pole_angle,
+                na: None,
+            },
+            ..Scenario::of(ALL[which])
+        };
+        let v = validate(&s);
+        match simulate(&s) {
+            Ok(out) => {
+                prop_assert!(v.is_empty());
+                prop_assert!(out.aerial.iter().all(|x| x.is_finite()));
+            }
+            Err(e) => prop_assert_eq!(e.len(), v.len()),
+        }
+    }
+}
+
+/// 비움, 범위 안의 값, 임의의 f64.
+fn optical(range: std::ops::RangeInclusive<f64>) -> impl Strategy<Value = Option<f64>> {
+    prop_oneof![
+        Just(None),
+        range.prop_map(Some),
+        proptest::num::f64::ANY.prop_map(Some),
+    ]
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(32))]
 
@@ -681,7 +1005,10 @@ proptest! {
         let s = Scenario {
             pitch_nm: Some(pitch),
             cd_nm: Some(cd),
-            optics: OpticsInput { na: Some(na) },
+            optics: OpticsInput {
+                na: Some(na),
+                ..Default::default()
+            },
             ..Scenario::of(ALL[which])
         };
         let v = validate(&s);
