@@ -1,7 +1,7 @@
-//! 광학 조건을 바꿨을 때의 검증: 조명 형태의 광원점, clear field, 방향별 해상 한계.
+//! 광학 조건을 바꿨을 때의 검증: 조명 형태의 광원점, clear field, 방향별 해상 한계, 디포커스.
 //! 규약 C-05(주파수와 퓨필 조건)와 C-08(광원).
 //!
-//! 뒤의 plan이 `defocus`, `quadrature`, `orders` 모듈을 더한다. 모든 테스트는 단언하기
+//! 뒤의 plan이 `quadrature`, `orders` 모듈을 더한다. 모든 테스트는 단언하기
 //! 전에 `support::summary::record`로 잰 값과 통과 기준을 남긴다.
 
 mod support;
@@ -387,6 +387,44 @@ mod clear_field {
         ));
         assert!(worst <= tol::CLEAR_FIELD_F32, "{worst:e}");
     }
+
+    /// 빈 마스크는 0차만 있고, 그 위상의 크기는 1이다.
+    #[test]
+    fn clear_field_is_one_at_the_defocus_ends_c05() {
+        let mut worst = 0.0f64;
+        for shape in SHAPES {
+            for defocus_nm in [-200.0, 200.0] {
+                let o = OpticalConditions {
+                    defocus_nm,
+                    ..shaped(shape)
+                };
+                let grids = [
+                    GridSpec::periodic(120.0, &O).unwrap(),
+                    GridSpec::periodic(1000.0, &O).unwrap(),
+                    GridSpec::isolated(&O).unwrap(),
+                ];
+                for grid in grids {
+                    let (rx, ry) = grid.repeats();
+                    let cell = (grid.lx_nm() / rx as f64, grid.ly_nm() / ry as f64);
+                    let mask = Mask::new(CLEAR, vec![], cell).unwrap();
+                    for count in [144, 768] {
+                        for v in image(&mask, &grid, &o, count) {
+                            worst = worst.max((f64::from(v) - 1.0).abs());
+                        }
+                    }
+                }
+            }
+        }
+        summary::record(Entry::at_most(
+            "optics.defocus_clear_field_f32",
+            "IMG-02",
+            "max |I - 1| at z = -200 and 200 nm, 6 shapes x 3 tiles x S 144/768",
+            worst,
+            tol::CLEAR_FIELD_F32,
+            "C-05: the defocus factor of the zero order has unit modulus",
+        ));
+        assert!(worst <= tol::CLEAR_FIELD_F32, "{worst:e}");
+    }
 }
 
 mod cutoff {
@@ -488,5 +526,392 @@ mod cutoff {
             assert!(below <= tol::CUTOFF_CONTRAST, "{name}: {below:e}");
             assert!(above > 1e-3, "{name}: {above:e}");
         }
+    }
+}
+
+mod defocus {
+    //! 디포커스 위상의 닫힌 식과 음성 대조. see docs/CONVENTIONS.md C-05.
+    //!
+    //! 닫힌 식의 위상은 이 모듈이 직접 쓴다. 엔진의 `defocus_phase`와 표를 부르지 않는다.
+    use super::*;
+    use litho_core::{PresetId, Scenario, mask_of};
+    use std::f64::consts::{PI, TAU};
+    use support::reference_f64 as rf;
+
+    const REQ: &str = "IMG-02";
+    const LAMBDA: f64 = 193.0;
+    const N_WATER: f64 = 1.44;
+    const NA: f64 = 1.35;
+    /// 음성 대조가 엔진과 벌어져야 하는 최소 차.
+    const REJECTED: f64 = 0.01;
+    /// 밝은 바탕, CD = P/2인 L/S의 0차와 1차 계수.
+    const A0: f64 = 0.5;
+    const A1: f64 = -1.0 / PI;
+
+    fn at(defocus_nm: f64) -> OpticalConditions {
+        OpticalConditions { defocus_nm, ..O }
+    }
+
+    /// 액침 굴절률을 넣은 정확식, `f`는 cycles/nm.
+    fn exact_phase(f: f64, z: f64) -> f64 {
+        TAU / LAMBDA * z * ((N_WATER * N_WATER - (LAMBDA * f).powi(2)).sqrt() - N_WATER)
+    }
+
+    /// 근축 근사. 음성 대조에만 쓴다.
+    fn paraxial_phase(f: f64, z: f64) -> f64 {
+        -PI * LAMBDA * z * f * f / N_WATER
+    }
+
+    fn point(fx: f64, w: f64) -> SourcePoint {
+        SourcePoint { fx, fy: 0.0, w }
+    }
+
+    /// 세로 L/S(CD = P/2)의 영상과 그 격자.
+    fn line_image(pitch: f64, sources: &[SourcePoint], z: f64) -> (GridSpec, Vec<f32>) {
+        let o = at(z);
+        let grid = GridSpec::periodic(pitch, &o).expect("grid");
+        let spectrum = mask_spectrum(&lines(pitch, true), &grid, &o);
+        let image = abbe_aerial(&spectrum, &grid, sources, &o);
+        (grid, image)
+    }
+
+    fn max_diff(a: &[f32], b: &[f32]) -> f64 {
+        assert_eq!(a.len(), b.len());
+        a.iter()
+            .zip(b)
+            .map(|(x, y)| f64::from((x - y).abs()))
+            .fold(0.0, f64::max)
+    }
+
+    /// 모든 픽셀에서 영상과 `predict(x)`의 최대 차.
+    fn against(grid: &GridSpec, image: &[f32], predict: impl Fn(f64) -> f64) -> f64 {
+        let (nx, l) = (grid.nx(), grid.lx_nm());
+        image
+            .iter()
+            .enumerate()
+            .map(|(i, &v)| {
+                let x = -l / 2.0 + ((i % nx) as f64 + 0.5) * l / nx as f64;
+                (f64::from(v) - predict(x)).abs()
+            })
+            .fold(0.0, f64::max)
+    }
+
+    const THREE_BEAM_PITCH: f64 = 160.0;
+
+    /// 축상 광원점 하나와 차수 0, +1, -1. `delta = φ(1/P) - φ(0)`.
+    fn three_beam(x: f64, delta: f64) -> f64 {
+        let c = (TAU * x / THREE_BEAM_PITCH).cos();
+        A0 * A0 + 4.0 * A0 * A1 * c * delta.cos() + 4.0 * A1 * A1 * c * c
+    }
+
+    /// 엔진의 축상 3광속 영상과, 주어진 위상 식이 예측한 영상의 최대 차.
+    fn three_beam_error(z: f64, phase: fn(f64, f64) -> f64) -> f64 {
+        let (grid, image) = line_image(THREE_BEAM_PITCH, &[point(0.0, 1.0)], z);
+        let delta = phase(1.0 / THREE_BEAM_PITCH, z) - phase(0.0, z);
+        against(&grid, &image, |x| three_beam(x, delta))
+    }
+
+    #[test]
+    fn an_on_axis_three_beam_image_follows_the_exact_phase_c05() {
+        for z in [50.0, 100.0, 200.0] {
+            let d = three_beam_error(z, exact_phase);
+            println!("three beam, z {z}: {d:e}");
+            summary::record(Entry::at_most(
+                &format!("optics.defocus_three_beam_z{z:.0}"),
+                REQ,
+                &format!("max |engine - closed form|, on-axis point, L/S 160 nm, z = {z} nm"),
+                d,
+                tol::F32_VS_F64,
+                "C-05: exact immersion phase between the orders 0 and +-1",
+            ));
+            assert!(d <= tol::F32_VS_F64, "z {z}: {d:e}");
+        }
+    }
+
+    #[test]
+    fn the_paraxial_phase_fails_the_three_beam_check_c05() {
+        for z in [50.0, 200.0] {
+            println!(
+                "paraxial three beam, z {z}: {:e}",
+                three_beam_error(z, paraxial_phase)
+            );
+        }
+        let d = three_beam_error(100.0, paraxial_phase);
+        println!("paraxial three beam, z 100: {d:e}");
+        summary::record(Entry::at_least(
+            "optics.defocus_three_beam_paraxial_z100",
+            REQ,
+            "negative control: max |engine - paraxial closed form|, L/S 160 nm, z = 100 nm",
+            d,
+            REJECTED,
+            "C-05: the paraxial phase must not pass the check",
+        ));
+        assert!(d > REJECTED, "the paraxial phase passes: {d:e}");
+    }
+
+    const OBLIQUE_PITCH: f64 = 100.0;
+    const OBLIQUE_Z: f64 = 100.0;
+
+    /// 광원점 σ = +0.8(x축)의 주파수.
+    fn oblique_source() -> f64 {
+        0.8 * NA / LAMBDA
+    }
+
+    /// 엔진의 비스듬한 2광속 영상과 닫힌 식의 최대 차. `sign`이 -1이면 부호를 뒤집은 식이다.
+    fn two_beam_error(sign: f64) -> f64 {
+        let s = oblique_source();
+        let (grid, image) = line_image(OBLIQUE_PITCH, &[point(s, 1.0)], OBLIQUE_Z);
+        let delta =
+            sign * (exact_phase(s, OBLIQUE_Z) - exact_phase(s - 1.0 / OBLIQUE_PITCH, OBLIQUE_Z));
+        against(&grid, &image, |x| {
+            A0 * A0 + A1 * A1 + 2.0 * A0 * A1 * (TAU * x / OBLIQUE_PITCH + delta).cos()
+        })
+    }
+
+    /// 1차 조화의 위상에서 읽은 영상의 x 위치(nm).
+    fn line_shift(z: f64) -> f64 {
+        let (grid, image) = line_image(OBLIQUE_PITCH, &[point(oblique_source(), 1.0)], z);
+        let (nx, l) = (grid.nx(), grid.lx_nm());
+        let (mut re, mut im) = (0.0f64, 0.0f64);
+        for (i, &v) in image[..nx].iter().enumerate() {
+            let x = -l / 2.0 + (i as f64 + 0.5) * l / nx as f64;
+            let (sin, cos) = (TAU * x / OBLIQUE_PITCH).sin_cos();
+            re += f64::from(v) * cos;
+            im -= f64::from(v) * sin;
+        }
+        -im.atan2(re) / TAU * OBLIQUE_PITCH
+    }
+
+    #[test]
+    fn an_oblique_two_beam_image_fixes_the_sign_c01_c05() {
+        let d = two_beam_error(1.0);
+        println!("oblique two beam: {d:e}");
+        summary::record(Entry::at_most(
+            "optics.defocus_two_beam_oblique",
+            REQ,
+            "max |engine - closed form|, source sigma +0.8, L/S 100 nm, z = 100 nm",
+            d,
+            tol::F32_VS_F64,
+            "C-01, C-05: the sign of the phase moves the image",
+        ));
+        assert!(d <= tol::F32_VS_F64, "{d:e}");
+
+        // +z에서 영상은 광원점의 주파수와 같은 방향(+x)으로 옮겨 간다.
+        let shift = line_shift(OBLIQUE_Z) - line_shift(0.0);
+        println!("oblique two beam shift: {shift} nm");
+        summary::record(Entry::report(
+            "optics.defocus_two_beam_shift_nm",
+            REQ,
+            "x shift of the image from z = 0 to 100 nm, source sigma +0.8, L/S 100 nm",
+            shift,
+            "C-05: +z moves the image toward the frequency of the source point",
+        ));
+        assert!(shift > 0.0, "{shift}");
+    }
+
+    #[test]
+    fn a_flipped_sign_fails_the_two_beam_check_c01_c05() {
+        let d = two_beam_error(-1.0);
+        println!("flipped sign two beam: {d:e}");
+        summary::record(Entry::at_least(
+            "optics.defocus_two_beam_flipped_sign",
+            REQ,
+            "negative control: max |engine - closed form of the flipped sign|, z = 100 nm",
+            d,
+            REJECTED,
+            "C-05: the opposite sign must not pass the check",
+        ));
+        assert!(d > REJECTED, "the flipped sign passes: {d:e}");
+    }
+
+    /// `φ(1/P) - φ(0) = -2π`가 되는 거리에서 축상 3광속 영상이 처음으로 돌아온다.
+    #[test]
+    fn the_image_repeats_at_the_talbot_distance_c05() {
+        let p = THREE_BEAM_PITCH;
+        let z_t = LAMBDA / (N_WATER - (N_WATER * N_WATER - (LAMBDA / p).powi(2)).sqrt());
+        let source = [point(0.0, 1.0)];
+        let (_, focus) = line_image(p, &source, 0.0);
+        let (_, repeated) = line_image(p, &source, z_t);
+        let (_, half) = line_image(p, &source, z_t / 2.0);
+        let (again, halfway) = (max_diff(&focus, &repeated), max_diff(&focus, &half));
+        println!("Talbot {z_t} nm: {again:e}, half of it: {halfway:e}");
+        summary::record(Entry::at_most(
+            "optics.defocus_talbot",
+            REQ,
+            "max |I(z_T) - I(0)|, on-axis point, L/S 160 nm, z_T about 295 nm",
+            again,
+            tol::F32_VS_F64,
+            "C-05: the orders gain a whole turn at z_T = lambda / (n - sqrt(n^2 - (lambda/P)^2))",
+        ));
+        summary::record(Entry::at_least(
+            "optics.defocus_talbot_half",
+            REQ,
+            "max |I(z_T / 2) - I(0)|",
+            halfway,
+            REJECTED,
+            "C-05: half way the image is not the focused one",
+        ));
+        assert!(again <= tol::F32_VS_F64, "{again:e}");
+        assert!(halfway > REJECTED, "{halfway:e}");
+    }
+
+    /// 광원점 ±1/(2P)이면 지나는 두 차수의 |f|가 같아 위상 차가 없다.
+    #[test]
+    fn a_matched_dipole_does_not_see_defocus_c05() {
+        let p = OBLIQUE_PITCH;
+        let sources = [point(0.5 / p, 0.5), point(-0.5 / p, 0.5)];
+        let (_, focus) = line_image(p, &sources, 0.0);
+        assert!(contrast(&focus) > 0.1, "a flat image would prove nothing");
+        let mut worst = 0.0f64;
+        for z in [-200.0, 100.0, 200.0] {
+            let (_, image) = line_image(p, &sources, z);
+            worst = worst.max(max_diff(&focus, &image));
+        }
+        println!("matched dipole: {worst:e}");
+        summary::record(Entry::at_most(
+            "optics.defocus_matched_dipole",
+            REQ,
+            "max |I(z) - I(0)|, source +-1/(2P), L/S 100 nm, z = -200, 100, 200 nm",
+            worst,
+            tol::SYMMETRY_ABS,
+            "C-05: both orders that pass have the same |f|",
+        ));
+        assert!(worst <= tol::SYMMETRY_ABS, "{worst:e}");
+    }
+
+    fn mask_at(preset: PresetId, pitch: Option<f64>) -> Mask {
+        mask_of(&Scenario {
+            pitch_nm: pitch,
+            ..Scenario::of(preset)
+        })
+        .expect("a preset mask")
+    }
+
+    /// 실수 마스크와 점대칭 광원에서는 `I(z) = I(-z)`다. L 형상은 마스크에 대칭이 없다.
+    #[test]
+    fn opposite_defocus_gives_the_same_image_c05() {
+        let mask = mask_at(PresetId::LShape, None);
+        let grid = GridSpec::isolated(&O).expect("grid");
+        let (mut worst, mut least) = (0.0f64, f64::MAX);
+        for shape in SHAPES {
+            let solve = |z: f64| {
+                let o = OpticalConditions {
+                    defocus_nm: z,
+                    ..shaped(shape)
+                };
+                image(&mask, &grid, &o, 144)
+            };
+            let (plus, minus) = (solve(150.0), solve(-150.0));
+            worst = worst.max(max_diff(&plus, &minus));
+            least = least.min(max_diff(&plus, &solve(0.0)));
+        }
+        println!("z symmetry: {worst:e}, smallest change from focus: {least:e}");
+        summary::record(Entry::at_most(
+            "optics.defocus_z_symmetry",
+            REQ,
+            "max |I(+150 nm) - I(-150 nm)|, L shape, 6 shapes, S 144",
+            worst,
+            tol::SYMMETRY_ABS,
+            "C-05: real mask and point-symmetric source",
+        ));
+        assert!(worst <= tol::SYMMETRY_ABS, "{worst:e}");
+        assert!(least > REJECTED, "defocus changed nothing: {least:e}");
+    }
+
+    /// FFT 없이 직접 합한 f64 기준과 같은 광원점에서 비교한다.
+    #[test]
+    fn the_engine_matches_the_f64_direct_sum_c05() {
+        // (이름, 프리셋, 피치, 광원점 수)
+        let cases = [
+            ("dense", PresetId::DenseLs, Some(120.0), 768),
+            ("contact", PresetId::ContactArray, Some(120.0), 768),
+            ("line_end", PresetId::LineEnd, None, 144),
+        ];
+        const OFFSETS: [isize; 8] = [-7, -4, -2, -1, 0, 1, 3, 6];
+        let mut failures = Vec::new();
+        for (name, preset, pitch, count) in cases {
+            let mask = mask_at(preset, pitch);
+            let grid = match pitch {
+                Some(p) => GridSpec::periodic(p, &O).expect("grid"),
+                None => GridSpec::isolated(&O).expect("grid"),
+            };
+            let cell = mask.cell_nm();
+            let reference = rf::RefMask {
+                background: mask.background().re,
+                rects: mask
+                    .rects()
+                    .iter()
+                    .map(|r| rf::RefRect {
+                        x0: r.x0,
+                        y0: r.y0,
+                        x1: r.x1,
+                        y1: r.y1,
+                        value: r.value.re,
+                    })
+                    .collect(),
+                cell,
+            };
+            let (nx, ny) = (grid.nx(), grid.ny());
+            let pixels: Vec<(usize, usize)> = OFFSETS
+                .iter()
+                .flat_map(|&dy| {
+                    OFFSETS.iter().map(move |&dx| {
+                        (
+                            (nx / 2).wrapping_add_signed(dx),
+                            (ny / 2).wrapping_add_signed(dy),
+                        )
+                    })
+                })
+                .collect();
+            let centre = |i: usize, l: f64, n: usize| -l / 2.0 + (i as f64 + 0.5) * l / n as f64;
+            let points: Vec<(f64, f64)> = pixels
+                .iter()
+                .map(|&(ix, iy)| (centre(ix, grid.lx_nm(), nx), centre(iy, grid.ly_nm(), ny)))
+                .collect();
+            let mut worst = 0.0f64;
+            for shape in [SourceShape::DipoleX, SourceShape::Conventional] {
+                for z in [-200.0, 120.0] {
+                    let o = OpticalConditions {
+                        defocus_nm: z,
+                        ..shaped(shape)
+                    };
+                    let sources = source_points(&o, count);
+                    let spectrum = mask_spectrum(&mask, &grid, &o);
+                    let engine = abbe_aerial(&spectrum, &grid, &sources, &o);
+                    let src: Vec<rf::Src> = sources
+                        .iter()
+                        .map(|s| rf::Src {
+                            fx: s.fx,
+                            fy: s.fy,
+                            w: s.w,
+                        })
+                        .collect();
+                    let optics = rf::Optics {
+                        defocus_nm: z,
+                        ..rf::Optics::ICCAD13
+                    };
+                    let want = rf::aerial_at(&reference, &optics, &src, &points);
+                    for (&(ix, iy), v) in pixels.iter().zip(&want) {
+                        worst = worst.max((f64::from(engine[iy * nx + ix]) - v).abs());
+                    }
+                }
+            }
+            println!("f64 direct sum, {name}: {worst:e}");
+            summary::record(Entry::at_most(
+                &format!("optics.defocus_f64_{name}"),
+                REQ,
+                &format!(
+                    "max |f32 engine - f64 direct sum|, {name}, S {count}, dipole X and \
+                     conventional, z = -200 and 120 nm"
+                ),
+                worst,
+                tol::F32_VS_F64,
+                "C-05: the whole path with its own phase formula and no FFT",
+            ));
+            if worst > tol::F32_VS_F64 {
+                failures.push(format!("{name}: {worst:e}"));
+            }
+        }
+        assert!(failures.is_empty(), "{failures:?}");
     }
 }

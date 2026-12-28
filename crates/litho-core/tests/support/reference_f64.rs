@@ -8,6 +8,10 @@
 //! I(x) = sum_s w_s |sum_m a_m P(f_m + s) exp(+2 pi i f_m . x)|^2 / sum_s w_s P(s)
 //! ```
 //!
+//! With defocus the pupil is `P(f) = exp(i phi(|f|^2))` inside `|f| <= NA/lambda`
+//! (C-05). The phase is evaluated for every `f_m + s` here, in a rationalized form
+//! that is not the engine's expression and without its table.
+//!
 //! evaluated at explicit sample coordinates, so pixel-centre phases never
 //! enter. The mask coefficients come from the edge-difference form
 //! `(e^{-i w x0} - e^{-i w x1}) / (i w C)`, which is not the engine's `sinc` form.
@@ -21,20 +25,37 @@ pub struct Optics {
     pub na: f64,
     pub sigma_in: f64,
     pub sigma_out: f64,
+    /// Defocus in nm, positive with the wafer beyond focus along the light.
+    pub defocus_nm: f64,
+    /// Index of the immersion liquid.
+    pub immersion_n: f64,
 }
 
 impl Optics {
-    /// 193 nm immersion, NA 1.35, annular 0.7 / 0.9 (D-10).
+    /// 193 nm immersion (n = 1.44), NA 1.35, annular 0.7 / 0.9, in focus (D-10).
     pub const ICCAD13: Optics = Optics {
         lambda_nm: 193.0,
         na: 1.35,
         sigma_in: 0.7,
         sigma_out: 0.9,
+        defocus_nm: 0.0,
+        immersion_n: 1.44,
     };
 
     /// Pupil cutoff NA / lambda in cycles per nm.
     pub fn pupil_radius(&self) -> f64 {
         self.na / self.lambda_nm
+    }
+
+    /// `exp(i phi)` of a frequency with `|f|^2 = f2`, as `(re, im)`.
+    ///
+    /// `phi = (2 pi z / lambda) (sqrt(n^2 - lambda^2 f2) - n)`, written here as
+    /// `-2 pi z lambda f2 / (sqrt(n^2 - lambda^2 f2) + n)`.
+    fn defocus_factor(&self, f2: f64) -> (f64, f64) {
+        let n = self.immersion_n;
+        let root = (n * n - self.lambda_nm * self.lambda_nm * f2).sqrt();
+        let phi = -TAU * self.defocus_nm * self.lambda_nm * f2 / (root + n);
+        (phi.cos(), phi.sin())
     }
 }
 
@@ -193,7 +214,13 @@ pub fn aerial_at(
     let mut denom = 0.0;
     let mut e_re = vec![0.0; np];
     let mut e_im = vec![0.0; np];
+    // `harmonics` keeps only what a source inside `sigma_out` can see.
+    let reach2 = rp2 * optics.sigma_out.powi(2) * (1.0 + 1e-9);
     for s in sources {
+        assert!(
+            s.fx * s.fx + s.fy * s.fy <= reach2,
+            "a source point lies outside sigma_out"
+        );
         if s.fx * s.fx + s.fy * s.fy <= rp2 {
             denom += s.w;
         }
@@ -201,10 +228,22 @@ pub fn aerial_at(
         e_im.fill(0.0);
         for (h, hv) in hs.iter().enumerate() {
             let (dx, dy) = (hv.fx + s.fx, hv.fy + s.fy);
-            if dx * dx + dy * dy <= rp2 {
+            let f2 = dx * dx + dy * dy;
+            if f2 > rp2 {
+                continue;
+            }
+            // In focus the pupil is 1 and nothing is multiplied.
+            if optics.defocus_nm == 0.0 {
                 for p in 0..np {
                     e_re[p] += term_re[h * np + p];
                     e_im[p] += term_im[h * np + p];
+                }
+            } else {
+                let phase = optics.defocus_factor(f2);
+                for p in 0..np {
+                    let t = cmul((term_re[h * np + p], term_im[h * np + p]), phase);
+                    e_re[p] += t.0;
+                    e_im[p] += t.1;
                 }
             }
         }
@@ -222,7 +261,7 @@ pub fn aerial_at(
 
 /// Area of the intersection of two discs of radii `r` and `big_r` whose
 /// centres are `d` apart.
-fn lens(r: f64, big_r: f64, d: f64) -> f64 {
+pub fn lens(r: f64, big_r: f64, d: f64) -> f64 {
     if d >= r + big_r {
         return 0.0;
     }
