@@ -1,7 +1,9 @@
 //! Optical conditions of the exposure tool. see docs/CONVENTIONS.md C-08
 //!
-//! In Phase 1 every optical value originates from [`OpticalConditions::ICCAD13`]
-//! (D-10): 193 nm immersion (n = 1.44), NA 1.35, annular 0.7/0.9, in focus, 4x reduction.
+//! A scenario chooses the shape, sigmas, pole angle, NA, defocus and dose; what it leaves
+//! out comes from [`OpticalConditions::ICCAD13`] (D-10): annular 0.7/0.9, NA 1.35, in
+//! focus, dose 1.0. The wavelength (193 nm), the immersion index (1.44) and the 4x
+//! reduction are always the ones given there.
 
 pub mod orders;
 pub mod pupil;
@@ -38,14 +40,14 @@ pub struct OpticalConditions {
     pub defocus_nm: f64,
     /// Refractive index of the immersion liquid, the medium of the focal plane.
     pub immersion_n: f64,
-    /// Relative dose (1.0 in Phase 1).
+    /// Relative dose. It does not enter the image; it moves the threshold line (C-14).
     pub dose: f64,
     /// Reduction factor mask -> wafer.
     pub magnification: f64,
 }
 
 impl OpticalConditions {
-    /// The ICCAD-13 reference condition used throughout Phase 1.
+    /// The ICCAD-13 reference condition: the default of every optical value.
     pub const ICCAD13: Self = Self {
         lambda_nm: 193.0,
         na: 1.35,
