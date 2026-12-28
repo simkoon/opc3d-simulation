@@ -64,7 +64,8 @@ pub struct SourcePoint {
 
 /// Masks that do not vary along y: dense lines and spaces and the isolated line.
 ///
-/// Largest error 2.2e-3: dense L/S pitch 152, conventional 0.95, NA 1.35, in focus.
+/// Largest error 2.2e-3: dense L/S pitch 152, conventional 0.95, NA 1.35, in focus. A wide
+/// disc converges slowly: the same condition gave 3.6e-3 against twice the reference count.
 pub const SOURCES_LINE: usize = 6144;
 /// Contact arrays with a pitch up to [`CONTACT_FINE_PITCH_MAX_NM`].
 ///
