@@ -120,6 +120,14 @@ export function CheckIcon() {
   );
 }
 
+export function CloseIcon() {
+  return (
+    <LineIcon className="shrink-0">
+      <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
+    </LineIcon>
+  );
+}
+
 /** 색만으로 전달하지 않도록 오류 문장 앞에 붙는 경고 아이콘 */
 export function WarningIcon() {
   return (

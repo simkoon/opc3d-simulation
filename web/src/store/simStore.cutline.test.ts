@@ -6,6 +6,7 @@ import type {
   CutData,
   CutPosition,
   Meta,
+  OpticsInfo,
   PresetInfo,
   WorkerRequest,
   WorkerResponse,
@@ -80,6 +81,11 @@ function ok(cut: CutData, meta = metaFor(120)): ComputeResult {
   };
 }
 
+const optics: OpticsInfo = {
+  default_shape: "annular",
+  shapes: [{ id: "annular", group: "annular", controls: [] }],
+};
+
 const state = () => useSimStore.getState();
 
 afterEach(() => {
@@ -96,9 +102,9 @@ function boot() {
     return w;
   });
   const w = workers[0];
-  const optics = { shapes: [], default_shape: "annular" as const };
   w.emit({ type: "ready", version: "t", catalog, optics });
-  w.emit({ type: "result", seq: 1, result: ok(cutData(at(0))) });
+  const [{ seq }] = computes(w);
+  w.emit({ type: "result", seq, result: ok(cutData(at(0))) });
   const sent = () => w.posted.slice(1);
   return { w, sent };
 }
@@ -122,7 +128,6 @@ describe("simStore 컷라인", () => {
       return w;
     });
     state().setViewMode("full");
-    const optics = { shapes: [], default_shape: "annular" as const };
     workers[0].emit({ type: "ready", version: "t", catalog, optics });
     expect(workers[0].posted).toEqual([
       {

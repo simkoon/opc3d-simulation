@@ -20,6 +20,7 @@ import {
   useViolationMessage,
 } from "./ui/ErrorText";
 import { Heatmap } from "./ui/Heatmap";
+import { LinkNotice } from "./ui/LinkNotice";
 import { OpticsControls } from "./ui/OpticsControls";
 import { PlotInteraction, PlotMarks } from "./ui/PlotInteraction";
 import { MaskFacts, PlotPanel, TileBoundary } from "./ui/PlotPanel";
@@ -27,6 +28,7 @@ import { PresetPicker } from "./ui/PresetPicker";
 import { ProcessRail } from "./ui/ProcessRail";
 import { PupilView } from "./ui/PupilView";
 import { PROCESS_STEPS, type StepId, stepOfRegion } from "./ui/processSteps";
+import { ShareLink } from "./ui/ShareLink";
 import { Stats } from "./ui/Stats";
 import { StatusChip } from "./ui/StatusChip";
 import { VerifiedBadge } from "./ui/VerifiedBadge";
@@ -35,6 +37,8 @@ import { ViewToolbar } from "./ui/ViewToolbar";
 export function App() {
   // 지금 보는 단계. 화면의 상태일 뿐이라 스토어에 두지 않고 링크에도 싣지 않는다.
   const [step, setStep] = useState<StepId>("aerial");
+  // 링크 복사의 결과. 아래의 알림 문단이 읽는다.
+  const [shared, setShared] = useState("");
   // 포커스가 들어간 영역이 지금 보는 단계다. focusin은 위로 올라와 문서에서 한 번에 받는다.
   useEffect(() => {
     const onFocusIn = (e: FocusEvent) => {
@@ -111,15 +115,23 @@ export function App() {
               {t("app.subtitle")}
             </p>
           </div>
-          <VerifiedBadge />
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <ShareLink onAnnounce={setShared} />
+            <VerifiedBadge />
+          </div>
         </div>
       </header>
 
       <ProcessRail steps={PROCESS_STEPS} current={step} onSelect={setStep} />
 
+      {/* 문단은 통째로 읽는 영역(atomic)이 아니라 바뀐 조각만 읽힌다. 복사 결과가 나타나고 사라져도
+          완료 문장은 다시 읽히지 않는다. */}
       <p aria-live="polite" className="sr-only">
-        {announcement}
+        <span>{announcement}</span>
+        <span>{shared}</span>
       </p>
+
+      <LinkNotice />
 
       {/* 반응형(UI-SPEC): 1280px 이상은 사이드바 320px + 본문, 900~1279px은 사이드바가 본문 위의 두 열
           (왼쪽 패턴 선택과 치수, 오른쪽 광학), 900px 미만은 한 열. 페이지는 최대 1440px에 가운데 정렬이다. */}

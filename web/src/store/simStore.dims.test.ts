@@ -144,7 +144,8 @@ function boot() {
   });
   const w = workers[0];
   w.emit({ type: "ready", version: "t", catalog, optics });
-  w.emit({ type: "result", seq: 1, result: ok(0.1) });
+  const { seq } = computeOf(w.posted.at(-1));
+  w.emit({ type: "result", seq, result: ok(0.1) });
   return w;
 }
 
@@ -498,7 +499,7 @@ describe("simStore 컷라인", () => {
     expect(state().cutline).toBeNull();
     workers[0].emit({ type: "ready", version: "t", catalog, optics });
     expect(state().cutline).toEqual(first);
-    // ready는 새 요청을 만들지 않는다.
+    // 첫 ready에 계산이 하나 나간다. 컷라인 자리는 비워 보내고 워커가 처음 자리를 쓴다.
     expect(workers[0].posted).toHaveLength(1);
     expect(requestOf(workers[0])).toMatchObject({ cut: null, viewMode: "roi" });
   });

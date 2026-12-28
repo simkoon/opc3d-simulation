@@ -8,6 +8,24 @@ export const ko = {
   "app.verified.tooltip":
     "해석해와 OPC Studio 기준 데이터로 결상 계산을 자동 검증합니다.",
   "app.verified.new_tab": "(새 탭에서 열림)",
+  // 링크 공유
+  "share.copy": "링크 복사",
+  "share.copied": "복사했습니다",
+  "share.copied_sr": "지금 화면의 링크를 복사했습니다.",
+  "share.failed":
+    "자동으로 복사하지 못했습니다. 아래 주소를 직접 복사해 주세요.",
+  "share.url_aria": "지금 화면의 주소",
+  "share.unavailable":
+    "계산할 수 없는 값이 있어 링크를 만들지 않았습니다. 경고가 붙은 값을 고친 뒤 다시 눌러 주세요.",
+  "link.unreadable":
+    "링크를 읽을 수 없어 기본값으로 열었습니다. 주소가 중간에 잘리지 않았는지 확인해 주세요.",
+  "link.newer":
+    "더 새로운 버전에서 만든 링크라 기본값으로 열었습니다. 페이지를 새로고침한 뒤 다시 열어 주세요.",
+  "link.invalid":
+    "링크에 계산할 수 없는 값이 있습니다. 경고가 붙은 값을 고치거나 기본값으로 여세요.",
+  "link.open_default": "기본값으로 열기",
+  "link.ignored": "링크에 이 앱이 모르는 항목이 있어 빼고 열었습니다.",
+  "notice.close": "알림 닫기",
   // 공정 단계 띠
   "rail.aria": "공정 단계",
   "rail.source": "광원",

@@ -29,6 +29,7 @@ import type {
 import { clampCut, cutRange } from "../render/cutline";
 import { type Cursor, cursorInView } from "../render/sample";
 import { computeView, type View, type ViewMode } from "../render/view";
+import { type LinkRead, readUrl } from "../state/url";
 
 export type SimStatus =
   | "engine-loading"
@@ -64,6 +65,11 @@ export const FINAL_AFTER_KEY_MS = 200;
 
 type FocusedPlot = "mask" | "aerial" | "cutline" | null;
 
+/**
+ * 링크로 열 때의 알림. invalid는 링크로 연 첫 결과가 위반이다. 주소의 글자는 상태에 넣지 않는다.
+ */
+export type LinkNoticeKind = "unreadable" | "newer" | "invalid" | "ignored";
+
 interface SimState {
   status: SimStatus;
   // 코어의 preset_catalog(). 슬라이더 범위와 기본값의 출처다(D-07). 엔진이 준비되기 전에는 null.
@@ -80,6 +86,15 @@ interface SimState {
   showComputing: boolean;
   // 다음 요청(이미 보냈으면 마지막 요청)에 담는 등급.
   quality: Quality;
+  // 슬라이더를 포인터로 잡고 있다.
+  sliding: boolean;
+  // 링크의 알림. 닫을 때까지 남는다.
+  linkNotice: LinkNoticeKind | null;
+  // 읽을 수 없었던 링크라 사용자가 값, 컷라인, 표시 영역을 바꾸기 전까지 주소를 다시 쓰지 않는다.
+  linkHeld: boolean;
+  closeLinkNotice: () => void;
+  /** 모두 코어의 기본값으로 되돌려 계산하고 알림을 닫는다. */
+  openDefault: () => void;
   // 지금 그려진 결과의 등급(코어의 meta.quality). 결과가 아직 없으면 null.
   resultQuality: Quality | null;
   // 마지막 요청의 답으로 그려진 영상(imageKey). 그 뒤에 도즈만 바꿨으면 영상은 여전히 같다.
@@ -138,6 +153,9 @@ const initialState = {
   opticsInfo: null as OpticsInfo | null,
   showComputing: false,
   quality: "final" as Quality,
+  sliding: false,
+  linkNotice: null as LinkNoticeKind | null,
+  linkHeld: false,
   resultQuality: null as Quality | null,
   drawnImage: null as string | null,
   scenario: { preset: "dense_ls" } as Scenario,
@@ -187,8 +205,6 @@ function statusAfterRequest(status: SimStatus): SimStatus {
 
 // 미리보기에서 최종으로 가는 규칙. 지켜야 할 것은 하나다: 기다리는 요청도 타이머도 눌린 포인터도
 // 없는데 화면이 미리보기인 상태를 남기지 않는다.
-// 눌린 포인터가 있는가. 화면에 그릴 값이 아니라서 상태에 넣지 않는다.
-let sliding = false;
 let finalTimer: ReturnType<typeof setTimeout> | null = null;
 
 function clearFinalTimer(): void {
@@ -200,7 +216,7 @@ function clearFinalTimer(): void {
 function qualityFor(mode: ValueMode): Quality {
   clearFinalTimer();
   if (mode === "final") return "final";
-  if (!sliding) {
+  if (!useSimStore.getState().sliding) {
     finalTimer = setTimeout(() => {
       finalTimer = null;
       requestFinal();
@@ -395,6 +411,26 @@ export const useSimStore = create<SimState>()((set, get) => ({
       aerialSample: null,
     });
   },
+  closeLinkNotice: () => set({ linkNotice: null }),
+  openDefault: () => {
+    const quality = qualityFor("final");
+    set((s) => {
+      const preset = s.catalog?.[0]?.id ?? initialState.scenario.preset;
+      return {
+        scenario: { preset },
+        cutline: firstCut(s.catalog, preset),
+        viewMode: "roi" as const,
+        shapeMemory: {},
+        lastEditedField: null,
+        cursor: null,
+        aerialSample: null,
+        linkNotice: null,
+        quality,
+        status: statusAfterRequest(s.status),
+      };
+    });
+    armComputingTimer();
+  },
   setCursor: (cursor) =>
     set(cursor ? { cursor } : { cursor, aerialSample: null }),
   setFocusedPlot: (focusedPlot) => set({ focusedPlot }),
@@ -450,13 +486,13 @@ export const useSimStore = create<SimState>()((set, get) => ({
     armComputingTimer();
   },
   beginSlide: () => {
-    sliding = true;
     clearFinalTimer();
+    set({ sliding: true });
   },
   settle: () => {
     // lostpointercapture와 pointercancel이 이어 와도 한 번만 한다.
-    if (!sliding) return;
-    sliding = false;
+    if (!get().sliding) return;
+    set({ sliding: false });
     requestFinal();
   },
   setShape: (shape) => {
@@ -563,13 +599,70 @@ export function useView(): View | null {
   return useMemo(() => selectView({ meta, viewMode }), [meta, viewMode]);
 }
 
+let client: ComputeClient | null = null;
+let unsubscribeStore: (() => void) | null = null;
+
+// 첫 계산을 청했는가. 그 전에는 스토어에서 아무 요청도 나가지 않는다.
+let started = false;
+// startEngine이 받은 주소의 쿼리. 첫 ready에서 한 번만 읽는다.
+let linkSearch = "";
+// 주소의 모르는 키와 값. 주소를 다시 쓸 때만 쓰고 화면에는 넘기지 않는다(T-02-18).
+let linkExtra: [string, string][] = [];
+// 링크의 값으로 청한 계산의 결과를 기다린다. 그 사이에 사용자가 값을 바꾸면 거짓이 된다.
+let linkPending = false;
+
+export const getLinkExtra = (): [string, string][] => linkExtra;
+
+/** 주소에서 읽은 상태를 화면에 둘 것인가 */
+const isRestored = ({ status }: LinkRead): boolean =>
+  status === "ok" || status === "ignored";
+
+/**
+ * 첫 ready: 카탈로그를 받고, 주소를 읽어 시나리오, 컷라인, 표시 영역을 채운 뒤 최종 계산을 한 번
+ * 청한다. 스토어가 스스로 청하는 것은 이때뿐이다.
+ */
+function start(catalog: PresetInfo[], opticsInfo: OpticsInfo): void {
+  const link = readUrl(linkSearch, { presets: catalog, optics: opticsInfo });
+  const restored = isRestored(link);
+  linkExtra = link.extra;
+  linkPending = restored;
+  const before = useSimStore.getState();
+  const scenario = restored ? link.state.scenario : before.scenario;
+  const viewMode = restored ? link.state.viewMode : before.viewMode;
+  // 사용자나 링크가 정한 컷라인
+  const chosen = restored ? link.state.cutline : before.cutline;
+  const cutline = chosen ?? firstCut(catalog, scenario.preset);
+  useSimStore.setState({
+    catalog,
+    opticsInfo,
+    scenario,
+    viewMode,
+    cutline,
+    linkNotice:
+      link.status === "ok" || link.status === "none" ? null : link.status,
+    linkHeld: link.status === "unreadable" || link.status === "newer",
+    status: "computing-first",
+  });
+  client?.request({
+    scenario,
+    // 정한 자리가 없고 관심 영역이면 비워 보낸다. 워커가 같은 처음 자리를 쓴다.
+    cut: chosen ?? (viewMode === "roi" ? null : cutline),
+    viewMode,
+  });
+  started = true;
+}
+
 function onClientEvent(e: ClientEvent): void {
   switch (e.type) {
     case "ready":
+      if (!started) {
+        start(e.catalog, e.optics);
+        return;
+      }
+      // 다시 만든 워커. 마지막 계산은 ComputeClient가 다시 보낸다.
       useSimStore.setState((s) => ({
         catalog: e.catalog,
         opticsInfo: e.optics,
-        cutline: s.cutline ?? firstCut(e.catalog, s.scenario.preset),
         ...(s.status === "engine-loading"
           ? { status: "computing-first" as const }
           : {}),
@@ -578,6 +671,8 @@ function onClientEvent(e: ClientEvent): void {
     case "result": {
       clearComputingTimer();
       const r = e.result;
+      const fromLink = linkPending;
+      linkPending = false;
       if (r.ok) {
         aerialData = r.aerial;
         maskData = r.mask ?? null;
@@ -603,7 +698,7 @@ function onClientEvent(e: ClientEvent): void {
         // 끄는 중에 죽은 엔진을 다시 불러온 경우가 그렇다.
         else if (
           r.meta.quality === "preview" &&
-          !sliding &&
+          !useSimStore.getState().sliding &&
           finalTimer === null
         ) {
           requestFinal();
@@ -614,6 +709,7 @@ function onClientEvent(e: ClientEvent): void {
           status: "not-computed",
           showComputing: false,
           violations: r.violations,
+          ...(fromLink ? { linkNotice: "invalid" as const } : {}),
         });
       }
       return;
@@ -646,16 +742,33 @@ function onClientEvent(e: ClientEvent): void {
   }
 }
 
-let client: ComputeClient | null = null;
-let unsubscribeStore: (() => void) | null = null;
-
-/** 클라이언트를 만들고 현재 시나리오를 요청한다. 시나리오가 바뀌면 다시 요청한다. */
-export function startEngine(factory?: WorkerFactory): ComputeClient {
+/**
+ * 클라이언트를 만든다. 첫 계산은 엔진이 준비되면 `search`(주소의 쿼리)를 읽어 청하고, 그 뒤에는
+ * 시나리오가 바뀌면 다시 청한다.
+ */
+export function startEngine(
+  factory?: WorkerFactory,
+  search = "",
+): ComputeClient {
   if (client) return client;
+  linkSearch = search;
   const c = new ComputeClient(factory);
   client = c;
   c.subscribe(onClientEvent);
   unsubscribeStore = useSimStore.subscribe((s, prev) => {
+    if (!started) return;
+    // 값을 바꾸면 그 뒤의 위반은 링크의 것이 아니다.
+    if (s.scenario !== prev.scenario) linkPending = false;
+    // 결과를 받으며 당긴 컷라인은 사용자가 바꾼 것이 아니다.
+    if (
+      prev.linkHeld &&
+      s.linkHeld &&
+      (s.scenario !== prev.scenario ||
+        s.viewMode !== prev.viewMode ||
+        (s.cutline !== prev.cutline && s.resultVersion === prev.resultVersion))
+    ) {
+      useSimStore.setState({ linkHeld: false });
+    }
     // 값이 바뀌면 다시 요청한다. 값은 같고 미리보기에서 최종으로 올릴 때도 요청한다.
     const upgraded =
       s.quality === "final" && prev.quality === "preview" && !finalIsDrawn(s);
@@ -669,9 +782,6 @@ export function startEngine(factory?: WorkerFactory): ComputeClient {
     } else if (
       s.cutline &&
       (s.cutline !== prev.cutline || s.viewMode !== prev.viewMode) &&
-      // 카탈로그가 처음 자리를 채운 것은 보낼 것이 없다. 워커가 같은 자리를 쓴다. 그 전에 표시
-      // 영역을 바꿨으면 기다리는 계산에 실어야 한다.
-      !(prev.cutline === null && s.viewMode === "roi") &&
       // 결과를 받으며 당긴 자리가 그 결과에 실려 온 표본의 것이면 다시 읽지 않는다.
       !(s.resultVersion !== prev.resultVersion && cutIsDrawn(s))
     ) {
@@ -688,8 +798,6 @@ export function startEngine(factory?: WorkerFactory): ComputeClient {
       c.sample(s.cursor.xNm, s.cursor.yNm, s.cutline);
     }
   });
-  const { scenario, cutline, viewMode } = useSimStore.getState();
-  c.request({ scenario, cut: cutline, viewMode });
   return c;
 }
 
@@ -700,20 +808,28 @@ export function retryEngine(): void {
   client.retry();
 }
 
+function forgetStart(): void {
+  started = false;
+  linkPending = false;
+  linkSearch = "";
+  linkExtra = [];
+}
+
 export function stopEngine(): void {
   clearComputingTimer();
   clearFinalTimer();
-  sliding = false;
   unsubscribeStore?.();
   unsubscribeStore = null;
   client?.dispose();
   client = null;
+  forgetStart();
+  useSimStore.setState({ sliding: false });
 }
 
 export function resetSimStore(): void {
   clearComputingTimer();
   clearFinalTimer();
-  sliding = false;
+  forgetStart();
   aerialData = null;
   maskData = null;
   cutData = null;

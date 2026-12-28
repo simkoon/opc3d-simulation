@@ -5,7 +5,9 @@ import type {
   ComputeRequest,
   ComputeResult,
   Meta,
+  OpticsInfo,
   PresetId,
+  PresetInfo,
   Quality,
   Scenario,
   WorkerRequest,
@@ -75,15 +77,31 @@ function fakeCore(req: ComputeRequest): ComputeResult {
     ok: true,
     aerial: new Float32Array([center]),
     stats: { min: 0, max: center, center },
-    meta: { preset: req.scenario.preset, quality } as unknown as Meta,
+    // 컷라인을 표시 영역에 두는 데 쓰는 항목까지 담는다.
+    meta: {
+      preset: req.scenario.preset,
+      quality,
+      tile_nm: [1920, 1920],
+      anchor_nm: [0, 0],
+      boundary: "periodic",
+      dims: { pitch_nm: 120, cd_nm: 60, gap_nm: null },
+    } as unknown as Meta,
   };
 }
 
-const optics = { shapes: [], default_shape: "annular" as const };
+const catalog = (["dense_ls", "l_shape", "line_end"] as const).map((id) => ({
+  id,
+  controls: [],
+  cut: { orientation: "horizontal", position_nm: 0 },
+})) as unknown as PresetInfo[];
+const optics: OpticsInfo = {
+  default_shape: "annular",
+  shapes: [{ id: "annular", group: "annular", controls: [] }],
+};
 const ready: WorkerResponse = {
   type: "ready",
   version: "t",
-  catalog: [],
+  catalog,
   optics,
 };
 
