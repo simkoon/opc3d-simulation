@@ -80,44 +80,118 @@ afterEach(() => {
   resetSimStore();
 });
 
-describe("ComputeClient: 최신 우선", () => {
-  it("seq 1, 2를 보낸 뒤 응답이 2, 1 순서로 오면 구독자는 seq 2의 결과만 받는다", () => {
-    const { workers, factory } = makeFactory();
-    const client = new ComputeClient(factory);
-    const events: ClientEvent[] = [];
-    client.subscribe((e) => events.push(e));
-    const w = workers[0];
-    w.emit({ type: "ready", version: "t", catalog: [], optics });
+/** ready까지 끝난 첫 워커의 클라이언트와, 받은 이벤트의 기록. */
+function boot() {
+  const { workers, factory } = makeFactory();
+  const client = new ComputeClient(factory);
+  const events: ClientEvent[] = [];
+  client.subscribe((e) => events.push(e));
+  workers[0].emit({ type: "ready", version: "t", catalog: [], optics });
+  const results = () => events.filter((e) => e.type === "result");
+  return { workers, client, events, results };
+}
 
+/** 프리셋만 다른 성공 결과. */
+function okFor(preset: Meta["preset"], center: number): ComputeResult {
+  return { ...okResult(center), meta: { preset } as unknown as Meta };
+}
+
+describe("ComputeClient: 한 번에 하나", () => {
+  it("요청 셋을 연달아 보내면 첫째만 나가고, 첫 응답 뒤에 셋째가 나간다", () => {
+    const { workers, client } = boot();
+    const w = workers[0];
     client.request({ preset: "dense_ls" });
     client.request({ preset: "dense_ls", pitch_nm: 130 });
-    expect(w.posted.map((m) => m.seq)).toEqual([1, 2]);
+    client.request({ preset: "dense_ls", pitch_nm: 140 });
+    expect(w.posted.map((m) => m.seq)).toEqual([1]);
 
-    w.emit({ type: "result", seq: 2, result: okResult(0.2) });
     w.emit({ type: "result", seq: 1, result: okResult(0.1) });
-
-    const results = events.filter((e) => e.type === "result");
-    expect(results).toHaveLength(1);
-    expect(results[0]).toMatchObject({
-      type: "result",
-      result: { stats: { center: 0.2 } },
-    });
+    expect(w.posted.map((m) => m.seq)).toEqual([1, 3]);
   });
 
-  it("오래된 seq의 응답이 먼저 와도 채택하지 않는다", () => {
-    const { workers, factory } = makeFactory();
-    const client = new ComputeClient(factory);
-    const events: ClientEvent[] = [];
-    client.subscribe((e) => events.push(e));
+  it("T-01-34: 요청을 1,000번 보내도 응답을 기다리는 메시지는 하나 이하이고 마지막 요청은 계산된다", () => {
+    const { workers, client, results } = boot();
     const w = workers[0];
-    w.emit({ type: "ready", version: "t", catalog: [], optics });
+    let answered = 0;
+    let worst = 0;
+    const answer = () => {
+      const msg = computeOf(w.posted[answered]);
+      answered += 1;
+      w.emit({ type: "result", seq: msg.seq, result: okResult(0.1) });
+    };
+    for (let i = 1; i <= 1000; i += 1) {
+      client.request({ preset: "dense_ls", pitch_nm: 100 + i });
+      worst = Math.max(worst, w.posted.length - answered);
+      // 요청 일곱 번에 한 번꼴로만 워커가 답한다.
+      if (i % 7 === 0) answer();
+      worst = Math.max(worst, w.posted.length - answered);
+    }
+    while (answered < w.posted.length) answer();
+
+    expect(worst).toBe(1);
+    expect(computeOf(w.posted.at(-1)).scenario.pitch_nm).toBe(1100);
+    expect(w.posted.length).toBeLessThan(200);
+    expect(results().at(-1)).toMatchObject({ latest: true });
+  });
+
+  it("더 새 요청이 있어도 성공 결과는 latest가 false로 나가고 마지막 것은 true다", () => {
+    const { workers, client, results } = boot();
+    const w = workers[0];
     client.request({ preset: "dense_ls" });
     client.request({ preset: "dense_ls", pitch_nm: 130 });
-
     w.emit({ type: "result", seq: 1, result: okResult(0.1) });
-    expect(events.filter((e) => e.type === "result")).toHaveLength(0);
     w.emit({ type: "result", seq: 2, result: okResult(0.2) });
-    expect(events.filter((e) => e.type === "result")).toHaveLength(1);
+
+    expect(results()).toMatchObject([
+      { latest: false, result: { stats: { center: 0.1 } } },
+      { latest: true, result: { stats: { center: 0.2 } } },
+    ]);
+  });
+
+  it("결과의 프리셋이 마지막 요청의 프리셋과 다르면 이벤트를 내지 않는다", () => {
+    const { workers, client, results } = boot();
+    const w = workers[0];
+    client.request({ preset: "dense_ls" });
+    client.request({ preset: "iso_line" });
+    w.emit({ type: "result", seq: 1, result: okFor("dense_ls", 0.1) });
+    expect(results()).toEqual([]);
+
+    expect(computeOf(w.posted.at(-1)).scenario).toEqual({ preset: "iso_line" });
+    w.emit({ type: "result", seq: 2, result: okFor("iso_line", 0.2) });
+    expect(results()).toMatchObject([{ latest: true }]);
+  });
+
+  it("위반 응답은 마지막 요청의 것일 때만 이벤트를 낸다", () => {
+    const { workers, client, results } = boot();
+    const w = workers[0];
+    const rejected: ComputeResult = { ok: false, violations: [violation] };
+    client.request({ preset: "dense_ls", cd_nm: 200 });
+    client.request({ preset: "dense_ls", cd_nm: 210 });
+    w.emit({ type: "result", seq: 1, result: rejected });
+    expect(results()).toEqual([]);
+
+    w.emit({ type: "result", seq: 2, result: rejected });
+    expect(results()).toMatchObject([{ latest: true, result: { ok: false } }]);
+  });
+
+  it("계산과 한 점 읽기가 함께 기다리면 계산이 먼저 나간다", () => {
+    const { workers, client } = boot();
+    const w = workers[0];
+    client.request({ preset: "dense_ls" });
+    w.emit({ type: "result", seq: 1, result: okResult(0.2) });
+    client.sample(1, 0); // 나가 있다
+    client.sample(2, 0);
+    client.request({ preset: "dense_ls", pitch_nm: 130 });
+    expect(w.posted).toHaveLength(2);
+
+    w.emit({
+      type: "sample",
+      seq: 1,
+      sample: { xNm: 1, yNm: 0, value: 0.5 },
+    });
+    expect(w.posted.at(-1)).toMatchObject({ type: "compute", seq: 2 });
+    w.emit({ type: "result", seq: 2, result: okResult(0.3) });
+    expect(w.posted.at(-1)).toEqual({ type: "sample", seq: 2, xNm: 2, yNm: 0 });
   });
 });
 
@@ -157,6 +231,48 @@ describe("ComputeClient: ready 전 요청", () => {
       seq: 3,
       scenario: { pitch_nm: 140 },
     });
+  });
+});
+
+describe("ComputeClient: ready 이벤트 안의 요청", () => {
+  function onReady(act: (client: ComputeClient) => void) {
+    const { workers, factory } = makeFactory();
+    const client = new ComputeClient(factory);
+    client.subscribe((e) => {
+      if (e.type === "ready") act(client);
+    });
+    return { workers, client };
+  }
+  const ready = (w: FakeWorker) =>
+    w.emit({ type: "ready", version: "t", catalog: [], optics });
+
+  it("구독자가 request()를 부르면 그 요청 하나만 나간다", () => {
+    const { workers, client } = onReady((c) =>
+      c.request({ preset: "dense_ls", pitch_nm: 150 }),
+    );
+    client.request({ preset: "dense_ls" });
+    ready(workers[0]);
+    expect(workers[0].posted).toEqual([
+      {
+        type: "compute",
+        seq: 2,
+        scenario: { preset: "dense_ls", pitch_nm: 150 },
+      },
+    ]);
+  });
+
+  it("구독자가 아무것도 부르지 않으면 보관한 마지막 요청 하나가 나간다", () => {
+    const { workers, client } = onReady(() => {});
+    client.request({ preset: "dense_ls" });
+    client.request({ preset: "dense_ls", pitch_nm: 130 });
+    ready(workers[0]);
+    expect(workers[0].posted.map((m) => m.seq)).toEqual([2]);
+  });
+
+  it("보관한 요청이 없으면 아무것도 나가지 않는다", () => {
+    const { workers } = onReady(() => {});
+    ready(workers[0]);
+    expect(workers[0].posted).toEqual([]);
   });
 });
 
@@ -205,7 +321,7 @@ describe("ComputeClient: 워커 재생성", () => {
     expect(events.at(-1)).toMatchObject({ type: "engine-crashed" });
   });
 
-  it("성공 응답이 오면 재시도 횟수를 되돌려 다음 fatal에도 한 번 재시도한다", () => {
+  it("계산이 성공하면 계산 크래시 횟수를 되돌려 다음 계산 fatal에도 한 번 재시도한다", () => {
     const { workers, factory } = makeFactory();
     const client = new ComputeClient(factory);
     const events: ClientEvent[] = [];
@@ -539,15 +655,16 @@ describe("ComputeClient: 한 점 읽기", () => {
   it("한 번에 하나만 보내고, 기다리는 것은 가장 최근 위치만 보낸다", () => {
     const { workers, client, samples } = readyClient();
     const w = workers[0];
-    client.sample(9, 9); // 계산을 기다리는 중이라 버린다
+    client.sample(9, 9); // 계산 중이라 대기 자리에 둔다
+    expect(w.posted).toHaveLength(1);
     w.emit({ type: "result", seq: 1, result: okResult(0.2) });
     client.sample(1, 0);
     client.sample(2, 0);
     client.sample(3, 0);
     expect(w.posted.slice(1)).toEqual([
-      { type: "sample", seq: 1, xNm: 1, yNm: 0 },
+      { type: "sample", seq: 1, xNm: 9, yNm: 9 },
     ]);
-    const first = { xNm: 1, yNm: 0, value: 0.5 };
+    const first = { xNm: 9, yNm: 9, value: 0.5 };
     w.emit({ type: "sample", seq: 1, sample: first });
     expect(samples).toEqual([first]);
     expect(w.posted.slice(2)).toEqual([
@@ -555,21 +672,37 @@ describe("ComputeClient: 한 점 읽기", () => {
     ]);
   });
 
-  it("새 계산을 요청한 뒤에 온 옛 영상의 값은 버린다", () => {
+  it("새 계산을 요청했어도 화면의 영상에서 읽은 값은 내고, 번호가 다른 답은 버린다", () => {
     const { workers, client, samples } = readyClient();
     const w = workers[0];
     w.emit({ type: "result", seq: 1, result: okResult(0.2) });
     client.sample(1, 0);
     client.request({ preset: "dense_ls", pitch_nm: 130 });
-    w.emit({
-      type: "sample",
-      seq: 1,
-      sample: { xNm: 1, yNm: 0, value: 0.5 },
-    });
-    expect(samples).toEqual([]);
+    const onScreen = { xNm: 1, yNm: 0, value: 0.5 };
+    w.emit({ type: "sample", seq: 1, sample: onScreen });
+    expect(samples).toEqual([onScreen]);
+
     w.emit({ type: "result", seq: 2, result: okResult(0.3) });
     client.sample(1, 0);
     expect(w.posted.at(-1)).toEqual({ type: "sample", seq: 2, xNm: 1, yNm: 0 });
+    // 마지막으로 받은 영상은 2번이다.
+    w.emit({ type: "sample", seq: 1, sample: { xNm: 1, yNm: 0, value: 0.9 } });
+    expect(samples).toEqual([onScreen]);
+  });
+
+  it("계산 중에 받은 위치는 새 영상이 온 뒤 그 영상의 번호로 보낸다", () => {
+    const { workers, client } = readyClient();
+    const w = workers[0];
+    w.emit({ type: "result", seq: 1, result: okResult(0.2) });
+    client.request({ preset: "dense_ls", pitch_nm: 130 });
+    client.sample(1, 0);
+    client.sample(2, 0);
+    expect(w.posted.map((m) => m.type)).toEqual(["compute", "compute"]);
+
+    w.emit({ type: "result", seq: 2, result: okResult(0.3) });
+    expect(w.posted.slice(2)).toEqual([
+      { type: "sample", seq: 2, xNm: 2, yNm: 0 },
+    ]);
   });
 
   it("유휴 중에 죽어 다시 만든 워커에는 마지막 계산을 먼저 다시 보낸다", () => {
@@ -586,5 +719,53 @@ describe("ComputeClient: 한 점 읽기", () => {
     w.emit({ type: "result", seq: 1, result: okResult(0.2) });
     client.sample(1, 0);
     expect(w.posted.at(-1)).toEqual({ type: "sample", seq: 1, xNm: 1, yNm: 0 });
+  });
+});
+
+describe("ComputeClient: 종류별 크래시 횟수", () => {
+  const ready = (w: FakeWorker) =>
+    w.emit({ type: "ready", version: "t", catalog: [], optics });
+  const ok = (w: FakeWorker) =>
+    w.emit({ type: "result", seq: 1, result: okResult(0.2) });
+
+  it("T-01-33: sample이 매번 죽으면 계산이 성공해도 두 번째에 engine-crashed로 끝나고 워커가 늘지 않는다", () => {
+    const { workers, client, events } = boot();
+    client.request({ preset: "dense_ls" });
+    ok(workers[0]);
+    client.sample(1, 0);
+    workers[0].emit({ type: "fatal", seq: 1, message: "sample 1" });
+    ready(workers[1]);
+    // sample이 돌던 중이었으므로 새 워커는 마지막 계산부터 다시 한다.
+    expect(workers[1].posted.map((m) => m.type)).toEqual(["compute"]);
+    ok(workers[1]);
+    client.sample(2, 0);
+    workers[1].emitError("sample 2");
+    for (let x = 0; x < 100; x += 1) client.sample(x, 0);
+
+    expect(workers).toHaveLength(2);
+    expect(events.filter((e) => e.type === "engine-crashed")).toEqual([
+      { type: "engine-crashed", message: "sample 2" },
+    ]);
+  });
+
+  it("한 점 읽기가 성공하면 한 점 읽기 크래시 횟수를 되돌린다", () => {
+    const { workers, client, events } = boot();
+    client.request({ preset: "dense_ls" });
+    ok(workers[0]);
+    client.sample(1, 0);
+    workers[0].emitError("sample 1");
+    ready(workers[1]);
+    ok(workers[1]);
+    client.sample(2, 0);
+    workers[1].emit({
+      type: "sample",
+      seq: 1,
+      sample: { xNm: 2, yNm: 0, value: 0.5 },
+    });
+    client.sample(3, 0);
+    workers[1].emitError("sample 3");
+
+    expect(workers).toHaveLength(3);
+    expect(events.some((e) => e.type === "engine-crashed")).toBe(false);
   });
 });
