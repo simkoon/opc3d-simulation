@@ -1,6 +1,63 @@
-//! Binary circular pupil. see docs/CONVENTIONS.md C-05, C-08
+//! Circular pupil: the aperture and the defocus phase. see docs/CONVENTIONS.md C-05, C-08
 //!
-//! Phase 2 adds the defocus phase factor here; Phase 1 has only the aperture.
+//! The pupil is 1 inside `|f| <= NA/lambda` and 0 outside. Out of focus it is
+//! `exp(i phi)` inside, with the exact immersion phase of [`defocus_phase`].
+
+use rustfft::num_complex::Complex32;
+use std::f64::consts::TAU;
+
+/// Cells of a [`PhaseTable`] between `|f|^2 = 0` and `rp^2`.
+const PHASE_CELLS: usize = 8192;
+
+/// Defocus phase in radians of the frequency with `|f|^2 = f2` (cycles^2/nm^2):
+///
+/// `phi = (2 pi / lambda) z (sqrt(n^2 - lambda^2 f2) - n)`
+///
+/// This is the exact phase in a liquid of index `n`, not the paraxial
+/// `-pi lambda z f2 / n`. `+z` puts the wafer plane further along the light than
+/// the focus. The constant `-n` leaves the zero order at phase 0 and does not
+/// change an intensity. Inside the pupil `lambda^2 f2 <= NA^2 < n^2`; beyond
+/// that the root is taken as 0, so the result is never NaN.
+pub fn defocus_phase(f2: f64, z_nm: f64, lambda_nm: f64, n: f64) -> f64 {
+    let radicand = (n * n - lambda_nm * lambda_nm * f2).max(0.0);
+    TAU / lambda_nm * z_nm * (radicand.sqrt() - n)
+}
+
+/// `exp(i phi(f2))` for `f2` in `[0, rp^2]`: computed in f64, stored as f32 and
+/// read by linear interpolation. One square root and one sine and cosine per
+/// order and source point cost far more than a lookup.
+pub(crate) struct PhaseTable {
+    /// Cells per unit of `f2`.
+    scale: f64,
+    /// The cell boundaries `0..=PHASE_CELLS` and one more, so that `f2 = rp^2`
+    /// has a right-hand neighbour.
+    values: Vec<Complex32>,
+}
+
+impl PhaseTable {
+    pub(crate) fn new(rp: f64, z_nm: f64, lambda_nm: f64, n: f64) -> Self {
+        let rp2 = rp * rp;
+        let values = (0..PHASE_CELLS + 2)
+            .map(|i| {
+                let f2 = rp2 * i as f64 / PHASE_CELLS as f64;
+                let (sin, cos) = defocus_phase(f2, z_nm, lambda_nm, n).sin_cos();
+                Complex32::new(cos as f32, sin as f32)
+            })
+            .collect();
+        Self {
+            scale: PHASE_CELLS as f64 / rp2,
+            values,
+        }
+    }
+
+    /// The factor at `f2`, which lies in the pupil.
+    pub(crate) fn at(&self, f2: f64) -> Complex32 {
+        let t = f2 * self.scale;
+        let i = (t as usize).min(PHASE_CELLS);
+        let (lo, hi) = (self.values[i], self.values[i + 1]);
+        lo + (hi - lo) * (t - i as f64) as f32
+    }
+}
 
 /// Whether the frequency `(fx, fy)` (cycles/nm) lies inside the pupil of radius `rp`.
 pub fn pupil_contains(fx: f64, fy: f64, rp: f64) -> bool {
@@ -52,7 +109,13 @@ mod tests {
                     .max((f64::from(got.re) - cos).abs())
                     .max((f64::from(got.im) - sin).abs());
             }
-            assert!(worst < 5e-7, "z {z}: {worst:e}");
+            println!("table error, z {z}: {worst:e}");
+            // 선형 보간의 현 오차 (h |dphi/df2|)^2 / 8에 f32 저장의 반올림을 더한 값이다.
+            // 기울기는 rp에서 가장 크다. z의 제곱으로 자라 ±200 nm에서 3.8e-7이다.
+            let h = rp * rp / PHASE_CELLS as f64;
+            let slope = std::f64::consts::PI * z.abs() * LAMBDA / (N * N - NA_MAX * NA_MAX).sqrt();
+            let bound = (h * slope).powi(2) / 8.0 + f64::from(f32::EPSILON);
+            assert!(worst <= bound, "z {z}: {worst:e} over {bound:e}");
         }
     }
 

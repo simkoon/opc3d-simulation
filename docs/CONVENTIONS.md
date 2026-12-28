@@ -2,7 +2,7 @@
 
 이 문서는 `litho-core`의 부호, 정규화, 축 방향, 표본 위치, 단위, 허용오차를 한곳에 적는다(PHYS-01). 코드는 `//! see docs/CONVENTIONS.md C-NN`으로 이 문서를 가리키고, 테스트는 함수 이름이나 주석에 규약 ID를 넣는다. `crates/litho-core/tests/conventions.rs`가 이 문서의 모든 `### C-NN` 헤딩이 `crates/litho-core/tests/` 아래 소스에서 한 번 이상 참조되는지, 그리고 C-12 표가 `tests/support/tolerances.rs`의 상수와 같은 값을 적고 있는지 검사한다. 문서와 테스트가 어긋나면 `cargo test`가 실패한다.
 
-길이는 별도 표기가 없으면 웨이퍼 기준 nm, 주파수는 cycles/nm이다. 광학 조건의 출발점은 ICCAD-13 기준(λ 193 nm, NA 1.35, 환형 σ 0.7/0.9, 4x 축소)이다.
+길이는 별도 표기가 없으면 웨이퍼 기준 nm, 주파수는 cycles/nm이다. 광학 조건의 출발점은 ICCAD-13 기준(λ 193 nm, 액침 굴절률 n 1.44, NA 1.35, 환형 σ 0.7/0.9, 디포커스 0, 4x 축소)이다.
 
 ### C-01 FFT 부호
 
@@ -30,9 +30,15 @@
 
 ### C-05 주파수와 퓨필 조건
 
-- 규칙: 타일 인덱스 `m`의 주파수는 `f_m = m/L`(cycles/nm)이고 FFT 순서(`m mod N`)로 저장한다. 주기 타일은 셀 조화 `k`를 인덱스 `k·repeats`에 놓고 나머지는 0이다. 퓨필 조건은 광원점 `s`(실수 주파수, 격자에 맞추지 않음)에 대해 `|f_m + s| ≤ NA/λ`다. 이진 퓨필이고 Phase 1에는 디포커스가 없다.
-- 코드 위치: `mask/spectrum.rs`, `optics/pupil.rs`, `imaging/abbe.rs`.
-- 테스트: `cutoff::blocked_pitches_are_uniform_c05`(피치 60, 70, 75 nm에서 영상이 균일), `cutoff::blocked_pitches_are_uniform_in_f64_reference_c05`, `cutoff::pitch_above_the_cutoff_has_contrast_c05`(80 nm에서 대비가 있다, D-09).
+- 규칙: 타일 인덱스 `m`의 주파수는 `f_m = m/L`(cycles/nm)이고 FFT 순서(`m mod N`)로 저장한다. 주기 타일은 셀 조화 `k`를 인덱스 `k·repeats`에 놓고 나머지는 0이다. 퓨필 조건은 광원점 `s`(실수 주파수, 격자에 맞추지 않음)에 대해 `|f_m + s| ≤ NA/λ`다. 퓨필은 조건 밖에서 0이고, 안에서는 초점에서 1, 디포커스에서 `e^{iφ}`다.
+- **디포커스 위상:** `f = f_m + s`에 대해 `φ(f; z) = (2π/λ)·z·(√(n² − λ²|f|²) − n)`이다. `n`은 초점면이 있는 액침액의 굴절률 1.44다. 상수 `−n`은 0차의 위상을 0으로 두며 세기에 영향이 없다. 근축 근사 `−πλz|f|²/n`은 쓰지 않는다. NA 1.35에서 피치 160 nm의 축상 3광속 영상이 근축식과 z = 50 nm에서 0.12, 100 nm에서 0.29, 200 nm에서 0.35 어긋난다.
+- **부호:** `+z`는 웨이퍼 면이 초점에서 빛의 진행 방향으로 더 나아간 쪽이다. C-01의 합성 부호와 함께, 광원점 하나의 영상은 `+z`에서 광원점의 주파수와 같은 방향으로 옮겨 간다(σ = +0.8, 피치 100 nm, z = 100 nm에서 +10.88 nm).
+- **초점에서는 곱하지 않는다:** `z = 0`이면 위상 표를 만들지 않고 계수에 아무것도 곱하지 않는다. 그래서 초점의 영상은 디포커스를 넣기 전과 비트까지 같다(D-15).
+- **위상 표:** `|f|²`를 0부터 `(NA/λ)²`까지 8192칸으로 나눠 `e^{iφ}`를 f64로 계산해 `Complex32`로 담고 선형 보간한다. 직접 식과의 차는 ±200 nm에서 2.8e-7 이하다. 보간 오차는 `z²`으로 자란다.
+- **표본 한계:** 타일 길이 `L`에서 이웃 주파수의 위상 차가 π를 넘지 않으려면 `|z|·tan θ_max < L/2`여야 한다(`sin θ_max = NA/n`). NA 1.35에서 4096 nm 타일의 한계는 약 760 nm다. 주기 타일은 차수가 격자에 정확히 놓여 이 제한이 없다.
+- **부호가 화면에 보이지 않는 이유:** 실수 마스크와 점대칭 광원에서는 `I(x; z) = I(x; −z)`다. 이 앱의 조명 형태는 모두 점대칭이라 같은 크기의 `+z`와 `−z`가 같은 그림이다. 부호는 수차나 위상 마스크가 생긴 뒤에 화면에 드러난다. 지금 부호를 정하는 것은 한쪽 광원점을 쓰는 비스듬한 2광속 테스트 하나다. 부호를 뒤집은 엔진은 f64 직접 합과 대칭 테스트도 통과한다(한 번 확인).
+- 코드 위치: `mask/spectrum.rs`, `optics/pupil.rs`(`pupil_contains`, `defocus_phase`, `PhaseTable`), `imaging/abbe.rs`.
+- 테스트: `cutoff::blocked_pitches_are_uniform_c05`(피치 60, 70, 75 nm에서 영상이 균일), `cutoff::blocked_pitches_are_uniform_in_f64_reference_c05`, `cutoff::pitch_above_the_cutoff_has_contrast_c05`(80 nm에서 대비가 있다, D-09). 디포커스(`tests/optics.rs`의 `defocus` 모듈): `an_on_axis_three_beam_image_follows_the_exact_phase_c05`, `an_oblique_two_beam_image_fixes_the_sign_c01_c05`, `the_image_repeats_at_the_talbot_distance_c05`, `a_matched_dipole_does_not_see_defocus_c05`, `opposite_defocus_gives_the_same_image_c05`, `the_engine_matches_the_f64_direct_sum_c05`, 음성 대조 `the_paraxial_phase_fails_the_three_beam_check_c05`, `a_flipped_sign_fails_the_two_beam_check_c01_c05`, `clear_field::clear_field_is_one_at_the_defocus_ends_c05`.
 
 ### C-06 단위와 타입
 
@@ -96,12 +102,12 @@
 | 상수 | 값 | 실측값 | 근거 |
 |------|----|--------|------|
 | `CLEAR_FIELD_F64` | 1e-12 | 0 (정확히 1) | f64 기준의 clear field `\|I−1\|`. 연구 단계 프로토타입 1.4e-15 |
-| `CLEAR_FIELD_F32` | 1e-6 | 0 (정확히 1) | f32 엔진의 clear field. 분모를 영상과 같은 순서로 f64로 더해 정확히 1이 된다. 출력의 f32 반올림은 약 1e-7 |
+| `CLEAR_FIELD_F32` | 1e-6 | 초점에서 0 (정확히 1), 디포커스 ±200 nm에서 1.2e-7 | f32 엔진의 clear field. 분모를 영상과 같은 순서로 f64로 더해 초점에서는 정확히 1이 된다. 디포커스에서는 보간한 위상 인자의 크기가 f32 한 단위쯤 1에서 벗어난다. 출력의 f32 반올림은 약 1e-7 |
 | `CUTOFF_CONTRAST` | 1e-6 | 대비 0, 평균 오차 0 | 차단 피치(60, 70, 75 nm)에서 0차만 통과해 영상이 균일하다 |
 | `TWO_BEAM_ABS` | 3e-3 | 엔진 최대 8.91e-4(P 100), 기준 대 닫힌 식 최대 3.23e-4(P 90) | 3빔 닫힌 식 대비 S = 768 구적 오차. 연구 단계 측정 ≤ 9e-4 |
-| `F32_VS_F64` | 1e-5 | 접점 배열 네 점 최대 1.31e-7(`contact_hard_points_f32_vs_f64`), 2광속 최대 1.18e-7(P 130), FFT 규약 1.2e-7 | 같은 광원점에서 f32 엔진(세기 합은 f64, C-02) 대 f64 기준. f32 대 f64 상한. 접점 배열 네 점의 보고 통계 대 f64 기준 극값(`contact_hard_points_stats_vs_f64`, 1.21e-7)에도 쓴다. 상수는 바꾸지 않았다 |
+| `F32_VS_F64` | 1e-5 | 접점 배열 네 점 최대 1.31e-7(`contact_hard_points_f32_vs_f64`), 2광속 최대 1.18e-7(P 130), FFT 규약 1.2e-7, 디포커스의 닫힌 식과 f64 직접 합 최대 3.6e-7(`optics.defocus_talbot`) | 같은 광원점에서 f32 엔진(세기 합은 f64, C-02) 대 f64 기준. f32 대 f64 상한. 접점 배열 네 점의 보고 통계 대 f64 기준 극값(`contact_hard_points_stats_vs_f64`, 1.21e-7)에도 쓴다. 상수는 바꾸지 않았다 |
 | `QUADRATURE_ABS` | 4e-3 | 최대 3.05e-3(고립 라인 60, S = 144), 주기 S = 768은 최대 8.1e-4 | S = 8640 f64 기준 대 엔진 구적. 계획 값 3e-3을 4e-3으로 넓혔다(실측의 10배 이내, 구적 상한 5e-3 이내). 아래 "알려진 한계" 참조 |
-| `SYMMETRY_ABS` | 1e-6 | 1.2e-7 | 타일 중심 대칭 마스크의 뒤집기 대칭. D4 광원에서는 정확히 대칭이고 남는 것은 f32 반올림 |
+| `SYMMETRY_ABS` | 1e-6 | 1.2e-7, 맞춘 다이폴의 z 무관성 1.8e-7 | 타일 중심 대칭 마스크의 뒤집기 대칭. D4 광원에서는 정확히 대칭이고 남는 것은 f32 반올림. 디포커스의 `I(z) = I(−z)`와 맞춘 다이폴에도 쓴다 |
 | `TRANSLATION_ABS` | 1e-5 | 2.4e-7(이동), 2.4e-7(마스크 중심 기준 거울) | 격자와 무관한 이동이 만드는 스펙트럼 위상의 f32 반올림 |
 | `CD_SENSITIVITY_MIN` | 1e-3 | 5.54e-3 | 고립 라인 CD 60에서 61로 바꿀 때 중심 강도 변화의 하한. 연구 단계 측정 −5.5e-3의 5분의 1 |
 | `SPECTRUM_VS_RASTER_REL` | 5e-4 | 최대 8.9e-5(콘택 어레이 피치 120 CD 61), 밀집 L/S 7.4e-5, 고립 라인·L 형상·라인 엔드 1.1e-6 이하 | 해석 스펙트럼 대 2 nm 면적 커버리지 래스터의 스펙트럼, 대역 내 최대 계수 차이를 `\|a_0\|`로 나눔. 출발값 1e-3은 최악 실측의 11배라서 5.6배인 5e-4로 조였다. 남는 차이는 래스터의 에일리어싱이다(C-11) |
@@ -170,7 +176,7 @@ Abbe 경로의 통과 기준은 해석해이고, OPC Studio 골든과의 차이�
 
 ## 가정
 
-- **A7: 스펙트럼 설정 단계는 f64.** 마스크 스펙트럼의 설정 단계(직사각형의 `(w/C)·sinc(kw/C)` 계수와 위상 `k·c/C`를 `[0, 1)`로 줄이는 계산)는 f64로 하고 `Complex32`로 캐스트한다. FFT는 f32다. f32에서 작은 `k`의 취소 오차와 큰 `k·c/C`의 위상 오차를 피하려는 것이며, 시나리오당 한 번 수십 개 계수에만 드는 비용이라 성능 영향이 없다. "f32가 기본이고 f64는 기준 테스트 안에서만"이라는 원칙의 예외이므로 사용자 확인을 기다리고 있다. 광원점에 대한 세기 합을 f64로 누적하는 것(C-02)도 같은 원칙의 예외다. 반대하면 `mask/spectrum.rs`의 `rect_factor`를 f32로 바꾸고 이 문서의 테스트(`two_beam`, `invariances`, `quadrature_convergence`)로 정밀도가 충분함을 다시 보여야 한다.
+- **A7: 스펙트럼 설정 단계는 f64.** 마스크 스펙트럼의 설정 단계(직사각형의 `(w/C)·sinc(kw/C)` 계수와 위상 `k·c/C`를 `[0, 1)`로 줄이는 계산)는 f64로 하고 `Complex32`로 캐스트한다. 디포커스의 위상 표(C-05)도 영상마다 한 번 f64로 계산해 `Complex32`로 담는 설정 단계라 여기에 든다. FFT는 f32다. f32에서 작은 `k`의 취소 오차와 큰 `k·c/C`의 위상 오차를 피하려는 것이며, 시나리오당 한 번 수십 개 계수에만 드는 비용이라 성능 영향이 없다. "f32가 기본이고 f64는 기준 테스트 안에서만"이라는 원칙의 예외이므로 사용자 확인을 기다리고 있다. 광원점에 대한 세기 합을 f64로 누적하는 것(C-02)도 같은 원칙의 예외다. 반대하면 `mask/spectrum.rs`의 `rect_factor`와 `optics/pupil.rs`의 `PhaseTable::new`를 f32로 바꾸고 이 문서의 테스트(`two_beam`, `invariances`, `quadrature_convergence`, `defocus`)로 정밀도가 충분함을 다시 보여야 한다.
 - **A8: 화면의 Abbe 경로는 해석 스펙트럼을 쓰고, PHYS-03은 래스터와의 동치로 충족한다고 본다. (2026-12-27 확정)** PHYS-03은 "면적 커버리지 방식으로 래스터화되어 서브픽셀 에지 이동이 결과에 반영된다"를 요구한다. 이것을 다음 세 가지로 충족한다고 해석했다.
   1. 면적 커버리지 래스터라이저가 `litho-core`(`mask/raster.rs`)에 있고, 마스크 패널과 이후의 커널 경로가 그것을 쓴다.
   2. 래스터 → `spectrum_from_raster` → Abbe 경로가 구현되어 있고, 1 nm CD 변화가 그 경로의 aerial image에 반영됨을 테스트(`spectrum_vs_raster::a_one_nanometre_cd_change_reaches_the_raster_path_aerial_image_c11`)가 보인다.

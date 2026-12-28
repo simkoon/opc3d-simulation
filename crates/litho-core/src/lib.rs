@@ -22,8 +22,8 @@ pub use imaging::{
     fft2_inverse, fourier_upsample, sample_bandlimited, sample_phase, socs_aerial,
 };
 pub use mask::{MAX_RECTS, Mask, Rect, Spectrum, mask_spectrum, rasterize, spectrum_from_raster};
-pub use optics::pupil_contains;
 pub use optics::{OpticalConditions, SourcePoint, SourceShape, annular_points, source_points};
+pub use optics::{defocus_phase, pupil_contains};
 pub use presets::{
     Boundary, ControlSpec, CutoffPitch, Dims, ImageSampler, Meta, MetaOptics, OpticsInfo,
     OpticsInput, PresetId, PresetInfo, Scenario, ShapeGroup, ShapeInfo, SimOutput, Stats, Tone,

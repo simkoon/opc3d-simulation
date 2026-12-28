@@ -6,6 +6,11 @@
 //! `e^{2 pi i s.x}` has unit modulus and drops out of `|E|^2`, so the mask is
 //! never shifted and the pupil test uses the real frequency `f_m + s`.
 //!
+//! Defocus: out of focus, a coefficient that passes the pupil is multiplied by
+//! `exp(i phi(|f_m + s|^2))` from a table made once per image (C-05). At
+//! `defocus_nm == 0` no table is made and nothing is multiplied, so an image in
+//! focus has the bits it had before defocus existed.
+//!
 //! Precision: fields and the FFT are f32; the intensity sum over the source points
 //! is f64 and is cast to f32 once at the end. An f32 sum over 768 points drifted
 //! by more than 1e-5 at some contact-array sizes, where equal unit cells then held
@@ -33,8 +38,24 @@ use super::fft2::Fft2;
 use super::sample_phase;
 use crate::grid::GridSpec;
 use crate::mask::Spectrum;
-use crate::optics::{OpticalConditions, SourcePoint, pupil_contains};
+use crate::optics::{OpticalConditions, PhaseTable, SourcePoint, pupil_contains};
 use rustfft::num_complex::Complex32;
+
+/// What a frequency goes through: the aperture of radius `rp` and, out of focus,
+/// the defocus phase.
+struct Pupil {
+    rp: f64,
+    phase: Option<PhaseTable>,
+}
+
+impl Pupil {
+    fn new(optics: &OpticalConditions) -> Self {
+        let rp = optics.pupil_radius();
+        let phase = (optics.defocus_nm != 0.0)
+            .then(|| PhaseTable::new(rp, optics.defocus_nm, optics.lambda_nm, optics.immersion_n));
+        Self { rp, phase }
+    }
+}
 
 /// The non-zero coefficients of one row of the spectrum.
 struct Row {
@@ -48,12 +69,16 @@ struct Row {
 
 impl Row {
     /// Fill `line` with the entries that pass the pupil shifted by `s`; `false` if none does.
-    fn through_pupil(&self, s: &SourcePoint, rp: f64, line: &mut [Complex32]) -> bool {
+    fn through_pupil(&self, s: &SourcePoint, pupil: &Pupil, line: &mut [Complex32]) -> bool {
         line.fill(ZERO);
         let mut any = false;
         for &(ix, fx, a) in &self.entries {
-            if pupil_contains(fx + s.fx, self.fy + s.fy, rp) {
-                line[ix] = a;
+            let (x, y) = (fx + s.fx, self.fy + s.fy);
+            if pupil_contains(x, y, pupil.rp) {
+                line[ix] = match &pupil.phase {
+                    Some(table) => a * table.at(x * x + y * y),
+                    None => a,
+                };
                 any = true;
             }
         }
@@ -111,12 +136,12 @@ fn accumulate_one_row(
     fft: &mut Fft2,
     nx: usize,
     sources: &[SourcePoint],
-    rp: f64,
+    pupil: &Pupil,
 ) -> Vec<f64> {
     let mut line = vec![ZERO; nx];
     let mut acc = vec![0.0f64; nx];
     for s in sources {
-        if !row.through_pupil(s, rp, &mut line) {
+        if !row.through_pupil(s, pupil, &mut line) {
             continue;
         }
         fft.inverse_one_row(&mut line);
@@ -134,7 +159,7 @@ fn accumulate_transposed(
     nx: usize,
     ny: usize,
     sources: &[SourcePoint],
-    rp: f64,
+    pupil: &Pupil,
 ) -> Vec<f64> {
     let mut line = vec![ZERO; nx];
     let mut field = vec![ZERO; nx * ny];
@@ -143,7 +168,7 @@ fn accumulate_transposed(
         field.fill(ZERO);
         let mut any = false;
         for row in rows {
-            if !row.through_pupil(s, rp, &mut line) {
+            if !row.through_pupil(s, pupil, &mut line) {
                 continue;
             }
             any = true;
@@ -181,19 +206,19 @@ pub fn abbe_aerial(
         spectrum.nx() == nx && spectrum.ny() == ny,
         "spectrum size does not match the grid"
     );
-    let rp = optics.pupil_radius();
+    let pupil = Pupil::new(optics);
     let rows = occupied_rows(spectrum, grid);
-    let norm = clear_field(sources, rp);
+    let norm = clear_field(sources, pupil.rp);
     let mut fft = Fft2::new(nx, ny);
     let value = |v: f64| (v / norm) as f32;
     match rows.as_slice() {
         [row] if row.iy == 0 => {
-            let acc = accumulate_one_row(row, &mut fft, nx, sources, rp);
+            let acc = accumulate_one_row(row, &mut fft, nx, sources, &pupil);
             let line: Vec<f32> = acc.into_iter().map(value).collect();
             line.repeat(ny)
         }
         _ => {
-            let acc = accumulate_transposed(&rows, &mut fft, nx, ny, sources, rp);
+            let acc = accumulate_transposed(&rows, &mut fft, nx, ny, sources, &pupil);
             let mut image = vec![0.0f32; nx * ny];
             for (ix, column) in acc.chunks_exact(ny).enumerate() {
                 for (iy, &v) in column.iter().enumerate() {

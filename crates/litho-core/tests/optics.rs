@@ -696,8 +696,11 @@ mod defocus {
         ));
         assert!(d <= tol::F32_VS_F64, "{d:e}");
 
-        // +z에서 영상은 광원점의 주파수와 같은 방향(+x)으로 옮겨 간다.
-        let shift = line_shift(OBLIQUE_Z) - line_shift(0.0);
+        // +z에서 영상은 광원점의 주파수와 같은 방향(+x)으로 옮겨 간다. 위상에서 읽은
+        // 위치는 주기마다 되풀이되므로 차를 반 주기 안으로 접는다.
+        let half = OBLIQUE_PITCH / 2.0;
+        let moved = line_shift(OBLIQUE_Z) - line_shift(0.0);
+        let shift = (moved + half).rem_euclid(OBLIQUE_PITCH) - half;
         println!("oblique two beam shift: {shift} nm");
         summary::record(Entry::report(
             "optics.defocus_two_beam_shift_nm",

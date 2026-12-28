@@ -1,12 +1,13 @@
 //! Optical conditions of the exposure tool. see docs/CONVENTIONS.md C-08
 //!
 //! In Phase 1 every optical value originates from [`OpticalConditions::ICCAD13`]
-//! (D-10): 193 nm immersion, NA 1.35, annular 0.7/0.9, no defocus, 4x reduction.
+//! (D-10): 193 nm immersion (n = 1.44), NA 1.35, annular 0.7/0.9, in focus, 4x reduction.
 
 pub mod pupil;
 pub mod source;
 
-pub use pupil::pupil_contains;
+pub(crate) use pupil::PhaseTable;
+pub use pupil::{defocus_phase, pupil_contains};
 pub use source::{
     SOURCE_ANGLES_ISOLATED, SOURCE_ANGLES_PERIODIC, SOURCE_RINGS_ISOLATED, SOURCE_RINGS_PERIODIC,
     SourcePoint, SourceShape, annular_points, source_points,
@@ -27,8 +28,10 @@ pub struct OpticalConditions {
     pub sigma_out: f64,
     /// Full opening angle of one pole in degrees; only pole shapes read it.
     pub pole_angle_deg: f64,
-    /// Defocus in nm (0 in Phase 1).
+    /// Defocus in nm; positive with the wafer beyond focus along the light (C-05).
     pub defocus_nm: f64,
+    /// Refractive index of the immersion liquid, the medium of the focal plane.
+    pub immersion_n: f64,
     /// Relative dose (1.0 in Phase 1).
     pub dose: f64,
     /// Reduction factor mask -> wafer.
@@ -45,6 +48,10 @@ impl OpticalConditions {
         sigma_out: 0.9,
         pole_angle_deg: 35.0,
         defocus_nm: 0.0,
+        // Water at 193 nm: the dispersion formula (Daimon and Masumura, 21.5 C) gives
+        // 1.437 and the literature writes 1.44. The two images of the default dense
+        // L/S differ by 8.2e-4 at 200 nm defocus and not at all in focus, below 1e-3.
+        immersion_n: 1.44,
         dose: 1.0,
         magnification: 4.0,
     };
@@ -118,6 +125,7 @@ mod tests {
         assert_eq!(o.shape, SourceShape::Annular);
         assert_eq!(o.pole_angle_deg, 35.0);
         assert_eq!(o.defocus_nm, 0.0);
+        assert_eq!(o.immersion_n, 1.44);
         assert_eq!(o.dose, 1.0);
         assert_eq!(o.magnification, 4.0);
     }
