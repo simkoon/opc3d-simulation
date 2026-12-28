@@ -550,6 +550,27 @@ test("(9) 강제 색에서 고른 것과 지금 단계가 선으로 구분되고
   await expectCurrent("mask");
 });
 
+// 퓨필 그림도 히트맵처럼 데이터다. 흰색의 불투명도로 그리는 스펙트럼과 SVG 글자는 강제 색이
+// 바탕만 바꾸면 사라지거나 읽히지 않는다.
+for (const preset of ["dense_ls", "iso_line"]) {
+  test(`(11) 강제 색에서도 ${preset}의 퓨필 그림은 그대로다`, async ({
+    page,
+  }) => {
+    await open(page);
+    await page.getByTestId(`preset-radio-${preset}`).click();
+    await expect(page.getByTestId("pupil-view").getByRole("img")).toBeVisible();
+    await expect(page.getByTestId("rail-aerial")).toContainText(/\d\.\d{4}/);
+    // 누른 항목의 툴팁과 포커스를 치운다.
+    await page.getByTestId("app-title").click();
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    const before = await plotPixels(page, "pupil-view");
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ forcedColors: "active", colorScheme });
+      expect(await plotPixels(page, "pupil-view"), colorScheme).toBe(before);
+    }
+  });
+}
+
 /** 값이 바뀌면 읽히는 영역. 꺼 둔 것(off)은 뺀다. */
 const live = (page: Page) =>
   page.evaluate(() => ({
