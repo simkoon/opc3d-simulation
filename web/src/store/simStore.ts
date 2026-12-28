@@ -97,7 +97,7 @@ interface SimState {
   openDefault: () => void;
   // 지금 그려진 결과의 등급(코어의 meta.quality). 결과가 아직 없으면 null.
   resultQuality: Quality | null;
-  // 마지막 요청의 답으로 그려진 영상(imageKey). 그 뒤에 도즈만 바꿨으면 영상은 여전히 같다.
+  // 지금 그려진 영상의 열쇠(imageKey). 중간 결과의 것도 적는다. 그 뒤에 도즈만 바꿨으면 영상은 같다.
   drawnImage: string | null;
   meta: Meta | null;
   stats: Stats | null;
@@ -717,7 +717,7 @@ function onClientEvent(e: ClientEvent): void {
           stats: r.stats,
           meta: r.meta,
           resultQuality: r.meta.quality,
-          drawnImage: e.latest ? imageKey(s.scenario) : s.drawnImage,
+          drawnImage: imageKey(e.scenario),
           // 치수가 바뀌어 표시 영역이 줄었으면 끝으로 당긴다. 워커도 같은 함수로 당겨 읽었다.
           cutline: e.latest
             ? cutInView(s.cutline, r.meta, s.viewMode)

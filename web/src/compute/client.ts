@@ -59,8 +59,13 @@ export type ClientEvent =
       catalog: PresetInfo[];
       optics: OpticsInfo;
     }
-  // latest가 false면 더 새 요청의 결과가 아직 남았다.
-  | { type: "result"; result: ComputeResult; latest: boolean }
+  // latest가 false면 더 새 요청의 결과가 아직 남았다. scenario는 이 결과를 청한 값이다.
+  | {
+      type: "result";
+      result: ComputeResult;
+      latest: boolean;
+      scenario: Scenario;
+    }
   // cut이 null이면 읽을 영상이 없었다.
   | { type: "cutline"; cut: CutData | null }
   | { type: "sample"; sample: AerialSample }
@@ -264,6 +269,7 @@ export class ComputeClient {
         return;
       case "result": {
         if (this.inFlight?.type !== "compute") return;
+        const { scenario } = this.inFlight;
         this.inFlight = null;
         this.crashes.compute = 0;
         this.imageSeq = msg.seq;
@@ -273,7 +279,9 @@ export class ComputeClient {
         const shown = msg.result.ok
           ? msg.result.meta.preset === this.last?.scenario.preset
           : latest;
-        if (shown) this.emit({ type: "result", result: msg.result, latest });
+        if (shown) {
+          this.emit({ type: "result", result: msg.result, latest, scenario });
+        }
         this.pump();
         return;
       }

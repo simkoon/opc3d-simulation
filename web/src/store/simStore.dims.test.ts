@@ -698,6 +698,25 @@ describe("simStore 도즈", () => {
     expect(selectDoneAnnounced(state())).toBe(false);
   });
 
+  it("값이 처음으로 돌아와도 그 사이의 중간 결과가 그려져 있으면 완료가 아니다", () => {
+    const w = boot();
+    state().beginSlide();
+    state().setDim("cd", 40, "live");
+    answer(w);
+    expect(selectDoneAnnounced(state())).toBe(true);
+    state().setDim("cd", 61, "live");
+    state().setDim("cd", 40, "live");
+    // 61의 답이다. 밀집 L/S는 미리보기를 청해도 최종이 온다.
+    answer(w);
+    expect(state()).toMatchObject({
+      status: "recomputing",
+      resultQuality: "final",
+    });
+    expect(selectDoneAnnounced(state())).toBe(false);
+    answer(w);
+    expect(selectDoneAnnounced(state())).toBe(true);
+  });
+
   it("다른 값의 최종을 기다리는 중에 도즈를 바꿔도 그 최종은 나간다", () => {
     const w = boot();
     state().setOptic("na", 1.1, "live");
