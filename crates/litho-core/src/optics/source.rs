@@ -79,7 +79,7 @@ pub const SOURCES_CONTACT_COARSE: usize = 6144;
 pub const CONTACT_FINE_PITCH_MAX_NM: f64 = 480.0;
 /// Isolated masks that vary along x and y: line end and L shape.
 ///
-/// Largest error 3.5e-3: L width 90, conventional 0.95, NA 1.35, defocus 200 nm.
+/// Largest error 3.3e-3: L width 90, conventional 0.95, NA 1.35, defocus 200 nm.
 pub const SOURCES_2D: usize = 1152;
 
 // Source points of the preview, the image shown while a setting is being dragged (P-02).

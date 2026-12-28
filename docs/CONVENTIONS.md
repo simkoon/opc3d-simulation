@@ -36,9 +36,11 @@
 - **초점에서는 곱하지 않는다:** `z = 0`이면 위상 표를 만들지 않고 계수에 아무것도 곱하지 않는다. 그래서 초점의 영상은 디포커스를 넣기 전과 비트까지 같다(D-15).
 - **위상 표:** `|f|²`를 0부터 `(NA/λ)²`까지 8192칸으로 나눠 `e^{iφ}`를 f64로 계산해 `Complex32`로 담고 선형 보간한다. 직접 식과의 차는 ±200 nm에서 2.8e-7 이하다. 보간 오차는 `z²`으로 자란다.
 - **표본 한계:** 타일 길이 `L`에서 이웃 주파수의 위상 차가 π를 넘지 않으려면 `|z|·tan θ_max < L/2`여야 한다(`sin θ_max = NA/n`). NA 1.35에서 4096 nm 타일의 한계는 약 760 nm다. 주기 타일은 차수가 격자에 정확히 놓여 이 제한이 없다.
+- **도달을 제한한 퓨필:** L 형상과 라인 엔드의 크롬은 원래 퓨필 대신 `LimitedPupil`을 지난다(C-10). 퓨필의 커널 `K(r) = 2π∫₀^(NA/λ) P(q)·J₀(2πqr)·q dq`에 `r`이 커지면 1에서 0으로 내려가는 창 `½·erfc(2.6·t)`를 곱하고 다시 변환한 것이다. `t`는 도달의 안쪽 끝에서 −1, 바깥 끝에서 1이다. 안쪽 끝까지는 커널이 그대로고(1.2e-4가 빠진다) 바깥 끝을 넘으면 없다. 두 끝은 패턴의 크기와 타일이 정한다(C-10의 표). 커널이 짧아진 만큼 퓨필의 가장자리가 부드러워져 `NA/λ` 밖까지 조금 이어진다. 표는 `|f|²`를 따라 `(NA/λ)²`까지 4096칸이고 `1.3·NA/λ`에서 끝난다. 여백 0.3은 시험 조건 여섯에서 골랐다. 가장 큰 오차가 여백 0.1에서 1.1e-3, 0.2에서 4.4e-4, 0.3에서 2.3e-4, 0.6에서 6.8e-5였다. 두 적분은 가우스-르장드르 구적이고, 표와 적분의 차는 2.9e-5 이하다. 디포커스 위상은 `P`에 들어 있다.
+- **바탕은 원래 퓨필을 지난다:** 밝은 바탕은 끝이 없는 평면이라 도달을 제한하면 어두워진다. 그래서 바탕을 뺀 크롬만 `LimitedPupil`을 지나고, 바탕의 장 `P(s)`는 FFT 뒤에 상수로 더한다. σ 0.95에서도 clear field가 초점에서 정확히 1이고 디포커스 ±200 nm에서 1.8e-7 안이다(`isolation.clear_field`).
 - **부호가 화면에 보이지 않는 이유:** 실수 마스크와 점대칭 광원에서는 `I(x; z) = I(x; −z)`다. 이 앱의 조명 형태는 모두 점대칭이라 같은 크기의 `+z`와 `−z`가 같은 그림이다. 부호는 수차나 위상 마스크가 생긴 뒤에 화면에 드러난다. 지금 부호를 정하는 것은 한쪽 광원점을 쓰는 비스듬한 2광속 테스트 하나다. 부호를 뒤집은 엔진은 f64 직접 합과 대칭 테스트도 통과한다(한 번 확인).
-- 코드 위치: `mask/spectrum.rs`, `optics/pupil.rs`(`pupil_contains`, `defocus_phase`, `PhaseTable`), `imaging/abbe.rs`.
-- 테스트: `cutoff::blocked_pitches_are_uniform_c05`(피치 60, 70, 75 nm에서 영상이 균일), `cutoff::blocked_pitches_are_uniform_in_f64_reference_c05`, `cutoff::pitch_above_the_cutoff_has_contrast_c05`(80 nm에서 대비가 있다, D-09). 디포커스(`tests/optics.rs`의 `defocus` 모듈): `an_on_axis_three_beam_image_follows_the_exact_phase_c05`, `an_oblique_two_beam_image_fixes_the_sign_c01_c05`, `the_image_repeats_at_the_talbot_distance_c05`, `a_matched_dipole_does_not_see_defocus_c05`, `opposite_defocus_gives_the_same_image_c05`, `the_engine_matches_the_f64_direct_sum_c05`(NA 1.35), `the_engine_matches_the_f64_direct_sum_at_other_na_c05`(NA 0.60, 0.85, 1.10), 음성 대조 `the_paraxial_phase_fails_the_three_beam_check_c05`, `a_flipped_sign_fails_the_two_beam_check_c01_c05`, `clear_field::clear_field_is_one_at_the_defocus_ends_c05`.
+- 코드 위치: `mask/spectrum.rs`, `optics/pupil.rs`(`pupil_contains`, `defocus_phase`, `PhaseTable`, `LimitedPupil`), `imaging/abbe.rs`.
+- 테스트: `cutoff::blocked_pitches_are_uniform_c05`(피치 60, 70, 75 nm에서 영상이 균일), `cutoff::blocked_pitches_are_uniform_in_f64_reference_c05`, `cutoff::pitch_above_the_cutoff_has_contrast_c05`(80 nm에서 대비가 있다, D-09). 디포커스(`tests/optics.rs`의 `defocus` 모듈): `an_on_axis_three_beam_image_follows_the_exact_phase_c05`, `an_oblique_two_beam_image_fixes_the_sign_c01_c05`, `the_image_repeats_at_the_talbot_distance_c05`, `a_matched_dipole_does_not_see_defocus_c05`, `opposite_defocus_gives_the_same_image_c05`, `the_engine_matches_the_f64_direct_sum_c05`(NA 1.35), `the_engine_matches_the_f64_direct_sum_at_other_na_c05`(NA 0.60, 0.85, 1.10), 음성 대조 `the_paraxial_phase_fails_the_three_beam_check_c05`, `a_flipped_sign_fails_the_two_beam_check_c01_c05`, `clear_field::clear_field_is_one_at_the_defocus_ends_c05`. 도달을 제한한 퓨필: 단위 테스트 `optics::pupil::tests::the_limited_pupil_matches_its_integrals_c05`, `the_limited_pupil_is_the_pupil_away_from_its_edge_c05`, `isolation::the_clear_field_is_one_with_the_limited_pupil_c05`.
 
 ### C-06 단위와 타입
 
@@ -55,6 +57,7 @@
 ### C-08 광원
 
 - 규칙: σ는 `NA/λ`로 정규화한 퓨필 좌표 반경이다. 광원은 여섯 형태다. 원형(`conventional`)은 반지름 `σ_out`의 원판이고 `σ_in`을 읽지 않는다(0으로 본다). 환형(`annular`)은 `[σ_in, σ_out]`의 고리다. 다이폴 X(`dipole_x`, 극의 축 0°·180°), 다이폴 Y(`dipole_y`, 90°·270°), C-quad(`cquad`, 0°·90°·180°·270°), Quasar(`quasar`, 45°·135°·225°·315°)는 그 고리에서 극마다 전체 열림각 `θ`의 호만 남긴 것이다. 형태와 방향은 한 값(`SourceShape`)이라 없는 조합은 타입에 없다. 기본값은 환형 0.7/0.9, 열림각 35°다. 각도는 +x에서 반시계 방향이다(C-03).
+  - **두 시그마의 차:** `σ_out − σ_in`은 0.01 이상이어야 한다(`presets.rs`의 `SIGMA_DIFFERENCE_MIN`, 슬라이더 한 칸). 모든 프리셋과 `σ_in`이 있는 모든 형태에 같다. 고리가 얇을수록 먼 크롬까지 간섭해서, 이보다 얇으면 32768 nm 타일로도 고립 라인의 옆 타일을 떼어 놓지 못한다(조사에서 두께 제한이 없을 때 최대 7.7e-3, 0.01 이상이면 1.7e-3). 0.90 − 0.89가 배정밀도에서 0.01보다 조금 작으므로 1e-9의 여유를 두고 견준다. 거부하는 오류에 두 값과 하한이 실리고 화면은 그 값을 쓴다.
   - **원형과 환형의 점:** 등면적 링 중점 구적이다. 링마다 각도를 반 스텝 엇갈리게 하고 링당 각도 수는 4의 배수라서 점 집합이 x 뒤집기, y 뒤집기, 전치에 닫힌다. 점 수 S를 받으면 링 `round(√(S/5.33))`, 각도 `4·floor(S/링/4)`다. 돌려주는 점 수는 요청한 수와 조금 다를 수 있다.
   - **점 수:** 화면의 영상에 쓰는 요청 수는 마스크가 어느 방향으로 변하는지와 피치가 정한다(`presets.rs`의 `final_source_count`, 상수는 `optics/source.rs`). y 방향으로 변하지 않는 마스크(밀집 L/S, 고립 라인)는 `SOURCES_LINE` = 6144(34링 × 180각 = 6120점), 피치 480 nm 이하의 콘택은 `SOURCES_CONTACT_FINE` = 12288(48링 × 256각), 그보다 큰 콘택은 `SOURCES_CONTACT_COARSE` = 6144(한 주기 풀이의 비용이 피치에 따라 커진다), 라인 엔드와 L 형상은 `SOURCES_2D` = 1152(15링 × 76각 = 1140점)다. 근거는 C-12의 "구적 시험점"이다.
   - **미리보기의 점 수:** 값을 끄는 동안의 영상(`Quality::Preview`)은 격자가 아니라 광원점 수를 줄인다. 격자는 이미 대역 한계 `λ/(4·NA)`로 표본을 뜨므로(C-10) 더 성기게 하면 에일리어싱이 난다. 요청 수는 `presets.rs`의 `preview_source_count`가 정한다. 콘택은 `SOURCES_CONTACT_PREVIEW` = 768, 라인 엔드와 L 형상은 `SOURCES_2D_PREVIEW` = 192(6링 × 32각)이고, 밀집 L/S와 고립 라인은 최종과 같은 수를 요청한다. 요청 수가 최종과 같으면 결과의 등급은 `final`이고 배열은 최종과 비트까지 같다. 등급은 돌려받은 점 수가 아니라 요청한 수로 정한다. 한도는 C-12의 `PREVIEW_ABS`다.
@@ -62,7 +65,7 @@
   - **방향별 해상 한계:** 광원 영역과 그 축 사이의 가장 작은 각을 φ라 하면 `r = clamp(cot φ, σ_in, σ_out)`(φ = 0이면 `σ_out`), 닿는 거리 `r·cos φ + √(1 − r²·sin² φ)`, 한계 `λ/(NA·거리)`다. x와 y를 따로 낸다. 이산 광원점이 아니라 연속 영역에서 구하므로 점 수에 흔들리지 않는다. 원형, 환형, C-quad는 두 방향 모두 `λ/(NA(1+σ_out))`다. 환형 0.7/0.9, 35°, NA 1.35에서 다이폴 X는 x 75.24 nm, y 149.70 nm, Quasar는 83.71 nm다.
   - 가중치의 합은 1이고, 영상은 퓨필 안에 든 광원 가중치의 합으로 나눈다(clear field = 1).
 - 코드 위치: `optics/source.rs`, `optics/mod.rs`(`cutoff_pitches_nm`).
-- 테스트: `source::weights_radii_and_symmetry_c08`(환형의 가중치 합, σ 범위, 등면적 링의 σ² 평균, D4 닫힘), `source::weights_radii_and_pole_angles_c08`, `source::flips_and_transpose_c08`, `source::pole_rings_follow_the_aspect_ratio_c08`, `source::poles_that_close_the_ring_image_like_the_annulus_c08`, `clear_field::clear_field_is_one_c02_c08`, `clear_field::clear_field_is_one_for_every_shape_and_na_c08`, `cutoff::the_image_follows_the_limit_c05`.
+- 테스트: `source::weights_radii_and_symmetry_c08`(환형의 가중치 합, σ 범위, 등면적 링의 σ² 평균, D4 닫힘), `source::weights_radii_and_pole_angles_c08`, `presets::illumination::a_ring_is_at_least_a_hundredth_thick_c08`, `source::flips_and_transpose_c08`, `source::pole_rings_follow_the_aspect_ratio_c08`, `source::poles_that_close_the_ring_image_like_the_annulus_c08`, `clear_field::clear_field_is_one_c02_c08`, `clear_field::clear_field_is_one_for_every_shape_and_na_c08`, `cutoff::the_image_follows_the_limit_c05`.
 
 ### C-09 SOCS 커널 경로
 
@@ -83,9 +86,19 @@
 
 - 규칙: 타일 `(Lx, Ly)`는 광학 변수이고 표본 수 `(Nx, Ny)`는 성능 변수다. 픽셀은 `λ/(4NA)`(기본 조건에서 35.74 nm)를 넘을 수 없다. 고립 타일은 4000 nm 이상이고 기본은 4096 nm다. 주기 타일은 셀을 `max(2, ceil(1920/P))`번 반복한 `n_p·P`이고, `N`은 소인수가 2, 3, 5, 7뿐인 가장 가까운 값(`smooth_ceil`)이며 512를 넘지 않는다. 표시용 푸리에 업샘플은 4배다. 정책을 어기는 격자는 `GridSpec` 생성이 구조화된 오류로 거부하고, `abbe_aerial`은 검증된 `GridSpec`만 받는다.
 - NA를 바꿀 때: 격자는 시나리오의 NA가 아니라 NA 상한 1.35로 정한다. 픽셀 조건 `λ/(4NA)`는 NA가 낮을수록 느슨하므로 1.35로 정한 격자는 모든 NA에서 조건을 지킨다. NA가 낮아져도 격자와 표시 픽셀이 흔들리지 않는다. 마스크 스펙트럼, 광원점, 결상 풀이는 시나리오의 실제 NA를 쓴다. 밀집 L/S(피치 120, 400, 1000 nm, CD는 피치의 절반), 접점 배열(120/60, 935/590), 고립 라인·라인 엔드·L 형상(CD 60)의 NA 0.60, 0.85, 1.10에서, 시나리오의 NA로 정한 격자와 1.35로 정한 격자의 대역 제한 영상을 타일의 41×41점에서 비교한 차는 7.2e-7 이하였다(네이티브 release 빌드에서 한 번 잰 값이며 테스트가 반복하지 않는다).
+- 고립 패턴은 푸는 타일과 알리는 타일이 다르다: 앱이 받는 타일(`meta.tile_nm`)은 4096 × 4096 nm, 격자는 120 × 120이지만, 타일은 되풀이되므로 거기서 그대로 풀면 옆 타일의 크롬이 간섭한다. 그래서 아래 타일에서 풀고(`abbe_isolated`, 타일은 `presets.rs`의 `solve_of`) 가운데 120 × 120 표본만 쓴다. 픽셀이 같아서 표본의 자리도 같다. 마스크는 풀이 안에서 푸는 타일의 셀로 옮기고, 마스크 그림과 퓨필 뷰는 알리는 타일의 마스크를 그대로 쓴다.
+
+  | 프리셋 | 푸는 타일(nm) | 표본 | 퓨필 |
+  |---|---|---|---|
+  | 고립 라인 | x 방향 32768, 한 줄 | 960 × 1 | 원래 퓨필 |
+  | 라인 엔드 | 5120 × 6144 | 150 × 180 | 도달 제한(C-05), 창의 너비 860 nm |
+  | L 형상 | 4096 × 4096 | 120 × 120 | 도달 제한(C-05), 창의 너비 제한 없음 |
+
+  크롬이 중심에서 x로 `X`, y로 `Y`까지 있고 `a = 600 + X`, `b = 600 + Y`이면, 도달의 바깥 끝은 `min(Lx − a, Ly − b)`(가운데 ±600 nm의 점에서 본 옆 타일의 크롬), 안쪽 끝은 `max(√(a² + b²), 바깥 끝 − 창의 너비)`다. 라인 엔드는 크롬이 y로 1700 nm까지 가므로, 타일 전체의 최소·최대(C-13)까지 맞추려고 더 큰 타일과 좁은 창을 쓴다. 한 줄 풀이의 상한은 1024(`MAX_ROW_N`)이고 다른 격자의 상한 512는 그대로다. 광학에 따라 타일을 바꾸지 않는다. 바꾸면 그 경계에서 영상이 뛴다.
+- 보장하는 것은 가운데 ±600 nm(`ISOLATED_HALF_WINDOW_NM`)다. 그 안에서 고립된 패턴의 영상과 4e-3 안에서 같다(C-12의 "고립 패턴"). 밖은 보장하지 않는다. 얼마나 다른지는 "알려진 한계"에 있다.
 - 콘택은 한 주기만 풀고, 계수를 타일로 옮긴다: 접점 배열은 두 축으로 반복되므로 피치 크기의 셀 하나를 푼다. 셀의 한 변 표본 수는 `floor(4·NA·P/λ) + 1`(최소 4)을 `smooth_ceil`로 올린 값이고 NA는 위처럼 상한 1.35다. 장의 대역이 `NA/λ`라서 세기의 대역은 `2·NA/λ`를 넘지 않고, 한쪽 `floor(2·NA·P/λ)`개 고조파가 그 전부다. 셀 영상의 계수 `k`를 타일 지수 `k·repeats`에 놓고 나머지는 0으로 둔다. 셀과 타일의 표본 위치가 달라 C-04의 위상을 각각 맞추고, 짝수 표본의 Nyquist 계수는 버린다. 계산 격자, 표시 격자, 메타는 타일의 것 그대로다. FFT 길이가 달라 타일 풀이와 비트까지 같지는 않다. 접점 배열 120/60, 156/137, 480/240, 955/480에서 기본 조명과 다이폴 X, 디포커스 0과 200 nm로 비교한 표시 배열과 통계의 차는 4.2e-7 이하였고, 상한 1e-6을 테스트가 확인한다.
-- 코드 위치: `grid.rs`, `imaging/upsample.rs`, `imaging/abbe.rs`(`abbe_unit_cell`), `imaging/bandlimited.rs`(`from_unit_cell`), `presets.rs`(`layout`, `compute`).
-- 테스트: `units_and_grid::periodic_tiles_hold_whole_cells_and_obey_the_pixel_limit_c10`, `units_and_grid::isolated_tile_and_policy_errors_c10`, `presets::optics::the_grid_does_not_follow_na_c10`, `optics_identity::unit_cell::the_unit_cell_solution_matches_the_tile_solution`, `optics_identity::unit_cell::a_half_pixel_shift_of_the_cell_samples_fails_the_same_comparison`.
+- 코드 위치: `grid.rs`, `imaging/upsample.rs`, `imaging/abbe.rs`(`abbe_unit_cell`, `abbe_isolated`), `imaging/bandlimited.rs`(`from_unit_cell`), `presets.rs`(`layout`, `solve_of`, `compute`).
+- 테스트: `units_and_grid::periodic_tiles_hold_whole_cells_and_obey_the_pixel_limit_c10`, `units_and_grid::isolated_tile_and_policy_errors_c10`, `presets::optics::the_grid_does_not_follow_na_c10`, `optics_identity::unit_cell::the_unit_cell_solution_matches_the_tile_solution`, `optics_identity::unit_cell::a_half_pixel_shift_of_the_cell_samples_fails_the_same_comparison`. 고립 패턴은 `tests/isolation.rs`가 보고, 기본 광학에서 옛 풀이와의 차가 1.5e-3 안인지는 `optics_identity::simulate_matches_the_legacy_path`가 본다(실측 라인 엔드 1.4e-3, L 5.7e-4, 고립 라인 2.5e-4. 옛 풀이의 타일 오차다).
 
 ### C-11 래스터
 
@@ -118,24 +131,31 @@
 | `RASTER_PATH_AERIAL_ABS` | 2e-4 | 2.3e-5(고립 라인 CD 61) | 같은 격자와 같은 광원 144점에서 래스터 경로 aerial 대 해석 경로 aerial, clear field = 1. 출발값 1e-3은 실측의 44배라서 8.7배인 2e-4로 조였다(C-11) |
 | `GOLDEN_RTOL` | 1e-4 | 7종의 최대 `\|차\|/peak` 1.16e-6(iso_line), 가장 작은 값 6.9e-7(dense_ls) | SOCS 커널 경로 대 OPC Studio 골든의 픽셀별 상대 허용오차(통과 기준, C-09). 출발값 1e-4는 최대 차의 약 87배라서 "실측의 10배" 규칙보다 느슨하다. 이 plan은 `tolerances.rs`를 바꾸지 않았다. 변이 검사(가드, 커널 수, 행 뒤집기, 전치)는 최소 5.9e-3·peak로 어긋나 이 값으로도 구별된다 |
 | `GOLDEN_ATOL_REL_PEAK` | 1e-6 | 같은 측정(최대 `\|차\|/peak` 1.16e-6) | 골든 영상 최대값 대비 절대 바닥. 상대 항 `GOLDEN_RTOL·\|골든\|`이 큰 값에서 따로 허용하므로 최대 차 1.16e-6이 바닥 1e-6을 넘어도 통과한다. 출발값 |
-| `PREVIEW_ABS` | 5.0 * 1.2 / 255.0 | 콘택 최대 1.93e-2(피치 414 CD 311, 환형 0/0.95, 디포커스 200, `preview_vs_final_contact`), 라인 엔드·L 최대 1.57e-2(L 90, 환형 0/0.95, 디포커스 200, `preview_vs_final_2d`) | 미리보기 영상 대 같은 시나리오의 최종 영상, 표시 영상 전체. 0~1.2를 256색으로 칠하는 눈금의 다섯 칸(약 2.35e-2)이다. 실측의 배수가 아니라 미리보기에 준 한도라서, 넘는 조건은 넓히지 않고 `optics/source.rs`의 미리보기 점 수를 늘려 맞춘다. L 90(원형 0.95, 디포커스 200)이 144점에서 2.44e-2로 넘어 192점으로 늘렸다. 시험하는 것은 210개 조건이고 그 사이는 재지 않았다 |
+| `PREVIEW_ABS` | 5.0 * 1.2 / 255.0 | 콘택 최대 1.93e-2(피치 414 CD 311, 환형 0/0.95, 디포커스 200, `preview_vs_final_contact`), 라인 엔드·L 최대 1.64e-2(L 90, 환형 0/0.95, 디포커스 200, `preview_vs_final_2d`) | 미리보기 영상 대 같은 시나리오의 최종 영상, 표시 영상 전체. 0~1.2를 256색으로 칠하는 눈금의 다섯 칸(약 2.35e-2)이다. 실측의 배수가 아니라 미리보기에 준 한도라서, 넘는 조건은 넓히지 않고 `optics/source.rs`의 미리보기 점 수를 늘려 맞춘다. L 90(원형 0.95, 디포커스 200)이 144점에서 2.44e-2로 넘어 192점으로 늘렸다. 시험하는 것은 210개 조건이고 그 사이는 재지 않았다 |
 | `STATS_EXTREMA_ABS` | 1e-5 | 오라클 대비 최대 1.12e-6(접점 배열 피치 622, CD 522, `stats_extrema.oracle_error_max`), 전수 다듬기 대비 거친 스캔점 164개 모두 0(`preset_scan.pruned_vs_exhaustive_max`) | 보고한 `stats.min`/`stats.max` 대 조밀 재표본 오라클의 절대 차, clear field = 1, 오라클 시나리오 15개(C-13). 같은 값이 거친 스캔점에서 운영 경로 대 전수 다듬기 비교의 허용이기도 하다. 화면에 보이는 소수 넷째 자리 단위 1e-4의 10분의 1이고 f32 대 f64 상한 1e-5와 같다. 상수는 바꾸지 않았고, 지금은 두 실측 가운데 큰 쪽의 약 9배다 |
 
 #### 구적 시험점
 
-`optics.rs`의 `quadrature` 모듈이 `simulate`의 표시 영상을 같은 엔진의 조밀한 풀이와 견준다. 기준의 점 수는 밀집 L/S, 고립 라인, 콘택이 49152, 라인 엔드와 L 형상이 12288이다. 주기 마스크는 타일 전체(한 주기의 반복)를, 고립 패턴은 타일 가운데 ±600 nm를 견준다. 점 수의 효과만 보는 비교라서 엔진과 f64 기준의 일치는 다른 테스트가 맡는다.
+`optics.rs`의 `quadrature` 모듈이 `simulate`의 표시 영상을 같은 엔진의 조밀한 풀이와 견준다. 기준의 점 수는 밀집 L/S, 고립 라인, 콘택이 49152, 라인 엔드와 L 형상이 12288이다. 주기 마스크는 타일 전체(한 주기의 반복)를, 고립 패턴은 타일 가운데 ±600 nm를 견준다. 고립 패턴의 조밀한 풀이는 엔진과 같은 타일과 퓨필을 쓴다(C-10). 점 수의 효과만 보는 비교라서 엔진과 f64 기준의 일치는 다른 테스트가 맡는다.
 
 | 묶음 | 조건 | 수 | 가장 큰 차 | 그 조건 |
 |------|------|----|-----------|---------|
-| `sizes` | 밀집 L/S 393·152·188, 콘택 172/95·264/198, 고립 라인 60, L 90, 라인 엔드 60/100 × 환형·원형 σ 0.95·다이폴 X × 디포커스 0·200, NA 1.35 | 48 | 3.47e-3 | L 90, 원형 0.95, 디포커스 200 |
-| `shapes` | 대표 세 마스크(밀집 393, 콘택 264/198, 라인 엔드 60/100) × C-quad·Quasar·다이폴 Y | 9 | 6.3e-4 | 라인 엔드, C-quad |
+| `sizes` | 밀집 L/S 393·152·188, 콘택 172/95·264/198, 고립 라인 60, L 90, 라인 엔드 60/100 × 환형·원형 σ 0.95·다이폴 X × 디포커스 0·200, NA 1.35 | 48 | 3.29e-3 | L 90, 원형 0.95, 디포커스 200 |
+| `shapes` | 대표 세 마스크(밀집 393, 콘택 264/198, 라인 엔드 60/100) × C-quad·Quasar·다이폴 Y | 9 | 4.9e-4 | 밀집 393, C-quad |
 | `pole_angles` | 대표 세 마스크 × 열림각 15°·90°, σ가 넓은 극 | 15 | 9.6e-4 | 밀집 393, Quasar 0/0.95 90° |
 | `small_sigma` | 대표 세 마스크 × 원형 0.30, 환형 0.10/0.30 | 6 | 8.7e-4 | 콘택 264/198, 원형 0.30 |
 | `low_na` | NA 0.60·1.00 × 환형·원형 0.95·다이폴 X 0.30/0.95 15° × 밀집 393·884와 콘택 264/198·594/446(디포커스 0·200), 라인 엔드(0) | 54 | 3.82e-3 | 콘택 594/446, 원형 0.95, NA 0.60, 디포커스 0 |
 
 - **시험점 사이의 조건은 재지 않았다.** 위 값은 이 132점의 것이고 허용 범위 전체의 최댓값이 아니다.
-- **기준도 완전히 수렴하지 않았다.** 기준 점 수를 두 배로 늘리면 콘택 594/446(NA 0.60)에서 5.2e-4, L 90(디포커스 200)에서 2.3e-4가 움직인다(`quadrature_reference_doubled_*`, 판정하지 않고 남긴다). σ 0.95 원판의 밀집 L/S 152는 더 흔들린다. 기준을 1·2·4·8배(49152 ~ 393216)로 바꿔 한 번 재면 엔진과의 차가 2.2e-3, 3.6e-3, 3.0e-3, 2.8e-3이었다. 같은 방식으로 허용에 가까운 점들을 다시 재면 최대 3.78e-3(L 90, 4배 기준)이었다. 이 두 측정은 테스트가 반복하지 않는다.
+- **기준도 완전히 수렴하지 않았다.** 기준 점 수를 두 배로 늘리면 콘택 594/446(NA 0.60)에서 5.2e-4, L 90(디포커스 200)에서 1.9e-4가 움직인다(`quadrature_reference_doubled_*`, 판정하지 않고 남긴다). σ 0.95 원판의 밀집 L/S 152는 더 흔들린다. 기준을 1·2·4·8배(49152 ~ 393216)로 바꿔 한 번 재면 엔진과의 차가 2.2e-3, 3.6e-3, 3.0e-3, 2.8e-3이었다. 같은 방식으로 허용에 가까운 점들을 다시 재면 최대 3.78e-3(L 90, 4배 기준)이었다(L은 C-10의 풀이로 바꾸기 전의 값이다). 이 두 측정은 테스트가 반복하지 않는다.
 - **옛 점 수.** 02 단계 조사에서, 밀집 L/S에 768점을 쓰던 엔진이 정수 피치 941개 가운데 67개에서 구적 상한 5e-3을 넘는 것이 드러났다(최대 1.16e-2, 피치 393). 콘택을 타일이 아니라 한 주기만 풀어(C-10) 계산 시간을 줄인 뒤 점 수를 위의 값으로 늘려 고쳤다. 67개라는 수는 조사 때의 것이고, 테스트가 반복하는 것은 피치 393에서 768점이 상한을 넘는다는 음성 대조(`quadrature_old_count_768`, 1.17e-2)다.
+
+#### 고립 패턴
+
+`tests/isolation.rs`가 고립 패턴의 표시 영상을 가운데 ±600 nm에서 두 기준과 견준다. 하나는 타일도 FFT도 없고 엔진의 코드를 쓰지 않는 연속 주파수 적분(`support/standalone_f64.rs`), 다른 하나는 원래 퓨필을 쓰는 16384 nm 타일이다. 뒤의 것은 엔진의 부품을 쓴다. 조건은 기본 광학과, 옛 풀이가 4096 nm 타일에서 크게 틀린 일곱 조건이다. 옛 풀이의 오차는 그 조건들에서 9.5e-3 ~ 6.6e-2였다.
+
+- **푸는 타일을 바꿔도 같다.** 각 변이 2048 nm 더 큰 타일에서 풀어도 열 조건 가운데 아홉에서 7.5e-4 안이다(`isolation.two_tiles`, 한도 1e-3). 고립 라인 CD 471은 1.6e-3이다(`isolation.two_tiles_slowest`). 한 줄 타일은 원래 퓨필을 쓰므로 간섭이 타일 길이에 반비례해 줄 뿐이고, 이 조건에서 가장 많이 남는다.
+- **무작위 조건과 찾기.** 여섯 형태, 0.01 두께의 고리, 허용하는 치수·NA·디포커스 전체에서 무작위로 고른 1350개와, 나쁜 쪽으로 올라가는 찾기(4800번 풀이)를 타일 없는 적분과 한 번 견줬다. 4e-3을 넘는 것은 없었다. 가장 큰 차는 고립 라인 1.3e-3(CD 654, 다이폴 X 0.90/0.95 15°, NA 0.98, 디포커스 −77), 라인 엔드 1.5e-3(CD 233, 간격 108, 원형 σ 0.92, NA 1.29, 디포커스 −200), L 3.2e-3(CD 72, 원형 σ 0.95, NA 1.35, 디포커스 −200)이다. 넓은 원판만 따로 훑은 776점에서는 L 100(원형 σ 0.95, NA 1.35, 디포커스 200)이 3.4e-3이었다. 원판의 값은 타일이 아니라 광원 구적의 오차다. 네이티브 release 빌드에서 한 번 잰 값이고 테스트가 반복하지 않는다.
 
 ### C-13 요약 통계
 
@@ -151,7 +171,7 @@
 - **한계:** 극값 하나에 다듬는 후보 수에 상한이 있다. 상한에 닿았는지는 진단값(`Extrema.truncated`)에만 남는다. 앱이 쓰는 `simulate`는 이 진단을 버리고 WASM 경계에도 없으므로 앱 경로는 `truncated`를 보이지 않는다. 그리고 허용 범위 안에는 상한에 닿는 치수가 있다(예: 접점 배열 피치 880 nm, CD 10 nm). 접점 배열의 피치 400~1000 nm(1 nm 간격)와 CD 여덟 값(10, 19, 35, 60, 122, 229, 428, 800 nm)에서 검사기가 받는 4378점을 한 번 재 보니 (880, 10), (880, 19), (921, 10), (954, 19), (955, 35), (990, 10) 여섯 점이 상한에 닿았고, 거기서 전수 다듬기와의 차는 여섯 점 모두 0이었다(네이티브 release 빌드, 테스트가 반복하지 않는다). 이 범위 밖의 치수에서 상한에 닿는지는 재지 않았다.
   1. 상한: 오라클 시나리오 15개와, `preset_scan`의 스캔 테스트(`the_scan_covers_every_preset_and_the_display_ceiling_has_headroom`)가 계산하는 점(거친 스캔점, 각 점의 CD를 1 nm 바꾼 이웃, 패턴 탐색이 계산한 점, 알려진 점)에서는 상한에 닿지 않음을 테스트가 매번 단언한다. 오라클 시나리오에서 다듬은 후보 수의 최댓값은 요약의 `stats_extrema.polished_max`에 있다. 상한에 닿는 두 점(880/10, 955/35)에서는 값이 전수 다듬기와 `STATS_EXTREMA_ABS` 안에서 같음을 단언하고 요약의 `preset_scan.capped_points_vs_exhaustive_max`에 남긴다. 880/10은 영상 전체가 어두워(최대 2.3e-4) 다듬기를 하지 않아도 이 절대 허용 안에 들고, 955/35는 그런 고장에서 실패한다(한 번 확인: 차 5.2e-4).
   2. 건너뛰기와 주기 축소: `preset_scan`의 거친 스캔점, 곧 컨트롤마다 로그 간격 8값의 조합 가운데 검사기가 받는 것을 프리셋마다 많아야 60개로 솎은 점(지금 모두 164개)에서, 운영 경로의 다듬기 최솟값·최댓값(`Extrema`, 기준점을 끼우기 전)을 전수 다듬기(타일 전체의 모든 후보를 다듬고 건너뛰기, 주기 축소, 상한을 쓰지 않는다. 축 불변 축소는 쓴다)와 비교한다. 차가 `STATS_EXTREMA_ABS` 이하임을 테스트가 매번 단언하고, 가장 큰 차가 요약의 `preset_scan.pruned_vs_exhaustive_max`에 있다. CD를 바꾼 이웃, 패턴 탐색이 계산한 점, 알려진 점은 이 비교에 들어가지 않는다.
-  3. 테스트가 확인하지 않는 것: 스캔점 사이의 치수. 상한은 위 1의 점 밖에서 확인하지 않는다. 건너뛰기와 주기 축소의 영향은 한 구간만 한 번 따로 쟀다(테스트가 반복하지 않는다). 접점 배열의 피치 76~240 nm, `피치 - CD <= 45`인 정수 치수 7425점에서 운영 경로와 전수 다듬기의 차는 최대 6.0e-8이었다(네이티브 release 빌드, 최대는 피치 236, CD 192). 그 밖의 치수에서는 재지 않았다. 한 축으로만 변하는 영상에서는 추정이 이득을 낮게 잡아 최솟값이 1.8e-4까지 틀린 적이 있다(밀집 L/S 625/335, 쿼사 0/0.30 75도). 지금은 건너뛰지 않으며, 밀집 L/S와 고립 라인의 무작위 조건 23854개에서 한 번 재니 전수 다듬기와의 차는 모두 0이고 후보는 많아야 52개로 상한 96개에 닿지 않았다. 틀렸던 네 점은 오라클 시나리오에 넣었다.
+  3. 테스트가 확인하지 않는 것: 스캔점 사이의 치수. 상한은 위 1의 점 밖에서 확인하지 않는다. 건너뛰기와 주기 축소의 영향은 한 구간만 한 번 따로 쟀다(테스트가 반복하지 않는다). 접점 배열의 피치 76~240 nm, `피치 - CD <= 45`인 정수 치수 7425점에서 운영 경로와 전수 다듬기의 차는 최대 6.0e-8이었다(네이티브 release 빌드, 최대는 피치 236, CD 192). 그 밖의 치수에서는 재지 않았다. 한 축으로만 변하는 영상에서는 추정이 이득을 낮게 잡아 최솟값이 1.8e-4까지 틀린 적이 있다(밀집 L/S 625/335, 쿼사 0/0.30 75도). 지금은 건너뛰지 않으며, 밀집 L/S와 고립 라인의 무작위 조건 23854개에서 한 번 재니 전수 다듬기와의 차는 모두 0이고 후보는 많아야 52개로 상한 96개에 닿지 않았다. 고립 라인의 풀이를 바꾼 뒤(C-10) 고립 라인 6000개를 다시 재도 차는 0이고 많아야 55개였다. 라인 엔드와 L의 무작위 광학 1500개씩에서는 전수 다듬기와의 차가 1e-5를 넘는 조건이 라인 엔드 1개(9.3e-5), L 5개(최대 1.3e-4) 있었다. L의 다섯은 풀이를 바꾸기 전에도 같은 크기로 틀렸다. 상한에는 라인 엔드 1개, L 4개가 닿았고 거기서 차는 0이었다. 틀렸던 네 점은 오라클 시나리오에 넣었다.
 - 코드 위치: `imaging/bandlimited.rs`(`BandLimited::extrema`), `presets.rs`(`simulate`).
 - 테스트: `stats_extrema::summary_statistics_match_the_dense_oracle`, `stats_extrema::summary_statistics_are_ordered_and_bound_the_display_grid`, `stats_extrema::clamp_only_statistics_miss_the_true_extrema`(음성 대조: 표시 표본 극값에 기준점만 끼우는 구현은 정확도를 통과하지 못한다), `preset_scan::the_scan_covers_every_preset_and_the_display_ceiling_has_headroom`(계산하는 점의 `min <= center <= max` 순서와 상한), `preset_scan::points_at_the_polish_cap_still_match_the_exhaustive_refinement`(상한에 닿는 두 점), `preset_scan::the_operating_path_matches_the_exhaustive_refinement_on_every_coarse_scan_point`(운영 경로 대 전수 다듬기), `presets::tests::hard_points_agree_with_the_exhaustive_search`(같은 비교, 다듬기가 어려웠던 점과 접점 배열 156/137, 149/136, 100/98. `src/presets.rs`의 단위 테스트), `analytic::contact_hard_points::reported_extrema_match_the_f64_reference_c13`(f64 기준 대 보고값), `stats_extrema::the_refinement_never_hits_its_polish_cap`(상한과 영역 축소).
 
@@ -169,7 +189,7 @@
 - **광원 윤곽:** 연속 영역의 윤곽을 고리 조각(안쪽·바깥쪽 반지름, 시작 각, 열린 각)으로 준다. 원형은 안쪽 반지름 0인 원 하나, 환형은 고리 하나, 다이폴은 둘, 쿼드러폴은 넷이다. 구적점은 넘기지 않는다.
 - **차수:** 반복되는 패턴(밀집 L/S, 콘택)의 차수 `(m, n)`은 `(mλ/P, nλ/P)`에 있다. `|x|`와 `|y|`가 각각 3.3(`ORDER_WINDOW`) 안인 차수를 모두 준다. 가장 작은 피치 60 nm의 1차가 3.22에 있다. 창은 NA를 따라 줄이지 않는다. 줄이면 렌즈에 막힌 차수가 보이지 않는다. 계수의 크기가 0인 차수는 뺀다. 선폭이 피치의 절반인 라인의 짝수 차수, 셀 높이를 채운 라인의 y 차수가 그렇다. 반올림 찌꺼기가 남으므로 1e-12 이하를 0으로 본다. 계수는 `Spectrum`이 아니라 셀 조화 하나의 식(`cell_coefficient`, `mask_spectrum`과 같은 함수)에서 읽는다. `Spectrum`은 퓨필이 볼 수 없는 주파수를 채우지 않는다.
 - **통과 비율:** 차수 하나는 그 자리로 옮겨진 광원의 상이다. 통과 비율은 영상을 푼 바로 그 광원점 가운데 `|f_m + s| ≤ NA/λ`(C-05, `pupil_contains`)인 점의 무게 합을, 같은 순서로 더한 전체 무게 합으로 나눈 값이다. 그래서 전부 통과하면 정확히 1, 하나도 통과하지 않으면 정확히 0이다. 미리보기 영상은 광원점이 적어 최종과 비율이 조금 다르다. 중심이 `NA(1 − σ_out)` 안이면 1, `NA(1 + σ_out)` 밖이면 0으로 세지 않고 적는다. 판정은 비율로 한다. 중심이 NA 원 밖이어도 일부가 들어온다(피치 120 nm의 1차는 중심이 1.61이고 31%가 들어온다).
-- **반복하지 않는 패턴(고립 라인, 라인 엔드, L):** 스펙트럼이 이어져 있어 차수를 말하지 않는다. 계산은 4096 nm 타일을 주기 확장해서 하지만 그 타일 격자의 계수(간격 `λ/4096 nm`)는 계산이 만든 것이고 마스크의 것이 아니다. 차수처럼 그리면 없는 주기를 보이게 된다. 대신 직사각형(투과율 − 바탕)의 푸리에 변환을 실수 주파수에서 구한다(`mask_transform`). 간격 1/48, 가로 317점, 세로 197점이고 가운데 표본이 원점, 행 0이 −y다. 셀 높이를 채운 라인만 있으면 빛이 가로축에만 있어 한 줄을 준다. 바탕의 델타 함수는 배열에 넣지 않고 `background`로 알린다. 크기는 자기 최댓값으로 나눈다.
+- **반복하지 않는 패턴(고립 라인, 라인 엔드, L):** 스펙트럼이 이어져 있어 차수를 말하지 않는다. 계산은 타일 위에서 하지만(C-10) 그 타일 격자의 계수(간격 `λ/L`)는 계산이 만든 것이고 마스크의 것이 아니다. 차수처럼 그리면 없는 주기를 보이게 된다. 대신 직사각형(투과율 − 바탕)의 푸리에 변환을 실수 주파수에서 구한다(`mask_transform`). 간격 1/48, 가로 317점, 세로 197점이고 가운데 표본이 원점, 행 0이 −y다. 셀 높이를 채운 라인만 있으면 빛이 가로축에만 있어 한 줄을 준다. 바탕의 델타 함수는 배열에 넣지 않고 `background`로 알린다. 크기는 자기 최댓값으로 나눈다.
 - **영상과의 관계:** 퓨필 데이터는 영상을 풀 때 함께 만들어 결과에 담는다. `Simulator`가 영상과 함께 들고 있어 도즈만 바뀌면 다시 만들지 않는다(C-14). 위상(디포커스)은 통과 비율을 바꾸지 않는다.
 - 코드 위치: `optics/orders.rs`(`pupil_data`), `mask/spectrum.rs`(`cell_coefficient`, `mask_transform`), `optics/pupil.rs`(`pupil_contains`), 화면은 `web/src/ui/PupilView.tsx`.
 - 테스트(`tests/optics.rs`의 `orders` 모듈): `pass_fractions_follow_the_overlap_of_two_discs_c15`(원 두 개의 겹침 넓이로 구한 닫힌 식과 `QUADRATURE_ABS` 안), 음성 대조 `a_rule_on_the_order_centre_fails_the_same_check_c15`, `orders_without_light_are_left_out_c15`, `the_zero_order_passes_whole_and_dark_orders_get_zero_c15`, `contact_dipoles_swap_the_two_axes_c15`, `the_source_outline_is_the_continuous_region_c15`, `patterns_that_do_not_repeat_give_a_spectrum_c15`, `the_spectrum_matches_the_mask_coefficients_c15`, `a_preview_counts_the_points_it_solved_c15`.
@@ -210,11 +230,12 @@ Abbe 경로의 통과 기준은 해석해이고, OPC Studio 골든과의 차이�
 
 ## 알려진 한계
 
-- **고립 4096 nm 타일의 주기 이웃 효과.** 고립 패턴도 4096 nm 타일을 주기 확장해 계산한다. 중심에서 ±1 µm 안에서 이웃 타일이 만드는 영향이 약 3e-3(clear field = 1 단위)이다. 타일 가장자리에서 먼 잔물결은 타일 경계에서 잘려 비대칭이 되므로, 패턴을 타일 중심에서 300 nm 옮긴 영상의 `(1−I)` 무게중심은 전체 타일 가중에서 약 12 nm 어긋난다. 방향 테스트는 어두운 중심부(`max(0, 0.8−I)`)만 가중하고, 영상이 직사각형 자신의 중심에 대해 2.4e-7 안에서 거울 대칭임을 따로 확인한다.
+- **고립 패턴의 결과를 보장하는 것은 가운데 ±600 nm다.** 알리는 타일은 4096 nm지만 그 가장자리에서는 도달을 제한한 퓨필이 먼 크롬을 덜 보거나 옆 타일의 크롬이 조금 들어온다. 타일 전체를 타일 없는 적분과 견준 130개 조건(시험 조건 10개와 무작위 120개)에서 가장 큰 차는 타일 끝에서 4.2e-2였다(x = −2044, y = 926 nm, 라인 엔드 396/257, 다이폴 X 0.83/0.84 15°, NA 0.88). 무작위 조건에서는 7.2e-3 이하, 기본 광학에서는 1e-4 이하다. 통계의 최소·최대는 타일 전체의 것인데(C-13), 67개 조건에서 16384 nm 타일의 같은 영역과 견준 차는 2.4e-3 이하였다. 한 번 잰 값이고, 테스트가 반복하는 것은 라인 엔드 400/400의 최소·최대다(`isolation.whole_tile_extremes`).
+- **테스트의 4096 nm 타일.** `analytic`의 대칭·이동·방향 테스트는 앱의 경로가 아니라 풀이 함수에 4096 nm 주기 타일을 직접 준다. 먼 잔물결이 타일 경계에서 잘려 비대칭이 되므로, 패턴을 타일 중심에서 300 nm 옮긴 영상의 `(1−I)` 무게중심은 전체 타일 가중에서 약 12 nm 어긋난다. 방향 테스트는 어두운 중심부(`max(0, 0.8−I)`)만 가중하고, 영상이 직사각형 자신의 중심에 대해 2.4e-7 안에서 거울 대칭임을 따로 확인한다.
 - **샘플된 광원의 최대 반경은 `σ_out`보다 작다.** 링 중점 구적이라 가장 바깥 점이 환형 0.7/0.9에서 34링(밀집 L/S, 고립 라인)은 0.897, 48링(촘촘한 콘택)은 0.898, 15링(라인 엔드, L)은 0.894에 있다. 샘플된 광원이 1차 회절을 받기 시작하는 피치 `λ/(NA(1+r))`는 각각 75.35, 75.32, 75.48 nm이고 해석적 차단 피치 75.24 nm와 0.25 nm 안에서 다르다. 차단 테스트는 `P ≤ 75`(균일)와 `P ≥ 80`(대비 있음)로 나눠 쓴다.
 - **구적 오차의 여유는 작다.** 시험점에서 가장 큰 차 3.82e-3은 허용 4e-3에 가깝고, 조밀한 기준도 완전히 수렴하지 않았다(C-12 "구적 시험점"). 시험점 밖의 조명, NA, 디포커스, 치수에서는 더 클 수 있다. 산술 오차가 아니라 구적 자체의 오차다.
 - **차수 경계에서 오차는 점 수에 단조롭지 않다.** 회절 차수가 퓨필에 들어오는 집합이 바뀌는 곳에서 피적분 함수가 불연속이라서다. 그래서 점 수는 최악 사례를 측정해 하나로 정했다.
-- **기본 광학에서만 확인한 것.** 2광속 닫힌 식, 대칭·이동·방향, 서브픽셀 CD, 통계 극값의 정확도(C-13), 치수 범위를 훑는 색 범위 항목, 위의 고립 타일 이웃 효과는 기본 광학에서 잰 것이다. 다른 광학에서는 재지 않았다. OPC Studio 골든은 SOCS 커널 경로에만 있고 화면의 광학 값을 받지 않는다(C-09).
+- **기본 광학에서만 확인한 것.** 2광속 닫힌 식, 대칭·이동·방향, 서브픽셀 CD, 통계 극값의 정확도(C-13), 치수 범위를 훑는 색 범위 항목은 기본 광학에서 잰 것이다. 다른 광학에서는 재지 않았다. OPC Studio 골든은 SOCS 커널 경로에만 있고 화면의 광학 값을 받지 않는다(C-09).
 - **색 범위를 넘는 광학이 있다.** 기본 광학 밖에서는 강도가 상한 1.2를 넘을 수 있다. 접점 배열 세 치수의 144점에서 본 최댓값은 1.80이었다(`preset_scan.other_optics_max`, 통과 기준 없음, 전 범위의 최댓값이 아니다). 화면은 넘는 것을 범례, 통계, 그래프에 알린다.
 - **미리보기는 최종과 다르다.** 시험한 210개 조건에서 가장 큰 차는 1.93e-2다(C-12 `PREVIEW_ABS`). 그 사이의 조건은 재지 않았다.
 - **모델에 없는 것.** 벡터 결상과 편광, 두꺼운 마스크, 레지스트, 렌즈 수차.

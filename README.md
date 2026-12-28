@@ -49,6 +49,7 @@ GitHub Actions의 `verify` job과 같은 순서(`cargo fmt`, `clippy`, `cargo te
    - 방향별 해상 한계: 원형, 환형, C-quad의 한계가 닫힌 식과 같고, NA 1.35, σ 0.7/0.9, 열림각 35°의 환형, 다이폴 X·Y, Quasar에서 한계보다 0.5% 작은 피치는 균일하며 3% 큰 피치는 대비가 있다(`optics_cutoff_*`).
    - 퓨필 뷰의 차수 통과 비율: 환형 광원에서 원 두 개의 겹침 넓이로 구한 값과 같다(밀집 L/S 피치 80·120·200 nm, `optics_orders_*`).
    - 광원 구적의 수렴: 엔진의 광원점 수가 조밀한 기준과 얼마나 다른지 적힌 시험점에서 잰다(`quadrature_*`). 값과 시험점의 범위는 아래 [검증 범위](#검증-범위)에 있다.
+   - 고립 패턴: 고립 라인, 라인 엔드, L의 영상이 타일도 FFT도 없는 연속 주파수 적분과 같다. 광원이 아주 좁아 옆 타일이 가장 잘 비치는 조건에서 본다(`isolation.*`).
    - 서브픽셀 CD: 1 nm의 CD 변화가 영상에 드러난다(`subpixel_cd_sensitivity`, `spectrum_vs_raster.*`, `preset_scan.*`).
    - 기반: FFT 부호와 정규화, 단위와 격자, 광원 가중치, 마스크 톤, 래스터(`fft_conventions_*`, `units_and_grid_*`, `source_*`, `mask_tone_*`, `raster.*`).
 2. **OPC Studio 골든 (SOCS 커널 경로의 통과 기준).** OPC Studio가 만든 7종의 aerial image를 같은 SOCS 커널로 계산한 결과와 픽셀 단위로 맞춘다(`golden_socs.*`, `golden_bank.*`). 가드나 커널 수, 행 순서, 전치를 틀리게 한 변형은 같은 비교에서 실패해야 한다(`golden_mutation.*`).
@@ -64,7 +65,7 @@ GitHub Actions의 `verify` job과 같은 순서(`cargo fmt`, `clippy`, `cargo te
 - **화면의 Abbe 경로는 해석 스펙트럼을 입력으로 쓴다.** 마스크의 푸리에 계수를 면적 커버리지 래스터의 극한(픽셀 크기 0)인 닫힌 식으로 계산해 넣는다. 래스터를 거치는 경로와의 동치는 `spectrum_vs_raster.*` 항목이 보인다. "화면 경로가 곧 래스터"라고 말하지 않는다. 근거는 [docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-11에 있다.
 - **골든 일치는 인덱스 공간의 규약만 검증한다.** FFT 부호, 정규화, 축과 행 순서, 래스터화, 커널 배치가 OPC Studio와 같다는 것이다. 골든 픽스처의 픽셀 nm는 이 저장소가 붙인 라벨이라 계산에 들어가지 않는다. nm 스케일(차단 피치, 간섭 주기)은 골든이 아니라 해석해 항목(`cutoff_*`, `two_beam_*`)이 검증한다([docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-09). 골든 일치는 앱 화면이 쓰는 Abbe 경로가 아니라 SOCS 커널 경로에 대한 것이다.
 - **OPC Studio와는 기본 광학 조건에서만 비교한다.** 골든은 ICCAD-13 커널 뱅크 하나로 계산한 SOCS 경로에만 있다. 이 경로는 화면의 광학 값을 받지 않으므로, 조명, NA, 디포커스를 바꾼 결과는 OPC Studio와 비교한 적이 없다. 커널이 전제하는 광원과 타일 길이는 확인하지 못했다([docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-09, A10).
-- **광학은 바꿀 수 있고, 항목마다 확인한 조건이 다르다.** 바꿀 수 있는 것은 조명 여섯 형태(원형, 환형, 다이폴 X·Y, 쿼드러폴 C-quad·Quasar), 바깥쪽 σ 0.30~0.95, 안쪽 σ 0~0.90(바깥쪽보다 작아야 한다), 극 열림각 15~90°, NA 0.60~1.35, 디포커스 −200~200 nm, 도즈 0.50~1.50이다. 파장 193 nm와 액침 굴절률 1.44는 고정이다. 기본값(NA 1.35, 환형 σ 0.7/0.9, 디포커스 0) 밖에서 확인한 것은 위에 적은 광원 형태, 디포커스, 해상 한계, 통과 비율, 구적의 시험 조건과 미리보기 비교의 조건이다. 2광속 간섭, 대칭·이동·방향, 서브픽셀 CD, 통계 극값의 정확도, 치수 범위를 훑는 색 범위 항목은 기본 광학에서 잰 것이다.
+- **광학은 바꿀 수 있고, 항목마다 확인한 조건이 다르다.** 바꿀 수 있는 것은 조명 여섯 형태(원형, 환형, 다이폴 X·Y, 쿼드러폴 C-quad·Quasar), 바깥쪽 σ 0.30~0.95, 안쪽 σ 0~0.90(바깥쪽보다 0.01 이상 작아야 한다), 극 열림각 15~90°, NA 0.60~1.35, 디포커스 −200~200 nm, 도즈 0.50~1.50이다. 파장 193 nm와 액침 굴절률 1.44는 고정이다. 기본값(NA 1.35, 환형 σ 0.7/0.9, 디포커스 0) 밖에서 확인한 것은 위에 적은 광원 형태, 디포커스, 해상 한계, 통과 비율, 고립 패턴, 구적의 시험 조건과 미리보기 비교의 조건이다. 2광속 간섭, 대칭·이동·방향, 서브픽셀 CD, 통계 극값의 정확도, 치수 범위를 훑는 색 범위 항목은 기본 광학에서 잰 것이다.
 - **도즈는 영상을 바꾸지 않고 그래프의 임계선(임계값 ÷ 도즈)만 옮긴다.** 임계값 0.225는 임시 값이다. 도즈 1.0에서 그린 치수대로 인쇄된다는 뜻이 아니고, 레지스트 모델이 들어오면 바뀐다([docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-14).
 - **검증한 것은 aerial image 계산이다.** 벡터 결상과 편광, 두꺼운 마스크, 레지스트, 렌즈 수차는 모델에 없다. OPC와 3D 장면은 아직 없고 검증 대상도 아니다.
 - **색 범위는 고정이다.** 히트맵은 0부터 상한(`AERIAL_DISPLAY_MAX`)까지의 고정 범위다. 테스트가 매번 **기본 광학에서** 스캔 최댓값이 상한보다 작은지 확인한다. 다른 광학(조명, NA, 디포커스)에서는 상한을 넘는 강도가 나올 수 있다. 예를 들어 구멍이 큰 접점 배열을 좁은 원형 조명으로 비출 때다. 그 값은 `preset_scan.other_optics_max`에 통과 기준 없이 보고만 한다(접점 배열의 기본 치수와 큰 구멍 두 치수에서 여섯 조명 형태, NA 0.60과 1.35, 디포커스 0과 200 nm, 바깥 시그마의 최솟값과 기본값을 조합한 144점을 미리보기 품질로 계산한 값이며, 범위 전체의 최댓값이 아니다). 넘으면 앱은 범례, 통계 칸, 컷라인 그래프에 넘었다고 표시하고, 통계의 최댓값은 잘리지 않은 숫자다. 스캔이 훑은 것은 컨트롤마다 로그 간격 8개 값의 조합, 프리셋마다 그 가운데 가장 밝은 세 점에서 1 nm까지 좁힌 좌표 패턴 탐색, 그리고 코드 리뷰에서 찾은 점 하나다. 그 사이의 모든 치수를 계산한 것은 아니므로 "범위 전체의 최댓값"이 아니라 "이 스캔이 찾은 최댓값"이다. 그 값과 점은 아래 표의 `preset_scan.max_intensity`에 있고, 거친 스캔점에서 출발한 탐색만으로 코드 리뷰가 찾은 점의 값 이상에 닿았는지는 `preset_scan.search_reaches_known_peak`에 있다. 상한을 넘는 강도가 나오는 조건이면 그 픽셀은 범위의 맨 위 색으로 그려진다.
@@ -72,7 +73,8 @@ GitHub Actions의 `verify` job과 같은 순서(`cargo fmt`, `clippy`, `cargo te
 - **통계 칸의 최소·최대 강도는 타일 전체 극값을 구한 값이다.** 표시 격자 표본의 극값이 아니라, 패턴 중심 강도와 같은 대역 제한 영상의 계산 타일 전체 극값이다. 정의의 정본은 [docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-13이다. 최소 <= 중심 <= 최대는 구성상 성립하고, 거친 스캔점(다섯 프리셋의 컨트롤마다 로그 간격 8개 값의 조합, 프리셋마다 많아야 60개)과 색 범위 항목의 패턴 탐색이 계산한 점에서의 확인이 `preset_scan.stats_order`에 있다. 정확도는 오라클 시나리오 15개에서 잰 것이다(`stats_extrema.*`). 접점 배열의 네 치수에서는 f64 기준 구현의 극값과도 비교한다(`contact_hard_points_*`). 극값을 구할 때 쓰는 건너뛰기와 주기 축소는 추정과 근사이며, 거친 스캔점 전부에서 전수 다듬기와 비교한 가장 큰 차가 `preset_scan.pruned_vs_exhaustive_max`에 있다. 다듬는 후보 수에는 상한이 있고, 오라클 시나리오 15개와 색 범위 스캔이 계산하는 점에서 거기에 닿지 않음을 테스트가 매번 확인한다. 허용 범위에는 상한에 닿는 치수도 있다(예: 접점 배열 피치 880 nm, CD 10 nm). 앱 화면은 상한에 닿았는지를 보이지 않고, 그런 두 치수에서 값이 전수 다듬기와 같은지는 `preset_scan.capped_points_vs_exhaustive_max`에 있다. 위에 적은 점들 밖의 치수에서 정확도, 건너뛰기·주기 축소의 영향, 상한은 테스트가 확인하지 않는다.
 - **읽기값의 강도는 통계 칸과 같은 영상에서 읽는다.** 포인터나 방향키로 고른 점의 강도를 코어가 대역 제한 보간으로 계산한다. 그래서 기준점의 읽기값은 "패턴 중심 강도"와 같다. 마스크의 투과율 읽기값은 표시 격자 래스터의 양선형 보간이다.
 - **광원 구적 오차는 조건에 따라 허용오차에 가깝다.** 광원은 점으로 나눠 더한다. 점 수는 y 방향으로 변하지 않는 마스크가 약 6120개, 접점 배열이 약 6120개(피치 480 nm 초과) 또는 12288개, 라인 엔드와 L 형상이 약 1140개다. 적힌 시험점 132개에서 조밀한 풀이와의 차가 가장 컸을 때 3.8e-3이었고 허용오차는 4e-3이다(`quadrature_*`, 가장 큰 곳은 콘택 피치 594 nm CD 446 nm, 원형 σ 0.95, NA 0.60, 디포커스 0). 시험점의 범위는 이렇다. 치수는 밀집 L/S 피치 152·188·393·884 nm(CD는 피치의 절반), 콘택 피치/CD 172/95·264/198·594/446 nm, 고립 라인 CD 60 nm, L 형상 CD 90 nm, 라인 엔드 CD 60 nm와 팁 간격 100 nm다. 조명은 원형 σ 0.30·0.95, 환형 0.70/0.90·0.10/0.30, 다이폴 X·Y, C-quad, Quasar이고, 열림각은 15·35·90°(σ 범위를 넓힌 다이폴 X 0.30/0.95와 Quasar 0/0.95 포함)다. NA는 0.60·1.00·1.35, 디포커스는 0과 200 nm다. 이 값들의 모든 조합이 아니라 [docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-12의 묶음에 적힌 조합이다. 견준 영역은 반복되는 패턴이 타일 전체, 반복되지 않는 패턴이 타일 가운데 ±600 nm다. **시험점 사이의 조건은 재지 않았다.** 조밀한 기준도 완전히 수렴하지 않아서, 기준의 점 수를 바꾸면 이 차가 조건에 따라 1e-3 넘게 달라진다(한 번 잰 값). 산술 오차가 아니라 구적 자체의 오차다.
-- **값을 끄는 동안의 영상은 광원점을 줄인 미리보기다.** 콘택 어레이는 768개, 라인 엔드와 L 형상은 192개의 광원점을 요청한다(밀집 L/S와 고립 라인은 최종이 충분히 빨라 미리보기가 없다). 시험한 210개 조건에서 최종 영상과의 가장 큰 차는 1.9e-2이고, 한도는 색 다섯 칸(5 × 1.2 / 255)이다(`preview_vs_final_*`, C-12). 시험점 사이의 조건은 재지 않았다. 화면은 미리보기를 "미리보기"로 표시하고, 손을 놓으면 최종 결과로 바꾼다. 아래의 계산 시간 표는 최종 계산의 것이다.
+- **고립 패턴은 가운데 ±600 nm를 보장한다.** 고립 라인, 라인 엔드, L은 옆 타일의 크롬이 간섭하지 않게 따로 푼다([docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-10). 시험 조건 열 개에서 그 패턴 하나만 있는 영상(연속 주파수 적분)과의 차는 가운데 ±600 nm에서 1.7e-3 이하였고 허용오차는 4e-3이다(`isolation.line`, `isolation.plane`). 허용하는 광학과 치수에서 무작위로 고른 1350개와 나쁜 쪽을 찾아간 4800번의 풀이에서는 3.2e-3 이하였다(한 번 잰 값, 가장 큰 곳은 L 형상을 넓은 원형 광원으로 비출 때이고 광원 구적의 오차다). ±600 nm 밖은 보장하지 않는다. "계산 타일 전체" 보기의 가장자리에서는 시험한 조건에서 4.2e-2까지 달랐다. 기본 광학에서는 가장자리도 1e-4 안이다.
+- **값을 끄는 동안의 영상은 광원점을 줄인 미리보기다.** 콘택 어레이는 768개, 라인 엔드와 L 형상은 192개의 광원점을 요청한다(밀집 L/S와 고립 라인은 끄는 동안에도 최종을 계산하므로 미리보기가 없다). 시험한 210개 조건에서 최종 영상과의 가장 큰 차는 1.9e-2이고, 한도는 색 다섯 칸(5 × 1.2 / 255)이다(`preview_vs_final_*`, C-12). 시험점 사이의 조건은 재지 않았다. 화면은 미리보기를 "미리보기"로 표시하고, 손을 놓으면 최종 결과로 바꾼다. 아래의 계산 시간 표는 최종 계산의 것이다. 라인 엔드의 최종은 계획할 때 가정한 150 ms를 넘는다(개발 기계에서 192 ms).
 - **허용오차는 느슨한 것이 있다.** 골든 비교의 상대 허용오차 1e-4는 실측 최대 차의 약 87배다. 이 허용오차로도 틀린 규약을 걸러내는지는 `golden_mutation.*`가 따로 보인다. x 방향 거울 뒤집기만은 이 뱅크가 x 대칭이라 골든으로 구별되지 않고, x 방향은 `invariances_direction`이 지킨다. 각 허용오차를 정한 근거는 [docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-12에 있다.
 
 ### 다시 돌리기
@@ -92,7 +94,7 @@ node scripts/update-readme-validation.mjs --check                               
 
 표는 `scripts/update-readme-validation.mjs`가 `target/validation/summary.json`에서 만든다. 손으로 고치지 않는다. 실측값은 유효숫자 2자리이고 기계마다 끝자리가 다를 수 있어서, CI는 항목 id와 허용오차만 요약과 비교한다.
 
-#### 통과 기준 (130개)
+#### 통과 기준 (138개)
 
 | 항목 | 요구사항 | 측정량 | 허용오차 | 실측값 | 근거 |
 |---|---|---|---|---|---|
@@ -133,8 +135,16 @@ node scripts/update-readme-validation.mjs --check                               
 | `invariances_direction_mirror_about_centre` | PHYS-05 | max \|I(c + u, c + v) - I(c - u, c + v)\| and the y analogue, c = (300, 150) | ≤ 1e-5 | 2.4e-7 | O-4(a) about the rectangle's own centre; f32 rounding |
 | `invariances_symmetry_contact` | PHYS-05 | max asymmetry of the contact image (x flip, y flip, transpose) | ≤ 1e-6 | 2.3e-10 | O-4(a): D4-closed source and pixel-centre sampling make the image symmetric |
 | `invariances_symmetry_line` | PHYS-05 | max asymmetry of the line image (x flip, y flip) | ≤ 1e-6 | 1.2e-7 | O-4(a): D4-closed source and pixel-centre sampling make the image symmetric |
-| `invariances_translation` | PHYS-05 | max \|I_shifted(x + d) - I_base(x)\| over 32 random shifts, off-grid d in +-20 nm | ≤ 1e-5 | 3e-7 | O-4(b): a spectrum phase moves the image by exactly the shift |
+| `invariances_translation` | PHYS-05 | max \|I_shifted(x + d) - I_base(x)\| over 32 random shifts, off-grid d in +-20 nm | ≤ 1e-5 | 3.6e-7 | O-4(b): a spectrum phase moves the image by exactly the shift |
 | `invariances_translation_control` | PHYS-05 | max \|I_shifted(x) - I_base(x)\| for a 7.3 nm shift (the image must move) | ≥ 1e-2 | 0.11 | negative control of O-4(b) |
+| `isolation.clear_field` | IMG-01 | max \|I - 1\| without chrome, sigma 0.95, 6 shapes, the solves of the line end and the L. largest at z -200 | ≤ 1e-6 | 1.8e-7 | C-05: the background goes through the unmodified pupil |
+| `isolation.large_tile` | IMG-01 | line end and L shape, display image within +-600 nm against a 16384 nm tile. largest at line end 396/257, dipole x 0.83/0.84 | ≤ 4e-3 | 3.3e-3 | the same patterns on a 16384 nm tile with the unmodified pupil and the same number of source points |
+| `isolation.line` | IMG-01 | isolated line, display image within +-600 nm against the tile-free image. largest at iso 471, dipole x 0.90/0.91 | ≤ 4e-3 | 1.7e-3 | integral over continuous frequency, no tile, no FFT, no engine code (support/standalone_f64.rs) |
+| `isolation.plane` | IMG-01 | line end and L shape, display image within +-600 nm (every fifth sample) against the tile-free image. largest at line end 270/100, dipole x 0.88/0.89 | ≤ 4e-3 | 2.3e-4 | integral over continuous frequency, no tile, no FFT, no engine code (support/standalone_f64.rs) |
+| `isolation.preview` | IMG-01 | preview against final, whole display image, isolated patterns with narrow sources. largest at line end 60/100, default | ≤ 2.352941176470588e-2 | 2.1e-3 | five steps of the colour scale (C-12) |
+| `isolation.two_tiles` | IMG-01 | isolated patterns within +-600 nm, on the solve tile and on one 2048 nm larger. largest at iso 673, dipole x 0.90/0.92 | ≤ 1e-3 | 7.5e-4 | the image of an isolated pattern has no tile in it |
+| `isolation.two_tiles_slowest` | IMG-01 | isolated patterns within +-600 nm, on the solve tile and on one 2048 nm larger. largest at iso 471, dipole x 0.90/0.91 | ≤ 4e-3 | 1.6e-3 | the one condition where the row tile leaves more than 1e-3 (C-10) |
+| `isolation.whole_tile_extremes` | IMG-01 | line end 400/400, stats.min and stats.max against the same region of a 16384 nm tile. largest at max | ≤ 4e-3 | 1.7e-4 | the same patterns on a 16384 nm tile with the unmodified pupil and the same number of source points |
 | `mask_tone_complement` | PHYS-05 | max \|a_bright(k) + a_dark(k)\| over five non-DC harmonics | ≤ 1e-6 | 0 | C-07: the two tones are complements, so non-DC coefficients differ by sign |
 | `mask_tone_dc` | PHYS-05 | max \|DC - area fraction\| of a bright (1 - f) and a dark (f) mask, f = 2800/14400 | ≤ 1e-6 | 2.6e-8 | C-07: bright field is background 1 with chrome 0, dark field background 0 with holes 1 |
 | `optics.defocus_clear_field_f32` | IMG-02 | max \|I - 1\| at z = -200 and 200 nm, 6 shapes x 3 tiles x S 144/768 | ≤ 1e-6 | 1.2e-7 | C-05: the defocus factor of the zero order has unit modulus |
@@ -194,8 +204,8 @@ node scripts/update-readme-validation.mjs --check                               
 | `quadrature_low_na` | IMG-01 | max \|engine - dense\| over 54 conditions of the low_na group; worst at contact 594/446, conventional 0.95, NA 0.60, z 0 nm (S 6120) | ≤ 4e-3 | 3.8e-3 | C-12: display image against the same engine with 49152 (line end, L: 12288) source points |
 | `quadrature_old_count_768` | IMG-01 | \|S 768 - dense\| at dense 393, annular 0.70/0.90, NA 1.35, z 0 nm | ≥ 5e-3 | 0.012 | negative control: the Phase 1 count exceeds the quadrature cap at this pitch |
 | `quadrature_pole_angles` | IMG-01 | max \|engine - dense\| over 15 conditions of the pole_angles group; worst at dense 393, quasar 0.00/0.95 90 deg, NA 1.35, z 0 nm (S 6148) | ≤ 4e-3 | 9.6e-4 | C-12: display image against the same engine with 49152 (line end, L: 12288) source points |
-| `quadrature_shapes` | IMG-01 | max \|engine - dense\| over 9 conditions of the shapes group; worst at line end 60/100, cquad, NA 1.35, z 0 nm (S 1148) | ≤ 4e-3 | 6.3e-4 | C-12: display image against the same engine with 49152 (line end, L: 12288) source points |
-| `quadrature_sizes` | IMG-01 | max \|engine - dense\| over 48 conditions of the sizes group; worst at L 90, conventional 0.95, NA 1.35, z 200 nm (S 1140) | ≤ 4e-3 | 3.5e-3 | C-12: display image against the same engine with 49152 (line end, L: 12288) source points |
+| `quadrature_shapes` | IMG-01 | max \|engine - dense\| over 9 conditions of the shapes group; worst at dense 393, cquad, NA 1.35, z 0 nm (S 6136) | ≤ 4e-3 | 4.9e-4 | C-12: display image against the same engine with 49152 (line end, L: 12288) source points |
+| `quadrature_sizes` | IMG-01 | max \|engine - dense\| over 48 conditions of the sizes group; worst at L 90, conventional 0.95, NA 1.35, z 200 nm (S 1140) | ≤ 4e-3 | 3.3e-3 | C-12: display image against the same engine with 49152 (line end, L: 12288) source points |
 | `quadrature_small_sigma` | IMG-01 | max \|engine - dense\| over 6 conditions of the small_sigma group; worst at contact 264/198, conventional 0.30, NA 1.35, z 0 nm (S 12288) | ≤ 4e-3 | 8.7e-4 | C-12: display image against the same engine with 49152 (line end, L: 12288) source points |
 | `raster.subpixel_edge_step` | PHYS-03 | max \|change of boundary-pixel coverage - 0.25\| for a 1 nm edge move on 4 nm pixels | ≤ 1e-6 | 0 | 면적 커버리지 래스터: 4 nm 픽셀에서 에지를 1 nm 옮길 때 경계 픽셀이 정확히 0.25 바뀐다 |
 | `source_second_moment` | PHYS-05 | max \|weighted mean of sigma^2 - (sigma_in^2 + sigma_out^2)/2\| | ≤ 1e-12 | 4e-14 | C-08: equal-area ring midpoints give the annulus second moment exactly |
@@ -268,9 +278,9 @@ node scripts/update-readme-validation.mjs --check                               
 | `preset_scan.stats_changed_fraction` | fraction of scan points where min, max or centre changed by 1e-4 or more for a 1 nm CD change | 0.96 | 다섯 프리셋의 허용 치수 범위 전체를 로그 간격 8값(컨트롤마다)으로 훑은 결정적 스캔점 |
 | `preset_scan.sub_visible_points` | scan points where every display pixel of both pictures (CD and CD changed by 1 nm) has colour index 0 (lut.ts), so the screen does not change; excluded from the sensitivity checks; their weakest relative intensity change per nm of CD is 0.31 | 8 | 다섯 프리셋의 허용 치수 범위 전체를 로그 간격 8값(컨트롤마다)으로 훑은 결정적 스캔점 |
 | `quadrature_reference_doubled_contact` | \|reference S 49152 - S 98304\| at contact 594/446, conventional 0.95, NA 0.60, z 0 nm | 5.2e-4 | report: how far the dense reference itself still moves |
-| `quadrature_reference_doubled_l_shape` | \|reference S 12288 - S 24576\| at L 90, conventional 0.95, NA 1.35, z 200 nm | 2.3e-4 | report: how far the dense reference itself still moves |
+| `quadrature_reference_doubled_l_shape` | \|reference S 12288 - S 24576\| at L 90, conventional 0.95, NA 1.35, z 200 nm | 1.9e-4 | report: how far the dense reference itself still moves |
 | `stats_extrema.display_sample_gap_max` | largest distance between the display-grid sample extrema and the dense oracle (clear field = 1); at 접점 배열 피치 160, CD 90 | 6.7e-3 | 오라클 시나리오 15개에서 잰 값 (C-13) |
-| `stats_extrema.polished_max` | largest number of candidates polished for one extremum (min or max); at 고립 라인 CD 40 | 47 | 오라클 시나리오 15개 (C-13) |
+| `stats_extrema.polished_max` | largest number of candidates polished for one extremum (min or max); at 고립 라인 CD 40 | 52 | 오라클 시나리오 15개 (C-13) |
 
 #### 프리셋별 WASM 계산 시간
 
@@ -278,9 +288,9 @@ node scripts/update-readme-validation.mjs --check                               
 
 | 프리셋 | 광원점 수 | 중앙값(ms) |
 |---|---|---|
-| `dense_ls` | 6120 | 19 |
-| `iso_line` | 6120 | 13 |
-| `line_end` | 1140 | 138 |
+| `dense_ls` | 6120 | 3 |
+| `iso_line` | 6120 | 37 |
+| `line_end` | 1140 | 192 |
 | `contact_array` | 12288 | 3 |
-| `l_shape` | 1140 | 133 |
+| `l_shape` | 1140 | 120 |
 <!-- validation:end -->
