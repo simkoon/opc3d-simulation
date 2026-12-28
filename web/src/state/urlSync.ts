@@ -83,22 +83,28 @@ export function createUrlWriter(
     else timer = setTimeout(flush, wait);
   };
 
-  return { write, stop };
+  return { write, flush, stop };
 }
 
-/** 스토어를 따라 주소를 쓴다. 돌려주는 함수는 구독과 기다리는 쓰기를 멈춘다. */
+/**
+ * 스토어를 따라 주소를 쓴다. `stop`은 구독과 기다리는 쓰기를 멈추고, `flush`는 기다리는 쓰기를 지금
+ * 한다.
+ */
 export function startUrlSync(
   replace: (query: string) => void,
   now?: () => number,
-): () => void {
+): { flush: () => void; stop: () => void } {
   const writer = createUrlWriter(replace, now);
   // 다른 구독자가 상태를 더 바꿨을 수 있어 받은 인자가 아니라 지금 상태를 읽는다.
   const unsubscribe = useSimStore.subscribe(() => {
     const query = writableQuery(useSimStore.getState());
     if (query !== null) writer.write(query);
   });
-  return () => {
-    unsubscribe();
-    writer.stop();
+  return {
+    flush: writer.flush,
+    stop: () => {
+      unsubscribe();
+      writer.stop();
+    },
   };
 }

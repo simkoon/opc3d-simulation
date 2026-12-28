@@ -190,6 +190,27 @@ test("(2) 주소창이 따라 바뀌고 새로고침해도 같으며 뒤로 가�
   expect(await page.evaluate(() => history.length)).toBe(length);
 });
 
+test("(2b) 막 바꾼 값도 다른 페이지로 갔다가 돌아오면 주소에 있다", async ({
+  page,
+}) => {
+  // 간격(500 ms)이 끝나기를 기다리는 쓰기가 스스로 나가지 않게 한다.
+  await page.addInitScript(() => {
+    const real = window.setTimeout.bind(window);
+    window.setTimeout = ((run: () => void, ms = 0) =>
+      ms > 200 && ms <= 500 ? 0 : real(run, ms)) as typeof window.setTimeout;
+  });
+  await open(page);
+  await expect.poll(() => param(page, "p")).toBe("dense_ls");
+  for (const na of ["1.3", "1.2"]) {
+    const before = await page.getByTestId("stat-center").innerText();
+    await commit(page, "control-na-input", na);
+    await expect(page.getByTestId("stat-center")).not.toHaveText(before);
+  }
+  await page.goto("about:blank");
+  await page.goBack();
+  expect(param(page, "na")).toBe("1.2");
+});
+
 test("(3) 끄는 동안에는 주소를 쓰지 않고 놓은 뒤의 최종 결과에서 쓴다", async ({
   page,
 }) => {

@@ -102,6 +102,21 @@ describe("createUrlWriter", () => {
     expect(w.written.map(([, q]) => q)).toEqual(["?a"]);
   });
 
+  it("flush는 기다리던 것을 바로 쓰고, 기다리는 것이 없으면 쓰지 않는다", () => {
+    const w = writer();
+    w.flush();
+    expect(w.replace).not.toHaveBeenCalled();
+    w.write("?a");
+    w.write("?b");
+    w.flush();
+    expect(w.written).toEqual([
+      [0, "?a"],
+      [0, "?b"],
+    ]);
+    vi.runAllTimers();
+    expect(w.replace).toHaveBeenCalledTimes(2);
+  });
+
   it("stop은 기다리던 쓰기를 버린다", () => {
     const w = writer();
     w.write("?a");
@@ -175,7 +190,7 @@ function boot(search = "") {
   const worker = new FakeWorker();
   let answered = 0;
   startEngine(() => worker, search);
-  const stop = startUrlSync((q) => written.push(q), now);
+  const { stop } = startUrlSync((q) => written.push(q), now);
   const answer = (result: ComputeResult = ok()) => {
     while (answered < worker.posted.length) {
       const req = worker.posted[answered];
