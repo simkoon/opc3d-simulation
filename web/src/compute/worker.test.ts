@@ -22,7 +22,7 @@ vi.mock("../wasm-pkg/litho_wasm.js", () => ({
 }));
 
 const catalog = [{ id: "dense_ls" }];
-const optics = { controls: [{ field: "na" }] };
+const optics = { shapes: [{ id: "annular" }], default_shape: "annular" };
 
 interface FakeScope {
   posted: WorkerResponse[];
