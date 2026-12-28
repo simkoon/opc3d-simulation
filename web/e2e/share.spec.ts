@@ -117,6 +117,8 @@ async function changeEverything(page: Page) {
   await commit(page, "control-defocus-input", "-60");
   await commit(page, "control-dose-input", "1.15");
   await page.getByTestId("cutline-vertical").click();
+  // 칸의 글자가 새 방향의 값으로 바뀌기 전에 입력하면 옛 글자에 이어 붙을 수 있다.
+  await expect(page.getByTestId("cutline-position-input")).toHaveValue("0");
   await commit(page, "cutline-position-input", "-130");
   await page.getByTestId("view-full").click();
   await expect(chip(page)).toHaveAttribute("data-quality", "final");
@@ -260,8 +262,11 @@ test.describe("잘못된 링크", () => {
       await page.reload();
       await expect(notice(page)).toContainText(ko[key]);
       await commit(page, "control-cd-input", "70");
-      await expect.poll(() => param(page, "cd")).toBe("70");
+      // 링크에도 cd=70이 있어 그 값으로는 기다릴 수 없다. 주소가 다시 쓰이기를 기다린다.
+      await expect.poll(() => new URL(page.url()).search).not.toBe(search);
+      expect(param(page, "v")).toBe("1");
       expect(param(page, "p")).toBe("dense_ls");
+      expect(param(page, "cd")).toBe("70");
       // 알림은 닫을 때까지 남는다.
       await expect(notice(page)).toBeVisible();
       await page.getByRole("button", { name: ko["notice.close"] }).click();
