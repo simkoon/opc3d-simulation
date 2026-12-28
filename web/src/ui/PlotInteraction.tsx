@@ -18,6 +18,7 @@ import {
 import { nmToPlot } from "../render/view";
 import {
   selectCutMovable,
+  useDrawnCut,
   useReadCursor,
   useSimStore,
   useView,
@@ -43,6 +44,8 @@ interface OverlayShapeProps {
 }
 
 interface LineProps extends OverlayShapeProps {
+  /** 자리만 두고 칠하지 않는다. */
+  hidden?: boolean;
   x1: string | number;
   y1: string | number;
   x2: string | number;
@@ -50,17 +53,20 @@ interface LineProps extends OverlayShapeProps {
 }
 
 /** 선 한 줄: 밝은 심 + 불투명한 어두운 후광. 어느 배경에서도 보인다. */
-export function Line({ width, dash, ...ends }: LineProps) {
+export function Line({ width, dash, hidden, ...ends }: LineProps) {
+  const visibility = hidden ? "hidden" : undefined;
   return (
     <>
       <line
         {...ends}
+        visibility={visibility}
         className="stroke-overlay-halo"
         strokeWidth={width.halo}
         strokeDasharray={dash}
       />
       <line
         {...ends}
+        visibility={visibility}
         className="stroke-overlay-line"
         strokeWidth={width.core}
         strokeDasharray={dash}
@@ -98,7 +104,8 @@ export function OverlayRect({ x, y, w, h, width, dash }: RectProps) {
 }
 
 /**
- * `Heatmap`의 overlay 자리에 들어가는 SVG 조각: 기준점(+)과 읽기 커서의 십자선.
+ * `Heatmap`의 overlay 자리에 들어가는 SVG 조각: 기준점(+)과 읽기 커서의 십자선(컷라인 위의
+ * 커서는 컷라인을 가로지르는 선 하나).
  * 두 패널이 같은 표시 영역과 같은 커서를 읽으므로 두 패널에서 같은 위치에 그려진다(D-01).
  * 좌표는 플롯을 100으로 둔 백분율이다.
  */
@@ -106,12 +113,17 @@ export function PlotMarks({ panel }: { panel: PanelId }) {
   const view = useView();
   const meta = useSimStore((s) => s.meta);
   const cursor = useReadCursor();
+  const cut = useDrawnCut();
   if (!view || !meta) return null;
 
   const anchor = anchorCursor(meta);
   const a = nmToPlot(view, 100, anchor.xNm, anchor.yNm);
   const c = cursor ? nmToPlot(view, 100, cursor.xNm, cursor.yNm) : null;
   const anchorVisible = cursorInView(anchor, view);
+  // 커서가 컷라인 위에 있으면(그래프에서 읽을 때) 컷라인과 나란한 십자선은 칠하지 않는다. 겹쳐
+  // 그리면 컷라인이 어두워 보인다. 요소는 남겨 십자선 묶음의 크기가 0이 되지 않게 한다.
+  const onCut = (orientation: CutPosition["orientation"], nm: number) =>
+    cut?.orientation === orientation && Math.abs(nm - cut.position_nm) < 1e-6;
 
   return (
     <>
@@ -143,7 +155,7 @@ export function PlotMarks({ panel }: { panel: PanelId }) {
           </svg>
         </g>
       )}
-      {c && (
+      {cursor && c && (
         <g data-testid={`crosshair-${panel}`}>
           <Line
             x1="0%"
@@ -151,6 +163,7 @@ export function PlotMarks({ panel }: { panel: PanelId }) {
             x2="100%"
             y2={`${c.y}%`}
             width={OVERLAY_WIDTHS.cursor}
+            hidden={onCut("horizontal", cursor.yNm)}
           />
           <Line
             x1={`${c.x}%`}
@@ -158,6 +171,7 @@ export function PlotMarks({ panel }: { panel: PanelId }) {
             x2={`${c.x}%`}
             y2="100%"
             width={OVERLAY_WIDTHS.cursor}
+            hidden={onCut("vertical", cursor.xNm)}
           />
         </g>
       )}

@@ -18,12 +18,12 @@ import type { View } from "../render/view";
 import {
   getCut,
   selectCutMovable,
+  useDrawnCut,
   useReadCursor,
   useSimStore,
   useView,
 } from "../store/simStore";
 import { AxisX, X_AXIS_HEIGHT_PX, Y_AXIS_WIDTH_PX } from "./Axes";
-import { useDrawnCut } from "./Cutline";
 import { NumberField } from "./NumberField.tsx";
 import { focusRing } from "./ParamRow";
 import { PLOT_COLUMNS } from "./PlotPanel";

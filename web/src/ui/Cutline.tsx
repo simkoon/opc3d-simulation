@@ -2,11 +2,11 @@ import type { KeyboardEvent } from "react";
 import type { CutPosition } from "../compute/types";
 import { formatDim } from "../i18n/format";
 import { t } from "../i18n/t";
-import { clampCut, cutRange } from "../render/cutline";
+import { cutRange } from "../render/cutline";
 import { nmToPlot } from "../render/view";
 import {
-  getCut,
   selectCutMovable,
+  useDrawnCut,
   useSimStore,
   useView,
 } from "../store/simStore";
@@ -20,28 +20,6 @@ const HANDLE = { along: 12, across: 20 };
 /** 방향키와 Shift+방향키, PageUp/PageDown의 한 걸음(nm) */
 const STEP_NM = 1;
 const BIG_STEP_NM = 10;
-
-/**
- * 화면에 그릴 컷라인의 자리. 옮기는 즉시 따라가게 스토어의 값을 쓴다. 계산되지 않음이거나 새 패턴의
- * 결과를 기다리는 동안에는 화면의 영상과 곡선이 옛 것이라 마지막 표본이 읽은 자리를 쓴다. 표시
- * 영역 밖이면 끝으로 당겨 플롯 안에 둔다.
- */
-export function useDrawnCut(): CutPosition | null {
-  const view = useView();
-  const cutline = useSimStore((s) => s.cutline);
-  const live = useSimStore(
-    (s) => selectCutMovable(s) && s.meta?.preset === s.scenario.preset,
-  );
-  // 표본 배열은 React 상태가 아니다. resultVersion이 새 결과를, cutVersion이 새 표본을 알린다.
-  useSimStore((s) => s.resultVersion);
-  useSimStore((s) => s.cutVersion);
-  const data = getCut();
-  const cut =
-    !live && data
-      ? { orientation: data.orientation, position_nm: data.positionNm }
-      : cutline;
-  return cut && view ? clampCut(cut, view) : null;
-}
 
 /** 플롯을 100으로 둔 백분율 좌표에서의 선과 그 양 끝 */
 function geometry(cut: CutPosition, at: { x: number; y: number }) {

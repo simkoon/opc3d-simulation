@@ -699,3 +699,49 @@ test.describe("터치", () => {
     await expect(page.getByTestId("readout-aerial")).toContainText("강도");
   });
 });
+
+test("(20) 커서가 컷라인 위에 있으면 컷라인을 가로지르는 십자선만 긋는다", async ({
+  page,
+}) => {
+  // 칠하는 선만 센다. 선마다 후광과 심, 두 요소다.
+  const painted = (panel: string) =>
+    page
+      .getByTestId(`crosshair-${panel}`)
+      .locator("line:not([visibility='hidden'])");
+  const ends = async (panel: string) => {
+    const core = painted(panel).last();
+    return Promise.all(
+      ["x1", "x2", "y1", "y2"].map((a) => core.getAttribute(a)),
+    );
+  };
+  const readGraph = async () => {
+    const g = await box(page, "plot-cutline");
+    await page.mouse.move(g.x + g.width * 0.6, g.y + 20);
+  };
+
+  await commitCut(page, "20");
+  await drawnAt(page, "y = 20");
+  await readGraph();
+  for (const panel of ["mask", "aerial"]) {
+    await expect(painted(panel)).toHaveCount(2);
+    const [x1, x2, y1, y2] = await ends(panel);
+    expect(x1).toBe(x2);
+    expect(y1).not.toBe(y2);
+  }
+  // 선에서 떨어진 곳에서는 두 선이 다 있다.
+  const h = await box(page, "plot-aerial");
+  await page.mouse.move(h.x + h.width / 2, h.y + h.height * 0.2);
+  for (const panel of ["mask", "aerial"]) {
+    await expect(painted(panel)).toHaveCount(4);
+  }
+
+  await page.getByTestId("cutline-vertical").click();
+  await drawnAt(page, "x = 0");
+  await readGraph();
+  for (const panel of ["mask", "aerial"]) {
+    await expect(painted(panel)).toHaveCount(2);
+    const [x1, x2, y1, y2] = await ends(panel);
+    expect(y1).toBe(y2);
+    expect(x1).not.toBe(x2);
+  }
+});
