@@ -3,7 +3,9 @@ import type { WorkerLike } from "../compute/client";
 import type {
   ComputeRequest,
   ComputeResult,
+  ControlSpec,
   Meta,
+  OpticsField,
   OpticsInfo,
   PresetInfo,
   WorkerRequest,
@@ -16,6 +18,7 @@ import {
   resetSimStore,
   scenarioOptic,
   selectControlSpecs,
+  selectShape,
   startEngine,
   stopEngine,
   useSimStore,
@@ -70,17 +73,37 @@ const catalog: PresetInfo[] = [
   },
 ];
 
+const optic = (
+  field: OpticsField,
+  value: number,
+  unit: "none" | "degree" = "none",
+): ControlSpec<OpticsField> => ({
+  field,
+  default: value,
+  min: 0,
+  max: 100,
+  step: 0.01,
+  unit,
+  digits: 2,
+});
+
+// 코어의 값과 다른 숫자를 써서, 화면이 자기 상수를 쓰면 드러나게 한다.
+const na = optic("na", 1.2);
+const sigmaOut = optic("sigma_out", 0.8);
+const sigmaIn = optic("sigma_in", 0.6);
+const poleAngle = optic("pole_angle", 40, "degree");
+const ring = [sigmaOut, sigmaIn, na];
+const poles = [sigmaOut, sigmaIn, poleAngle, na];
+
 const optics: OpticsInfo = {
-  controls: [
-    {
-      field: "na",
-      default: 1.2,
-      min: 0.5,
-      max: 1.2,
-      step: 0.01,
-      unit: "none",
-      digits: 2,
-    },
+  default_shape: "annular",
+  shapes: [
+    { id: "conventional", group: "conventional", controls: [sigmaOut, na] },
+    { id: "annular", group: "annular", controls: ring },
+    { id: "dipole_x", group: "dipole", controls: poles },
+    { id: "dipole_y", group: "dipole", controls: poles },
+    { id: "cquad", group: "quadrupole", controls: poles },
+    { id: "quasar", group: "quadrupole", controls: poles },
   ],
 };
 
@@ -239,10 +262,22 @@ describe("simStore 광학 상태", () => {
     expect(useSimStore.getState().opticsInfo).toEqual(optics);
   });
 
-  it("selectControlSpecs는 지금 프리셋의 컨트롤 뒤에 광학 컨트롤을 붙인다", () => {
+  it("selectControlSpecs는 지금 프리셋의 컨트롤 뒤에 지금 형태의 광학 컨트롤을 붙인다", () => {
     boot();
-    const specs = selectControlSpecs(useSimStore.getState());
-    expect(specs.map((c) => c.field)).toEqual(["pitch", "cd", "na"]);
+    const fields = () =>
+      selectControlSpecs(useSimStore.getState()).map((c) => c.field);
+    expect(fields()).toEqual(["pitch", "cd", "sigma_out", "sigma_in", "na"]);
+    useSimStore.getState().setShape("conventional");
+    expect(fields()).toEqual(["pitch", "cd", "sigma_out", "na"]);
+    useSimStore.getState().setShape("quasar");
+    expect(fields()).toEqual([
+      "pitch",
+      "cd",
+      "sigma_out",
+      "sigma_in",
+      "pole_angle",
+      "na",
+    ]);
   });
 
   it("setOptic은 NaN과 범위 밖 값도 그대로 시나리오에 넣어 요청한다", () => {
@@ -284,6 +319,90 @@ describe("simStore 광학 상태", () => {
     answer(w);
     useSimStore.getState().resetOptics();
     expect(scenarioOf(w)).toEqual({ preset: "dense_ls", cd_nm: 70 });
+  });
+});
+
+describe("simStore 조명 형태", () => {
+  const scenarioOf = (w: FakeWorker) => computeOf(w.posted.at(-1)).scenario;
+  const state = () => useSimStore.getState();
+
+  it("형태를 고르기 전에는 카탈로그의 기본 형태다", () => {
+    boot();
+    expect(selectShape(state())).toBe("annular");
+    expect(state().scenario.optics).toBeUndefined();
+  });
+
+  it("setShape는 shape만 바꾸고 시그마와 열림각은 남긴다", () => {
+    const w = boot();
+    state().setOptic("sigma_in", 0.5);
+    answer(w);
+    state().setOptic("pole_angle", 60);
+    answer(w);
+    state().setShape("dipole_x");
+    expect(scenarioOf(w)).toEqual({
+      preset: "dense_ls",
+      optics: { shape: "dipole_x", sigma_in: 0.5, pole_angle: 60 },
+    });
+    expect(state().status).toBe("recomputing");
+    answer(w);
+    state().setShape("conventional");
+    expect(scenarioOf(w).optics).toEqual({
+      shape: "conventional",
+      sigma_in: 0.5,
+      pole_angle: 60,
+    });
+  });
+
+  it("묶음마다 마지막으로 고른 방향을 기억한다", () => {
+    boot();
+    state().setShape("dipole_y");
+    state().setShape("annular");
+    expect(state().shapeMemory.dipole).toBe("dipole_y");
+    expect(selectShape(state())).toBe("annular");
+  });
+
+  it("setShape를 거치지 않고 들어온 형태도 떠날 때 기억한다", () => {
+    boot();
+    state().setScenario({ preset: "dense_ls", optics: { shape: "quasar" } });
+    state().setShape("annular");
+    expect(state().shapeMemory.quadrupole).toBe("quasar");
+  });
+
+  it("resetOptics는 형태와 방향 기억까지 되돌리고 치수는 남긴다", () => {
+    const w = boot();
+    state().setDim("cd", 70);
+    answer(w);
+    state().setShape("dipole_y");
+    answer(w);
+    state().setOptic("pole_angle", 60);
+    answer(w);
+    state().resetOptics();
+    expect(scenarioOf(w)).toEqual({ preset: "dense_ls", cd_nm: 70 });
+    expect(selectShape(state())).toBe("annular");
+    expect(state().shapeMemory).toEqual({});
+    expect(state().lastEditedField).toBeNull();
+  });
+
+  it("setPreset은 형태를 포함한 광학 전체를 남긴다", () => {
+    const w = boot();
+    state().setShape("cquad");
+    answer(w);
+    state().setOptic("sigma_out", 0.5);
+    answer(w);
+    state().setPreset("l_shape");
+    expect(scenarioOf(w)).toEqual({
+      preset: "l_shape",
+      optics: { shape: "cquad", sigma_out: 0.5 },
+    });
+  });
+
+  it("lastEditedField는 마지막으로 바꾼 치수나 광학 필드다", () => {
+    boot();
+    expect(state().lastEditedField).toBeNull();
+    state().setOptic("sigma_out", 0.5);
+    expect(state().lastEditedField).toBe("sigma_out");
+    state().setDim("cd", 61);
+    expect(state().lastEditedField).toBe("cd");
   });
 });
 

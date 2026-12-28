@@ -13,7 +13,15 @@ const srcRoot = resolve(here, "..");
 const webRoot = resolve(srcRoot, "..");
 
 /** 사전 키 가운데 코드가 접두로 이어 붙여 읽는 것들. 접두 참조로 인정한다. */
-const DYNAMIC_PREFIXES = ["error.", "preset.", "tone.", "fixed."] as const;
+const DYNAMIC_PREFIXES = [
+  "error.",
+  "preset.",
+  "tone.",
+  "fixed.",
+  "illum.",
+  "orient.",
+  "shape.",
+] as const;
 
 /** `}` 뒤에 오는 이 단어들은 JSX 글자가 아니라 코드다. */
 const JS_KEYWORDS =

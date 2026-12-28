@@ -139,22 +139,89 @@ describe("WASM preset_catalog", () => {
 });
 
 describe("WASM 광학", () => {
-  it("optics_catalog가 NA 컨트롤을 일반 객체로 준다", () => {
+  it("optics_catalog가 형태마다의 컨트롤을 일반 객체로 준다", () => {
     const info = optics_catalog() as OpticsInfo;
     expect(Object.getPrototypeOf(info)).toBe(Object.prototype);
-    expect(info).toEqual({
-      controls: [
-        {
-          field: "na",
-          default: 1.35,
-          min: 0.6,
-          max: 1.35,
-          step: 0.01,
-          unit: "none",
-          digits: 2,
+    expect(info.default_shape).toBe("annular");
+    expect(
+      info.shapes.map((s) => [
+        s.id,
+        s.group,
+        s.controls.map((c) => c.field).join(" "),
+      ]),
+    ).toEqual([
+      ["conventional", "conventional", "sigma_out na"],
+      ["annular", "annular", "sigma_out sigma_in na"],
+      ["dipole_x", "dipole", "sigma_out sigma_in pole_angle na"],
+      ["dipole_y", "dipole", "sigma_out sigma_in pole_angle na"],
+      ["cquad", "quadrupole", "sigma_out sigma_in pole_angle na"],
+      ["quasar", "quadrupole", "sigma_out sigma_in pole_angle na"],
+    ]);
+    const quasar = info.shapes.at(-1);
+    expect(quasar?.controls).toEqual([
+      {
+        field: "sigma_out",
+        default: 0.9,
+        min: 0.3,
+        max: 0.95,
+        step: 0.01,
+        unit: "none",
+        digits: 2,
+      },
+      {
+        field: "sigma_in",
+        default: 0.7,
+        min: 0,
+        max: 0.9,
+        step: 0.01,
+        unit: "none",
+        digits: 2,
+      },
+      {
+        field: "pole_angle",
+        default: 35,
+        min: 15,
+        max: 90,
+        step: 1,
+        unit: "degree",
+        digits: 0,
+      },
+      {
+        field: "na",
+        default: 1.35,
+        min: 0.6,
+        max: 1.35,
+        step: 0.01,
+        unit: "none",
+        digits: 2,
+      },
+    ]);
+  });
+
+  // 형태 이름은 틀린 값이 아니라 틀린 형식이다. 02-12는 링크에서 온 이름을 넘기기 전에 걸러야 한다.
+  it("모르는 형태 이름은 예외를 던진다", () => {
+    expect(() =>
+      compute({ preset: "dense_ls", optics: { shape: "hexapole" } }),
+    ).toThrow();
+  });
+
+  it("화면에 없는 값은 읽지 않고, 안쪽 시그마가 바깥쪽 이상이면 sigma_in 위반이다", () => {
+    const hidden = compute({
+      preset: "dense_ls",
+      optics: { shape: "conventional", sigma_in: Number.NaN, pole_angle: 999 },
+    }) as ComputeResult;
+    expect(hidden.ok).toBe(true);
+    if (hidden.ok) expect(hidden.meta.optics.sigma_in).toBeNull();
+    const v = violationsOf({ preset: "dense_ls", optics: { sigma_out: 0.6 } });
+    expect(v).toEqual([
+      {
+        field: "sigma_in",
+        error: {
+          code: "sigma_in_not_less_than_sigma_out",
+          params: { sigma_in: 0.7, sigma_out: 0.6 },
         },
-      ],
-    });
+      },
+    ]);
   });
 
   it("optics가 없거나 na가 null이어도 기본 NA로 계산한다", () => {

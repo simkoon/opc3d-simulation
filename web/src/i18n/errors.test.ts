@@ -25,6 +25,33 @@ const specs: ControlSpec[] = [
     unit: "none",
     digits: 2,
   },
+  {
+    field: "sigma_out",
+    default: 0.9,
+    min: 0.3,
+    max: 0.95,
+    step: 0.01,
+    unit: "none",
+    digits: 2,
+  },
+  {
+    field: "sigma_in",
+    default: 0.7,
+    min: 0,
+    max: 0.9,
+    step: 0.01,
+    unit: "none",
+    digits: 2,
+  },
+  {
+    field: "pole_angle",
+    default: 35,
+    min: 15,
+    max: 90,
+    step: 1,
+    unit: "degree",
+    digits: 0,
+  },
 ];
 
 // 코어의 코드 유니온이 늘면 이 객체가 컴파일 오류를 낸다(소진 검사).
@@ -36,6 +63,7 @@ const allCodes: Record<LithoError["code"], true> = {
   isolated_tile_too_small: true,
   grid_too_large: true,
   overlapping_features: true,
+  sigma_in_not_less_than_sigma_out: true,
 };
 
 const samples: Violation[] = [
@@ -82,12 +110,19 @@ const samples: Violation[] = [
     field: null,
     error: { code: "overlapping_features", params: { a: 0, b: 1 } },
   },
+  {
+    field: "sigma_in",
+    error: {
+      code: "sigma_in_not_less_than_sigma_out",
+      params: { sigma_in: 0.9, sigma_out: 0.8 },
+    },
+  },
 ];
 
 describe("errorKey", () => {
-  it("코어의 7개 오류 코드 각각이 사전에 있는 키로 간다", () => {
+  it("코어의 8개 오류 코드 각각이 사전에 있는 키로 간다", () => {
     const codes = Object.keys(allCodes) as LithoError["code"][];
-    expect(codes).toHaveLength(7);
+    expect(codes).toHaveLength(8);
     for (const code of codes) {
       expect(errorKey(code)).toBe(`error.${code}`);
       expect(errorKey(code) in ko, code).toBe(true);
@@ -208,6 +243,51 @@ describe("violationMessage: 단위가 없는 컨트롤", () => {
     );
     expect(text).toBe(
       "NA 1.36: 허용 범위(0.60~1.35) 밖입니다. 범위 안의 값으로 바꾸세요.",
+    );
+  });
+});
+
+describe("violationMessage: 조명", () => {
+  const outOfRange = (
+    field: "sigma_out" | "pole_angle",
+    value: number,
+    min: number,
+    max: number,
+  ): Violation => ({
+    field,
+    error: { code: "out_of_range", params: { field, value, min, max } },
+  });
+
+  it("안쪽 시그마가 바깥쪽 이상이면 두 값을 두 자리로 적고 고치는 방법을 말한다", () => {
+    const last = samples[samples.length - 1];
+    expect(violationMessage(last, specs)).toBe(
+      "안쪽 시그마 0.90, 바깥쪽 시그마 0.80: 안쪽이 바깥쪽보다 작아야 합니다. 안쪽을 줄이거나 바깥쪽을 늘리세요.",
+    );
+  });
+
+  it("바깥쪽 시그마는 원형에서만 시그마라고 부른다", () => {
+    const v = outOfRange("sigma_out", 1, 0.3, 0.95);
+    expect(violationMessage(v, specs, "annular")).toBe(
+      "바깥쪽 시그마 1.00: 허용 범위(0.30~0.95) 밖입니다. 범위 안의 값으로 바꾸세요.",
+    );
+    expect(violationMessage(v, specs, "conventional")).toBe(
+      "시그마 1.00: 허용 범위(0.30~0.95) 밖입니다. 범위 안의 값으로 바꾸세요.",
+    );
+    expect(
+      violationMessage(
+        {
+          field: "sigma_out",
+          error: { code: "not_finite", params: { field: "sigma_out" } },
+        },
+        specs,
+        "conventional",
+      ),
+    ).toBe("시그마: 숫자를 입력해 주세요.");
+  });
+
+  it("열림각은 nm가 아니라 도로 적는다", () => {
+    expect(violationMessage(outOfRange("pole_angle", 100, 15, 90), specs)).toBe(
+      "극 열림각 100°: 허용 범위(15~90°) 밖입니다. 범위 안의 값으로 바꾸세요.",
     );
   });
 });

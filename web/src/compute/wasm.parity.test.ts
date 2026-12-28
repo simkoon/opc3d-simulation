@@ -82,8 +82,12 @@ describe("WASM compute 대 네이티브", () => {
     expect(meta.tone).toBe("bright_field");
     expect(meta.anchor_nm).toEqual([0, 0]);
     expect(meta.dims).toEqual({ pitch_nm: 120, cd_nm: 60, gap_nm: null });
-    expect(meta.cutoff_pitch_nm).toBeCloseTo(75.2437, 3);
-    expect(meta.optics.illumination).toBe("annular");
+    // 밀집 L/S는 x 방향으로만 반복된다.
+    expect(meta.cutoff_pitch_nm?.x).toBeCloseTo(75.2437, 3);
+    expect(meta.cutoff_pitch_nm?.y).toBeNull();
+    expect(meta.optics.shape).toBe("annular");
+    expect(meta.optics.sigma_in).toBe(0.7);
+    expect(meta.optics.pole_angle_deg).toBeNull();
   });
 
   it("입력 위반은 구조화 오류로 돌아오고 계산하지 않는다", () => {

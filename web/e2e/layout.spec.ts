@@ -180,6 +180,13 @@ test.describe("터치 390px", () => {
     await expect(page.getByTestId("control-cd-slider")).toBeVisible();
     expect(await smallTargets(page)).toEqual([]);
     expect((await box(page, "preset-radio-dense_ls")).height).toBe(48);
+    // 방향 버튼과 열림각까지 있는 형태에서도 같다.
+    await page.getByTestId("illum-quadrupole").click();
+    await expect(page.getByTestId("orient-quasar")).toBeVisible();
+    expect((await box(page, "illum-quadrupole")).height).toBe(56);
+    expect((await box(page, "orient-quasar")).height).toBe(44);
+    expect(await smallTargets(page)).toEqual([]);
+    expect(await overflowX(page)).toBeLessThanOrEqual(0);
   });
 });
 
@@ -198,6 +205,16 @@ const bottom = async (page: Page, testId: string) => {
   return b.y + b.height;
 };
 
+const controlInputs = (page: Page) =>
+  page.locator("aside [data-testid^='control-'][data-testid$='-input']");
+
+/** 사이드바에서 마지막에 그려진 컨트롤의 아래쪽 y */
+async function lastControlBottom(page: Page) {
+  const b = await controlInputs(page).last().boundingBox();
+  if (!b) throw new Error("마지막 컨트롤의 위치를 알 수 없다");
+  return b.y + b.height;
+}
+
 const overflowX = (page: Page) =>
   page.evaluate(
     () =>
@@ -213,10 +230,14 @@ test("(10) 1280 x 720: 사이드바의 컨트롤과 두 패널, 통계가 스크
     expect(plot.width, id).toBeGreaterThanOrEqual(320);
     expect(plot.height, id).toBe(plot.width);
   }
-  const aside = await page.locator("aside").boundingBox();
-  if (!aside) throw new Error("사이드바의 위치를 알 수 없다");
-  // 사이드바는 안에서 스크롤되므로 상자가 아니라 마지막 컨트롤을 잰다.
-  expect(await bottom(page, "control-na-input")).toBeLessThanOrEqual(FOLD);
+  // 사이드바는 안에서 스크롤되므로 상자가 아니라 마지막 컨트롤을 잰다. 컨트롤이 가장 많은
+  // 쿼드러폴에서도 같다.
+  expect(await lastControlBottom(page)).toBeLessThanOrEqual(FOLD);
+  await page.getByTestId("illum-quadrupole").click();
+  await expect(page.getByTestId("control-pole_angle-input")).toBeVisible();
+  expect(await lastControlBottom(page)).toBeLessThanOrEqual(FOLD);
+  expect((await box(page, "illum-quadrupole")).height).toBe(40);
+  expect((await box(page, "orient-quasar")).height).toBe(28);
   expect(await bottom(page, "stats-anchor")).toBeLessThanOrEqual(FOLD);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   expect(await overflowX(page)).toBeLessThanOrEqual(0);
@@ -346,7 +367,11 @@ test("(18) 누르면 0.96으로 눌리고 aria-disabled와 움직임 줄이기�
   page,
 }) => {
   const pressed = "matrix(0.96, 0, 0, 0.96, 0, 0)";
-  for (const id of ["view-full", "preset-radio-iso_line"]) {
+  for (const id of [
+    "view-full",
+    "preset-radio-iso_line",
+    "illum-conventional",
+  ]) {
     expect(await transformWhilePressed(page, id), id).toBe(pressed);
   }
   expect(await transformWhilePressed(page, "controls-reset")).toBe("none");
@@ -366,6 +391,10 @@ test("(19) 강제 색 모드에서 선택 테두리와 슬라이더 트랙이 �
     "border-top-width",
     "2px",
   );
+  await expect(page.getByTestId("illum-annular")).toHaveCSS(
+    "border-top-width",
+    "2px",
+  );
   // 트랙과 채워진 구간이 바탕과 같은 색이 되면 슬라이더가 사라진다.
   const colors = await page.getByTestId("control-cd-slider").evaluate((el) => {
     const bg = (e: Element) => getComputedStyle(e).backgroundColor;
@@ -378,4 +407,31 @@ test("(19) 강제 색 모드에서 선택 테두리와 슬라이더 트랙이 �
   });
   expect(colors.track).not.toBe(colors.canvas);
   expect(colors.range).not.toBe(colors.canvas);
+});
+
+test("(20) 1280 x 720: 쿼드러폴에 오류 문장이 있어도 패널은 그대로이고 컨트롤에 닿는다", async ({
+  page,
+}) => {
+  await page.getByTestId("illum-quadrupole").click();
+  const angle = page.getByTestId("control-pole_angle-input");
+  await angle.fill("100");
+  await angle.press("Enter");
+  const error = page.getByTestId("control-pole_angle-error");
+  await expect(error).toBeVisible();
+
+  // 길어진 만큼은 사이드바가 안에서 받는다. 가로로는 넘치지 않는다.
+  const aside = page.locator("aside");
+  expect(
+    await aside.evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(0);
+  const side = await aside.boundingBox();
+  if (!side) throw new Error("사이드바의 위치를 알 수 없다");
+  const sentence = await box(page, "control-pole_angle-error");
+  expect(sentence.x).toBeGreaterThanOrEqual(side.x);
+  expect(sentence.x + sentence.width).toBeLessThanOrEqual(side.x + side.width);
+  expect(await bottom(page, "stats-anchor")).toBeLessThanOrEqual(FOLD);
+  expect(await overflowX(page)).toBeLessThanOrEqual(0);
+
+  await controlInputs(page).last().scrollIntoViewIfNeeded();
+  await expect(controlInputs(page).last()).toBeInViewport({ ratio: 1 });
 });

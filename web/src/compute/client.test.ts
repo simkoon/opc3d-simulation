@@ -65,7 +65,7 @@ function okResult(center: number, aerial = new Float32Array([center])) {
   } satisfies ComputeResult;
 }
 
-const optics = { controls: [] };
+const optics = { shapes: [], default_shape: "annular" as const };
 
 const violation: Violation = {
   field: "cd",
@@ -201,7 +201,7 @@ describe("ComputeClient: ready", () => {
     const client = new ComputeClient(factory);
     const events: ClientEvent[] = [];
     client.subscribe((e) => events.push(e));
-    const info = { controls: [] };
+    const info = { shapes: [], default_shape: "annular" as const };
     workers[0].emit({
       type: "ready",
       version: "t",
