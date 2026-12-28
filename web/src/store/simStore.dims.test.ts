@@ -22,6 +22,7 @@ import {
   scenarioOptic,
   selectControlSpecs,
   selectDoneAnnounced,
+  selectMaskPreset,
   selectShape,
   startEngine,
   stopEngine,
@@ -260,6 +261,32 @@ describe("simStore 치수 상태", () => {
     expect(useSimStore.getState().scenario).toEqual({ preset: "l_shape" });
     expect(computeOf(w.posted.at(-1)).scenario).toEqual({ preset: "l_shape" });
     expect(useSimStore.getState().status).toBe("recomputing");
+  });
+
+  it("selectMaskPreset은 새 패턴의 결과가 올 때까지 그려진 패턴이다", () => {
+    const shown = () => selectMaskPreset(useSimStore.getState())?.id;
+    expect(shown()).toBeUndefined();
+    const w = boot();
+    const { setOptic, setPreset } = useSimStore.getState();
+    setOptic("na", 9);
+    w.emit({ type: "result", seq: 2, result: { ok: false, violations: [] } });
+    setPreset("l_shape");
+    expect(shown()).toBe("dense_ls");
+    w.emit({ type: "result", seq: 3, result: { ok: false, violations: [] } });
+    expect(shown()).toBe("dense_ls");
+    setOptic("na", 1.2);
+    const drawn = ok(0.2) as Extract<ComputeResult, { ok: true }>;
+    w.emit({
+      type: "result",
+      seq: 4,
+      result: { ...drawn, meta: { ...drawn.meta, preset: "l_shape" } },
+    });
+    expect(shown()).toBe("l_shape");
+  });
+
+  it("selectMaskPreset은 그려진 것이 없으면 고른 패턴이다", () => {
+    useSimStore.setState({ catalog, scenario: { preset: "l_shape" } });
+    expect(selectMaskPreset(useSimStore.getState())?.id).toBe("l_shape");
   });
 
   it("결과의 mask 배열을 getMask로 읽고, mask가 없는 결과는 null이다", () => {

@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { ko } from "../src/i18n/ko";
 
 // 프리셋 5종과 마스크 패널의 e2e(PHYS-02, 성공 기준 1과 2). 값을 확정한 뒤에는 통계 글자가
 // 바뀔 때까지 기다린다(고정 sleep 없음).
@@ -211,4 +212,28 @@ test("거부된 값에서는 마스크 패널도 흐려지고 같은 배지가 �
   await commit(page, "cd", "60");
   await expect(page.getByTestId("badge-not-computed-mask")).toHaveCount(0);
   await expect(canvasOf(page, "plot-mask")).toHaveCSS("opacity", "1");
+});
+
+test("계산되지 않은 채 패턴을 바꿔도 톤과 고정 치수는 그려진 마스크의 것이다", async ({
+  page,
+}) => {
+  // 안쪽 시그마가 바깥쪽보다 크면 어느 패턴에서도 계산되지 않는다.
+  const sigma = page.getByTestId("control-sigma_in-input");
+  await sigma.fill("0.95");
+  await sigma.press("Enter");
+  await expect(page.getByTestId("badge-not-computed-mask")).toBeVisible();
+  await page.getByTestId("preset-radio-contact_array").click();
+  await expect(page.getByTestId("preset-radio-contact_array")).toBeChecked();
+  const tone = page.getByTestId("mask-tone");
+  const fixed = page.getByTestId("fixed-dims-text");
+  await expect(tone).toContainText("밝은 바탕");
+  await expect(fixed).toContainText("계산 타일 끝까지");
+  await expect(page.getByTestId("rail-mask")).toContainText(
+    ko["preset.dense_ls.name"],
+  );
+  // 값을 고치면 그림과 함께 바뀐다.
+  await sigma.fill("0.7");
+  await sigma.press("Enter");
+  await expect(tone).toContainText("어두운 바탕");
+  await expect(fixed).toContainText("정사각형");
 });

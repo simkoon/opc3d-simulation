@@ -332,6 +332,17 @@ export function selectControlSpecs(
   );
 }
 
+/**
+ * 마스크 패널에 그려진 패턴. 새 패턴의 결과를 기다리거나 계산되지 않은 동안에는 고른 패턴이 아니라
+ * 그림에 남은 패턴이다. 그려진 것이 없으면 고른 패턴이다.
+ */
+export function selectMaskPreset(
+  state: Pick<SimState, "catalog" | "meta" | "scenario">,
+): PresetInfo | undefined {
+  const id = state.meta?.preset ?? state.scenario.preset;
+  return state.catalog?.find((p) => p.id === id);
+}
+
 /** 컷라인을 옮길 수 있는 상태인가. 마지막 곡선이 다른 위치의 것으로 보이지 않게 한다. */
 export function selectCutMovable(
   state: Pick<SimState, "meta" | "violations">,

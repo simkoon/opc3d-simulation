@@ -1,11 +1,10 @@
 import type { ReactNode } from "react";
-import type { Meta } from "../compute/types";
 import { formatLegendTick } from "../i18n/format";
 import { fixedText, toneText } from "../i18n/presets";
 import { t } from "../i18n/t";
 import { AERIAL_DISPLAY_MAX } from "../render/lut";
 import { tileRectInPlot, type View, type ViewMeta } from "../render/view";
-import { useSimStore } from "../store/simStore";
+import { selectMaskPreset, useSimStore } from "../store/simStore";
 import {
   AxisX,
   AxisY,
@@ -120,12 +119,10 @@ export function PlotPanel({
 
 /**
  * 마스크 패널 아래의 두 칸: 마스크 톤과 이 패턴의 고정 치수. 둘 다 프리셋마다 고정이라 글자로만
- * 보인다(D-08). 고정 치수는 코어의 카탈로그에서 온다.
+ * 보이고(D-08) 코어의 카탈로그에서 온다. 두 칸 모두 위에 그려진 마스크의 것이다.
  */
-export function MaskFacts({ tone }: { tone: Meta["tone"] | null }) {
-  const preset = useSimStore((s) =>
-    s.catalog?.find((p) => p.id === s.scenario.preset),
-  );
+export function MaskFacts() {
+  const preset = useSimStore(selectMaskPreset);
   return (
     <div className="grid grid-cols-2 gap-4">
       <div data-testid="mask-tone" className="min-w-0">
@@ -133,7 +130,7 @@ export function MaskFacts({ tone }: { tone: Meta["tone"] | null }) {
           {t("tone.label")}
         </div>
         <div className="text-body font-semibold text-ink">
-          {tone ? toneText(tone) : ""}
+          {preset ? toneText(preset.tone) : ""}
         </div>
       </div>
       {preset && (

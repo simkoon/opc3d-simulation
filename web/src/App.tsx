@@ -191,7 +191,7 @@ export function App() {
                     empty={loading}
                   />
                 }
-                below={<MaskFacts tone={meta?.tone ?? null} />}
+                below={<MaskFacts />}
               />
               <PlotPanel
                 panel="aerial"
