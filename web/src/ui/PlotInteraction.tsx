@@ -17,7 +17,7 @@ import {
 } from "../render/sample";
 import { nmToPlot } from "../render/view";
 import {
-  selectCutMovable,
+  selectCutLive,
   useDrawnCut,
   useReadCursor,
   useSimStore,
@@ -257,7 +257,7 @@ export function PlotInteraction({ panel }: { panel: PanelId }) {
     const onCut =
       view !== null &&
       cut !== null &&
-      selectCutMovable(state) &&
+      selectCutLive(state) &&
       cutDistancePx(cut, view, rect.width, px, py) <= band;
     // 플롯은 정사각형이라 가로 크기를 한 변으로 쓴다.
     return { px, py, size: rect.width, cut: onCut ? cut : null };
@@ -296,9 +296,15 @@ export function PlotInteraction({ panel }: { panel: PanelId }) {
     const d = drag.current;
     if (d) {
       if (e.pointerId !== d.pointerId) return;
-      const { cutline, moveCutline } = useSimStore.getState();
+      const state = useSimStore.getState();
+      const { cutline, moveCutline, meta, scenario } = state;
       // 키보드로 방향이나 패턴을 바꿨으면 끌기를 끝낸다.
-      if (cutline?.orientation !== d.start.orientation) return endDrag();
+      if (
+        cutline?.orientation !== d.start.orientation ||
+        meta?.preset !== scenario.preset
+      ) {
+        return endDrag();
+      }
       const { width } = e.currentTarget.getBoundingClientRect();
       moveCutline(
         draggedPosition(d.start, view, width, e.clientX - d.x, e.clientY - d.y),

@@ -647,6 +647,35 @@ test("(19) 새 패턴의 결과를 기다리는 동안 방향 토글은 고를 �
   ).toHaveAttribute("y1", "50%");
 });
 
+test("(19b) 새 패턴의 결과를 기다리는 동안 앞 패턴의 선을 잡아 옮길 수 없다", async ({
+  page,
+}) => {
+  await installHold(page);
+  await page.reload();
+  await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
+  await hold(page);
+  // 두 패턴 모두 첫 컷라인이 y = 0인 가로선이다.
+  await page.getByTestId("preset-radio-iso_line").click();
+  await expect(page.getByTestId("preset-radio-iso_line")).toBeChecked();
+  await handle(page).focus();
+  await page.keyboard.press("ArrowUp");
+  const b = await box(page, "plot-aerial");
+  await page.mouse.move(b.x + b.width * 0.3, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width * 0.3, b.y + 20, { steps: 4 });
+  await page.mouse.up();
+  await expect(positionInput(page)).toHaveValue("0");
+
+  await release(page);
+  await expect(page.getByTestId("rail-mask")).toContainText(
+    ko["preset.iso_line.name"],
+  );
+  await expect(handle(page)).toHaveAttribute("aria-valuenow", "0");
+  await handle(page).focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(handle(page)).toHaveAttribute("aria-valuenow", "1");
+});
+
 test.describe("터치", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 780 } });
 

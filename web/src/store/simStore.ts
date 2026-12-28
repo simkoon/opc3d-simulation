@@ -371,6 +371,18 @@ export function selectCutMovable(
   return state.meta !== null && state.violations.length === 0;
 }
 
+/**
+ * 화면의 컷라인이 스토어의 컷라인인가. 새 패턴의 결과를 기다리는 동안에는 화면에 앞 패턴의 선이 남아
+ * 있어, 그 선을 잡아 옮기면 새 패턴의 컷라인이 엉뚱한 자리로 간다.
+ */
+export function selectCutLive(
+  state: Pick<SimState, "meta" | "violations" | "scenario">,
+): boolean {
+  return (
+    selectCutMovable(state) && state.meta?.preset === state.scenario.preset
+  );
+}
+
 /** 자리가 같으면 객체를 그대로 돌려준다. 바뀌지 않은 값이 요청을 만들지 않게 한다. */
 function keepCut(
   from: CutPosition | null,
@@ -597,9 +609,7 @@ export function useReadCursor(): Cursor | null {
 export function useDrawnCut(): CutPosition | null {
   const view = useView();
   const cutline = useSimStore((s) => s.cutline);
-  const live = useSimStore(
-    (s) => selectCutMovable(s) && s.meta?.preset === s.scenario.preset,
-  );
+  const live = useSimStore(selectCutLive);
   // 표본 배열은 React 상태가 아니다. resultVersion이 새 결과를, cutVersion이 새 표본을 알린다.
   useSimStore((s) => s.resultVersion);
   useSimStore((s) => s.cutVersion);

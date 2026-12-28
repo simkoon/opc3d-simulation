@@ -5,7 +5,7 @@ import { t } from "../i18n/t";
 import { cutRange } from "../render/cutline";
 import { nmToPlot } from "../render/view";
 import {
-  selectCutMovable,
+  selectCutLive,
   useDrawnCut,
   useSimStore,
   useView,
@@ -91,7 +91,7 @@ export function CutMark({ panel }: { panel: PanelId }) {
 export function CutlineHandle() {
   const view = useView();
   const cut = useDrawnCut();
-  const movable = useSimStore(selectCutMovable);
+  const live = useSimStore(selectCutLive);
   if (!view || !cut) return null;
   const horizontal = cut.orientation === "horizontal";
   // 가로선은 왼쪽 끝, 세로선은 위쪽 끝의 손잡이에 겹친다.
@@ -119,7 +119,7 @@ export function CutlineHandle() {
     };
     if (!(e.key in to)) return;
     e.preventDefault();
-    useSimStore.getState().moveCutline(to[e.key]);
+    if (live) useSimStore.getState().moveCutline(to[e.key]);
   };
 
   return (
@@ -136,7 +136,7 @@ export function CutlineHandle() {
         axis: horizontal ? "y" : "x",
         v: formatDim(cut.position_nm),
       })}
-      aria-disabled={movable ? undefined : "true"}
+      aria-disabled={live ? undefined : "true"}
       onKeyDown={onKeyDown}
       style={style}
       className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-overlay-line focus-visible:ring-2 focus-visible:ring-overlay-halo ${
