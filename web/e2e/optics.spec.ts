@@ -370,3 +370,55 @@ test("(16) 범위 밖 디포커스는 이유를 적고 계산하지 않는다", 
   await expect(page.getByTestId("badge-not-computed")).toBeVisible();
   expect(await stats(page)).toEqual(before);
 });
+
+test("(17) 0을 걸치는 슬라이더는 0에서 썸까지 채우고 0에 표시를 둔다", async ({
+  page,
+}) => {
+  const slider = page.getByTestId("control-defocus-slider");
+  const fill = page.getByTestId("control-defocus-fill");
+  const mark = page.getByTestId("control-defocus-zero");
+  /** 트랙 폭에 대한 채움의 왼쪽과 오른쪽 끝(0~1) */
+  const span = () =>
+    fill.evaluate((el) => {
+      const track = (el.parentElement as Element).getBoundingClientRect();
+      const own = el.getBoundingClientRect();
+      const at = (x: number) =>
+        Math.round(((x - track.left) / track.width) * 100) / 100;
+      return [at(own.left), at(own.right)];
+    });
+
+  await expect(mark).toBeVisible();
+  const track = await mark.evaluate((el) => {
+    const t = (el.parentElement as Element).getBoundingClientRect();
+    const m = el.getBoundingClientRect();
+    return (m.left + m.width / 2 - t.left) / t.width;
+  });
+  expect(track).toBeCloseTo(0.5, 2);
+  expect(await span()).toEqual([0.5, 0.5]);
+
+  await commit(page, "defocus", "100");
+  await expect.poll(span).toEqual([0.5, 0.75]);
+  await commit(page, "defocus", "-100");
+  await expect.poll(span).toEqual([0.25, 0.5]);
+  // 방향키와 포인터는 그대로다.
+  await slider.getByRole("slider").press("ArrowRight");
+  await expect(page.getByTestId("control-defocus-input")).toHaveValue(
+    `${MINUS}99`,
+  );
+  const b = await slider.boundingBox();
+  if (!b) throw new Error("슬라이더의 위치를 알 수 없다");
+  await page.mouse.click(b.x + b.width - 2, b.y + b.height / 2);
+  await expect.poll(async () => (await span())[0]).toBe(0.5);
+  await expect.poll(async () => (await span())[1]).toBeGreaterThan(0.95);
+
+  // 0에서 시작하지 않는 범위에는 0 표시가 없다.
+  await expect(page.getByTestId("control-na-zero")).toHaveCount(0);
+
+  await page.emulateMedia({ forcedColors: "active" });
+  const canvas = await page.evaluate(
+    () => getComputedStyle(document.body).backgroundColor,
+  );
+  for (const part of [fill, mark]) {
+    await expect(part).not.toHaveCSS("background-color", canvas);
+  }
+});

@@ -51,6 +51,35 @@ export function SectionHeading({
   );
 }
 
+const FILL = "absolute h-full bg-accent forced-colors:bg-[Highlight]";
+
+/**
+ * 0을 걸치는 범위의 채움: 왼쪽 끝이 아니라 0에서 썸까지 채우고 0 자리에 표시를 둔다. 왼쪽부터
+ * 채우면 0이 절반쯤 찬 것처럼 보인다. radix의 Range는 늘 왼쪽 끝에서 시작해 여기서는 쓰지 않는다.
+ */
+function ZeroFill({ spec, value }: { spec: ControlSpec; value: number }) {
+  const at = (v: number) => ((v - spec.min) / (spec.max - spec.min)) * 100;
+  const zero = at(0);
+  const thumb = at(sliderValue(value, spec.min, spec.max));
+  return (
+    <>
+      <span
+        data-testid={`control-${spec.field}-fill`}
+        style={{
+          left: `${Math.min(zero, thumb)}%`,
+          width: `${Math.abs(thumb - zero)}%`,
+        }}
+        className={FILL}
+      />
+      <span
+        data-testid={`control-${spec.field}-zero`}
+        style={{ left: `${zero}%` }}
+        className="absolute top-1/2 h-3 w-0.5 -translate-x-1/2 -translate-y-1/2 bg-ink-secondary forced-colors:bg-[CanvasText]"
+      />
+    </>
+  );
+}
+
 /** 카탈로그가 오기 전의 자리 막대. */
 export function ParamRowSkeleton({
   testId,
@@ -180,7 +209,11 @@ export function ParamRow({
           onPointerCancel={release}
         >
           <Slider.Track className="relative h-1 grow rounded-full bg-line-control forced-colors:bg-[CanvasText]">
-            <Slider.Range className="absolute h-full rounded-full bg-accent forced-colors:bg-[Highlight]" />
+            {spec.min < 0 && spec.max > 0 ? (
+              <ZeroFill spec={spec} value={value} />
+            ) : (
+              <Slider.Range className={`rounded-full ${FILL}`} />
+            )}
           </Slider.Track>
           <Slider.Thumb
             aria-label={t(keys.slider, { field: label })}
