@@ -190,7 +190,7 @@ function SourceImages({
                 key={d}
                 d={d}
                 data-testid={isZero(image) ? "pupil-source" : undefined}
-                className="fill-accent forced-colors:fill-[Highlight]"
+                className="fill-accent"
               />
             ))}
           </g>
@@ -296,7 +296,7 @@ function Picture({ pupil, label }: { pupil: PupilData; label: string }) {
                 d={d}
                 data-testid="pupil-source"
                 strokeWidth={2}
-                className="fill-accent stroke-panel forced-colors:fill-[Highlight]"
+                className="fill-accent stroke-panel"
               />
             ))}
           </g>
@@ -308,7 +308,7 @@ function Picture({ pupil, label }: { pupil: PupilData; label: string }) {
           r={r}
           fill="none"
           strokeWidth={2}
-          className="stroke-ink forced-colors:stroke-[CanvasText]"
+          className="stroke-ink"
         />
         {content.kind === "orders" ? (
           <Orders marks={marks} spacing={content.spacing} na={na} />
@@ -435,9 +435,10 @@ export function PupilView() {
             })}
         </p>
       </div>
-      {/* 좁으면 그림의 양옆이 같이 잘린다. 배율은 바꾸지 않는다. */}
+      {/* 좁으면 그림의 양옆이 같이 잘린다. 배율은 바꾸지 않는다. 그림은 히트맵처럼 데이터라 강제
+          색에서도 그대로 둔다. 흰색의 불투명도인 스펙트럼은 밝은 바탕에서 사라진다. */}
       <div
-        className="relative mt-2 flex justify-center overflow-hidden bg-page"
+        className="relative mt-2 flex justify-center overflow-hidden bg-page forced-color-adjust-none"
         style={{ height: PICTURE.height }}
       >
         <div
