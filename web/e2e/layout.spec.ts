@@ -92,10 +92,14 @@ test("(3) 고른 프리셋의 이름과 톤이 아이콘 줄 아래에 글자로
   await expect(page.getByTestId("preset-tone-dense_ls")).toHaveCount(0);
 });
 
-test("(4) 기본값이면 두 되돌리기는 aria-disabled이고 포커스는 받으며 요청이 나가지 않는다", async ({
+test("(4) 기본값이면 세 되돌리기는 aria-disabled이고 포커스는 받으며 요청이 나가지 않는다", async ({
   page,
 }) => {
-  for (const id of ["controls-reset", "optics-reset"] as const) {
+  for (const id of [
+    "controls-reset",
+    "optics-reset",
+    "resist-reset",
+  ] as const) {
     const reset = page.getByTestId(id);
     await expect(reset).toHaveAttribute("aria-disabled", "true");
     await reset.focus();
@@ -206,12 +210,8 @@ const bottom = async (page: Page, testId: string) => {
 const controlInputs = (page: Page) =>
   page.locator("aside [data-testid^='control-'][data-testid$='-input']");
 
-/** 사이드바에서 마지막에 그려진 컨트롤의 아래쪽 y */
-async function lastControlBottom(page: Page) {
-  const b = await controlInputs(page).last().boundingBox();
-  if (!b) throw new Error("마지막 컨트롤의 위치를 알 수 없다");
-  return b.y + b.height;
-}
+/** 광학의 마지막 컨트롤(도즈)의 아래쪽 y. 그 아래의 레지스트 묶음은 다이폴과 쿼드러폴에서 접힌다. */
+const opticsBottom = (page: Page) => bottom(page, "control-dose-input");
 
 const overflowX = (page: Page) =>
   page.evaluate(
@@ -228,12 +228,19 @@ test("(10) 1280 x 720: 사이드바의 컨트롤과 두 패널, 통계가 스크
     expect(plot.width, id).toBeGreaterThanOrEqual(320);
     expect(plot.height, id).toBe(plot.width);
   }
-  // 사이드바는 안에서 스크롤되므로 상자가 아니라 마지막 컨트롤을 잰다. 컨트롤이 가장 많은
+  // 사이드바는 안에서 스크롤되므로 상자가 아니라 광학의 마지막 컨트롤을 잰다. 컨트롤이 가장 많은
   // 쿼드러폴에서도 같다.
-  expect(await lastControlBottom(page)).toBeLessThanOrEqual(FOLD);
+  expect(await opticsBottom(page)).toBeLessThanOrEqual(FOLD);
+  // 기본 구성에서는 레지스트 묶음까지, 곧 사이드바의 끝이 접힘선 위다.
+  const group = await box(page, "control-diffusion-input");
+  expect(group.y).toBeGreaterThan(await opticsBottom(page));
+  const resist = await page.locator("#resist-group").boundingBox();
+  if (!resist) throw new Error("레지스트 묶음의 위치를 알 수 없다");
+  console.info(`sidebar end: ${resist.y + resist.height}px`);
+  expect(resist.y + resist.height).toBeLessThanOrEqual(FOLD);
   await page.getByTestId("illum-quadrupole").click();
   await expect(page.getByTestId("control-pole_angle-input")).toBeVisible();
-  expect(await lastControlBottom(page)).toBeLessThanOrEqual(FOLD);
+  expect(await opticsBottom(page)).toBeLessThanOrEqual(FOLD);
   expect((await box(page, "illum-quadrupole")).height).toBe(40);
   expect((await box(page, "orient-quasar")).height).toBe(28);
   expect(await bottom(page, "stats-anchor")).toBeLessThanOrEqual(FOLD);

@@ -29,6 +29,7 @@ import { PresetPicker } from "./ui/PresetPicker";
 import { ProcessRail } from "./ui/ProcessRail";
 import { PupilView } from "./ui/PupilView";
 import { PROCESS_STEPS, type StepId, stepOfRegion } from "./ui/processSteps";
+import { ResistControls } from "./ui/ResistControls";
 import { ShareLink } from "./ui/ShareLink";
 import { Stats } from "./ui/Stats";
 import { StatusChip } from "./ui/StatusChip";
@@ -146,7 +147,11 @@ export function App() {
             <PresetPicker />
             <Controls fieldErrors={fieldErrors} />
           </div>
-          <OpticsControls fieldErrors={fieldErrors} />
+          {/* 레지스트는 광학 바로 아래다. 두 열일 때도 같은 열에 두고 묶음 사이는 16px다. */}
+          <div className="flex min-w-0 flex-col gap-4">
+            <OpticsControls fieldErrors={fieldErrors} />
+            <ResistControls fieldErrors={fieldErrors} />
+          </div>
         </aside>
 
         {failed || crashed ? (

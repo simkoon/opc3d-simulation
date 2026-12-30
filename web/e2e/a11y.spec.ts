@@ -33,6 +33,9 @@ const TAB_ORDER = [
   "control-defocus-input",
   "control-dose-slider",
   "control-dose-input",
+  "resist-reset",
+  "control-diffusion-slider",
+  "control-diffusion-input",
   "view-roi",
   "plot-interact-mask",
   "plot-interact-aerial",
@@ -45,7 +48,7 @@ const TAB_ORDER = [
 ];
 
 /** aerial 플롯은 문서 처음에서 이 횟수 안의 Tab으로 닿아야 한다. */
-const AERIAL_WITHIN = 30;
+const AERIAL_WITHIN = 35;
 
 /** 키보드나 포인터로 다루는 요소. 여기서 검사 대상을 모은다. */
 const INTERACTIVE =
