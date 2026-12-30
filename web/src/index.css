@@ -40,6 +40,9 @@
   --color-scene-resist: #d99a6b;
   --color-scene-resist-side: #b07a54;
   --color-scene-resist-cut: #f5c696;
+  /* 장비의 명도 세 단계: 받침과 바닥(base), 하우징(body), 잘린 면(cut). cut은 조명 없이 칠한다. */
+  --color-scene-cut: #ccd4e0;
+  --color-scene-base: #1f2631;
 
   --motion-fast: 100ms;
   --motion-base: 160ms;

@@ -26,7 +26,12 @@ import {
   WAFER_PATTERN_SIDE_MM,
 } from "./dimensions";
 
-export type FaceRole = "body" | "body-dim" | "glass" | "water" | "wafer";
+/**
+ * `cut`은 잘라 낸 벽의 단면이고 조명 없는 한 가지 밝은 색이다. `base`는 받침과 바닥의 가장 어두운 색이다
+ * (D-42 L2).
+ */
+export type FaceRole =
+  "body" | "body-dim" | "cut" | "base" | "glass" | "water" | "wafer";
 
 export interface Face {
   geometry: BufferGeometry;
@@ -111,6 +116,12 @@ const WAFER_RADIUS = metres(WAFER_DIAMETER_MM) / 2;
 const PLATE = metres(RETICLE_SIDE_MM);
 const PLATE_THICKNESS = 0.014;
 const TUBE_RADIUS = 0.04;
+/** 관의 안쪽 반지름. 잘린 벽이 기본 시점에서 4px 남짓으로 보이는 두께(12 mm)를 남긴다. */
+const TUBE_INNER = TUBE_RADIUS * 0.7;
+/** 관의 굽이를 덮는 판의 두께 */
+const COVER_THICKNESS = 0.012;
+/** 잘린 면을 밑의 면과 모서리선에서 카메라 쪽으로 띄우는 거리. 깜빡이지 않는다. */
+const CUT_LIFT = 0.0007;
 /** 관의 굽이를 덮는 상자의 반 변 */
 const ELBOW_HALF = 0.06;
 
@@ -246,6 +257,15 @@ function quad(a: Point3, b: Point3, c: Point3, d: Point3): BufferGeometry {
   return geometry;
 }
 
+/** z 평면에 놓여 앞(+z)을 보는 직사각형 */
+function facing(
+  [x0, x1]: [number, number],
+  [y0, y1]: [number, number],
+  z: number,
+): BufferGeometry {
+  return quad([x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]);
+}
+
 /** 원통 벽을 자른 두 면. 벽의 두께가 보인다. */
 function cuts(
   top: { y: number; inner: number; outer: number },
@@ -309,23 +329,28 @@ function merge(geometries: BufferGeometry[]): BufferGeometry {
   return merged;
 }
 
+const SOLID_ROLES = ["body", "body-dim", "cut", "base", "wafer"] as const;
+
 /**
- * 부품 하나. `body`, `body-dim`, `wafer`는 역할마다 하나로 합치고, `glass`와 `water`는 하나씩 둔다(렌즈
- * 알을 따로 센다). 모서리선은 유리와 물을 뺀 면에서 뽑고, `lines`(렌즈 알의 테두리)를 더한다.
+ * 부품 하나. 불투명한 역할은 역할마다 하나로 합치고, `glass`와 `water`는 하나씩 둔다(렌즈 알을 따로
+ * 센다). 모서리선은 유리, 물, 잘린 면을 뺀 면에서 뽑고 `lines`(렌즈 알의 테두리)를 더한다. 잘린 면은
+ * 그 색 자체가 경계이고, 얇은 벽에 선을 두르면 선의 색으로 덮인다.
  */
 function assemble(
   id: PartGeometry["id"],
-  solids: Partial<Record<"body" | "body-dim" | "wafer", BufferGeometry[]>>,
+  solids: Partial<Record<(typeof SOLID_ROLES)[number], BufferGeometry[]>>,
   clear: Face[] = [],
   lines: BufferGeometry[] = [],
 ): PartGeometry {
   const faces: Face[] = [];
-  for (const role of ["body", "body-dim", "wafer"] as const) {
+  for (const role of SOLID_ROLES) {
     const geometries = solids[role];
     if (geometries?.length) faces.push({ role, geometry: merge(geometries) });
   }
   const edges = merge([
-    ...faces.map((f) => new EdgesGeometry(f.geometry, EDGE_ANGLE_DEG)),
+    ...faces
+      .filter((f) => f.role !== "cut")
+      .map((f) => new EdgesGeometry(f.geometry, EDGE_ANGLE_DEG)),
     ...lines,
   ]);
   return { id, faces: [...faces, ...clear], edges };
@@ -385,7 +410,7 @@ function laser(segments: number): PartGeometry {
 
 /**
  * 빔 전달관. 캐비닛 윗면에서 위로 올라가는 구간, 굽이의 덮개, 조명계의 왼쪽 벽까지 가는 가로 구간이다.
- * 셋 다 카메라 쪽(+z) 절반을 잘라 안의 심선이 보인다.
+ * 셋 다 카메라 쪽(+z) 절반을 잘라 안의 심선이 보인다. 자른 평면에는 벽의 두께를 덮는 잘린 면을 둔다.
  */
 function tube(segments: number): PartGeometry {
   const [x, y0, z] = beamPoints.laser;
@@ -414,7 +439,7 @@ function tube(segments: number): PartGeometry {
   const rise = y - s - y0;
   const run = wall - (x + s);
   // 굽이의 덮개: 뒤, 위, 바깥쪽의 판. 앞과 빛이 드나드는 두 면은 열려 있다.
-  const t = 0.012;
+  const t = COVER_THICKNESS;
   const cover = [
     box([2 * s, 2 * s, t], [x, y, z - s + t / 2]),
     box([2 * s, t, s - t], [x, y + s - t / 2, z - (s - t) / 2]),
@@ -424,7 +449,32 @@ function tube(segments: number): PartGeometry {
   const mirror = new BoxGeometry(0.1, 0.008, 0.045)
     .rotateZ(Math.PI / 4)
     .translate(x, y, z - 0.045 / 2);
+  // 자른 평면의 면: 관마다 벽을 따라 난 두 띠, 이음 고리의 두 조각, 덮개의 잘린 테두리
+  const front = z + CUT_LIFT;
+  const sides = (from: number, to: number) =>
+    [
+      [-to, -from],
+      [from, to],
+    ] as [number, number][];
+  const collarRadius = TUBE_RADIUS * 1.35;
+  const cut = [
+    ...sides(TUBE_INNER, TUBE_RADIUS).flatMap(([a, b]) => [
+      facing([x + a, x + b], [y0, y - s], front),
+      facing([x + s, wall], [y + a, y + b], front),
+    ]),
+    ...sides(TUBE_RADIUS, collarRadius).flatMap(([a, b]) => [
+      ...[y0 + 0.011, y - s - 0.011].map((at) =>
+        facing([x + a, x + b], [at - 0.011, at + 0.011], front),
+      ),
+      ...[x + s + 0.011, wall - 0.011].map((at) =>
+        facing([at - 0.011, at + 0.011], [y + a, y + b], front),
+      ),
+    ]),
+    facing([x - s, x + s], [y + s - t, y + s], front),
+    facing([x - s, x - s + t], [y - s, y + s - t], front),
+  ];
   return assemble("tube", {
+    cut,
     body: [
       upright(pipe(rise, TUBE_RADIUS, false), y0 + rise / 2),
       level(pipe(run, TUBE_RADIUS, false), wall - run / 2),
@@ -436,8 +486,8 @@ function tube(segments: number): PartGeometry {
       mirror,
     ],
     "body-dim": [
-      upright(pipe(rise, TUBE_RADIUS * 0.88, true), y0 + rise / 2),
-      level(pipe(run, TUBE_RADIUS * 0.88, true), wall - run / 2),
+      upright(pipe(rise, TUBE_INNER, true), y0 + rise / 2),
+      level(pipe(run, TUBE_INNER, true), wall - run / 2),
     ],
   });
 }
@@ -515,9 +565,20 @@ function illuminator(segments: number): PartGeometry {
     { y: inIlluminator(-0.16), r: 0.095 },
     { y: inIlluminator(-0.33), r: 0.11 },
   ];
+  // 열린 앞에서 보이는 벽의 두께: 윗벽, 두 옆벽, 그리고 앞 끝을 물린 바닥 틀의 끝
+  const opening = d / 2 + CUT_LIFT;
+  const cut = [
+    facing([-w / 2, w / 2], [top - t, top], opening),
+    facing([-w / 2, -w / 2 + t], [bottom + t, top - t], opening),
+    facing([w / 2 - t, w / 2], [bottom + t, top - t], opening),
+    ...[-1, 1].map((sign) => {
+      const [a, b] = [(sign * hole) / 2, (sign * w) / 2].sort((p, q) => p - q);
+      return facing([a, b], [bottom, bottom + t], lip + CUT_LIFT);
+    }),
+  ];
   return assemble(
     "illuminator",
-    { body: [...walls, mirror, holder], "body-dim": liners },
+    { body: [...walls, mirror, holder], "body-dim": liners, cut },
     lenses.map(({ y, r }) => ({
       role: "glass" as const,
       geometry: element(r, thickness, y, segments),
@@ -594,7 +655,13 @@ function lens(segments: number): PartGeometry {
         shell(R + 0.008, R + 0.008, y, y + band, BARREL, segments),
         annulus(R, R + 0.008, y + band, BARREL, segments),
       ]),
-    // 잘린 면
+    // 렌즈 알을 잡는 테
+    ...LENS_ELEMENTS.map(([y, r]) =>
+      annulus(r, r + 0.012, y, BARREL, segments),
+    ),
+  ];
+  // 잘린 면
+  const cut = [
     ...cuts(
       { y: barrelTop, inner: R - wall, outer: R },
       { y: taperTop, inner: R - wall, outer: R },
@@ -609,10 +676,6 @@ function lens(segments: number): PartGeometry {
       { y: lensTop, inner: collar - wall, outer: collar },
       { y: barrelTop, inner: collar - wall, outer: collar },
       BARREL,
-    ),
-    // 렌즈 알을 잡는 테
-    ...LENS_ELEMENTS.map(([y, r]) =>
-      annulus(r, r + 0.012, y, BARREL, segments),
     ),
   ];
   const inner = [
@@ -630,7 +693,7 @@ function lens(segments: number): PartGeometry {
   ];
   return assemble(
     "lens",
-    { body, "body-dim": inner },
+    { body, "body-dim": inner, cut },
     LENS_ELEMENTS.map(([y, r, thickness]) => ({
       role: "glass" as const,
       geometry: element(r, thickness, y, segments),
@@ -714,7 +777,7 @@ function support(): PartGeometry {
     box([width, 0.045, to - (z + 0.04)], [0, y, (to + z + 0.04) / 2]);
   const foot = box([0.36, 0.035, 0.2], [0, 0.0175, z]);
   return assemble("support", {
-    "body-dim": [
+    base: [
       column,
       foot,
       arm(inIlluminator(-0.35), -PARTS.illuminator.size[2] / 2, 0.12),

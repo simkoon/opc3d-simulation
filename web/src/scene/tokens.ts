@@ -14,6 +14,8 @@ export const SCENE_COLOR_NAMES = [
   "scene-resist",
   "scene-resist-side",
   "scene-resist-cut",
+  "scene-cut",
+  "scene-base",
   "beam",
   "overlay-before",
   "overlay-line",

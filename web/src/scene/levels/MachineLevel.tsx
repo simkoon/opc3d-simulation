@@ -83,6 +83,13 @@ function materials(colors: SceneColors, reflective: boolean) {
   const face: Record<FaceRole, Material> = {
     body: solid(colors["scene-body"], 0.6, 0.45),
     "body-dim": solid(colors["scene-body-dim"], 0.6, 0.55),
+    // 잘린 면은 시선과 빛의 방향이 바뀌어도 한 가지 평면 색이어야 "잘라서 안을 본다"로 읽힌다.
+    cut: new MeshBasicMaterial({
+      color: colors["scene-cut"],
+      toneMapped: false,
+      ...BEHIND_LINES,
+    }),
+    base: solid(colors["scene-base"], 0.3, 0.7),
     glass: new MeshPhysicalMaterial({
       color: colors["scene-glass"],
       metalness: 0,
