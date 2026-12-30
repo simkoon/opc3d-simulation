@@ -54,6 +54,22 @@ const SCENE: State[] = [
     press: "rail-pupil",
     at: "lens",
   },
+  // 모양 손질(D-42)을 보는 상태. 위의 이름과 순서는 전의 화면과 견주려고 그대로 둔다.
+  { name: "part-laser", address: "./", press: "part-laser", at: "laser" },
+  { name: "part-hood", address: "./", press: "part-hood", at: "hood" },
+  { name: "part-stage", address: "./", press: "part-stage", at: "stage" },
+  {
+    name: "l-stage",
+    address: "./?p=l_shape",
+    press: "part-stage",
+    at: "stage",
+  },
+  {
+    name: "iso-pupil",
+    address: "./?p=iso_line",
+    press: "rail-pupil",
+    at: "lens",
+  },
 ];
 
 const ANALYSIS: State[] = [
@@ -153,6 +169,7 @@ test.describe("낮은 화질", () => {
   for (const state of [
     { name: "overview", address: "./" },
     { name: "part-lens", address: "./?at=lens" },
+    { name: "level-wafer", address: "./?at=wafer" },
   ]) {
     test(`${state.name}-low`, async ({ page }) => {
       await shootScene(page, state, `${state.name}-low`);
