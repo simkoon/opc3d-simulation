@@ -101,3 +101,8 @@ pub const PREVIEW_ABS: f64 = 5.0 * 1.2 / 255.0;
 /// 1e-4의 10분의 1이고 C-12의 f32 대 f64 상한 1e-5와 같다. 실측값은 요약의
 /// `stats_extrema.oracle_error_max`와 C-12 표에 있다. 정의는 C-13; C-12.
 pub const STATS_EXTREMA_ABS: f64 = 1e-5;
+
+/// 기본 광학 조건의 밀집 L/S 120/60 영상 평균과 `RESIST_THRESHOLD`의 절대 차(clear field = 1).
+/// 같은 영상의 `(최댓값 + 최솟값) / 2`와 평균의 차에도 쓴다. 상수를 소수 4자리로 적어서 생기는
+/// 차이를 덮는 값이다(D-34). 넘으면 넓히지 않는다; C-12, C-14.
+pub const THRESHOLD_ANCHOR_ABS: f64 = 1e-4;

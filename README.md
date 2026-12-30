@@ -74,7 +74,7 @@ GitHub Actions의 `verify` job과 같은 순서(`cargo fmt`, `clippy`, `cargo te
 - **읽기값의 강도는 통계 칸과 같은 영상에서 읽는다.** 포인터나 방향키로 고른 점의 강도를 코어가 대역 제한 보간으로 계산한다. 그래서 기준점의 읽기값은 "패턴 중심 강도"와 같다. 마스크의 투과율 읽기값은 표시 격자 래스터의 양선형 보간이다.
 - **광원 구적 오차는 조건에 따라 허용오차에 가깝다.** 광원은 점으로 나눠 더한다. 점 수는 y 방향으로 변하지 않는 마스크가 약 6120개, 접점 배열이 약 6120개(피치 480 nm 초과) 또는 12288개, 라인 엔드와 L 형상이 약 1140개다. 적힌 시험점 132개에서 조밀한 풀이와의 차가 가장 컸을 때 3.8e-3이었고 허용오차는 4e-3이다(`quadrature_*`, 가장 큰 곳은 콘택 피치 594 nm CD 446 nm, 원형 σ 0.95, NA 0.60, 디포커스 0). 시험점의 범위는 이렇다. 치수는 밀집 L/S 피치 152·188·393·884 nm(CD는 피치의 절반), 콘택 피치/CD 172/95·264/198·594/446 nm, 고립 라인 CD 60 nm, L 형상 CD 90 nm, 라인 엔드 CD 60 nm와 팁 간격 100 nm다. 조명은 원형 σ 0.30·0.95, 환형 0.70/0.90·0.10/0.30, 다이폴 X·Y, C-quad, Quasar이고, 열림각은 15·35·90°(σ 범위를 넓힌 다이폴 X 0.30/0.95와 Quasar 0/0.95 포함)다. NA는 0.60·1.00·1.35, 디포커스는 0과 200 nm다. 이 값들의 모든 조합이 아니라 [docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-12의 묶음에 적힌 조합이다. 견준 영역은 반복되는 패턴이 타일 전체, 반복되지 않는 패턴이 타일 가운데 ±600 nm다. **시험점 사이의 조건은 재지 않았다.** 조밀한 기준도 완전히 수렴하지 않아서, 기준의 점 수를 바꾸면 이 차가 조건에 따라 1e-3 넘게 달라진다(한 번 잰 값). 산술 오차가 아니라 구적 자체의 오차다.
 - **고립 패턴은 가운데 ±600 nm를 보장한다.** 고립 라인, 라인 엔드, L은 옆 타일의 크롬이 간섭하지 않게 따로 푼다([docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-10). 시험 조건 열 개에서 그 패턴 하나만 있는 영상(연속 주파수 적분)과의 차는 가운데 ±600 nm에서 1.7e-3 이하였고 허용오차는 4e-3이다(`isolation.line`, `isolation.plane`). 허용하는 광학과 치수에서 무작위로 고른 1350개와 나쁜 쪽을 찾아간 4800번의 풀이에서는 3.2e-3 이하였다(한 번 잰 값, 가장 큰 곳은 L 형상을 넓은 원형 광원으로 비출 때이고 광원 구적의 오차다). ±600 nm 밖은 보장하지 않는다. "계산 타일 전체" 보기의 가장자리에서는 시험한 조건에서 4.2e-2까지 달랐다. 기본 광학에서는 가장자리도 1e-4 안이다.
-- **값을 끄는 동안의 영상은 광원점을 줄인 미리보기다.** 콘택 어레이는 768개, 라인 엔드와 L 형상은 192개의 광원점을 요청한다(밀집 L/S와 고립 라인은 끄는 동안에도 최종을 계산하므로 미리보기가 없다). 시험한 210개 조건에서 최종 영상과의 가장 큰 차는 1.9e-2이고, 한도는 색 다섯 칸(5 × 1.2 / 255)이다(`preview_vs_final_*`, C-12). 시험점 사이의 조건은 재지 않았다. 화면은 미리보기를 "미리보기"로 표시하고, 손을 놓으면 최종 결과로 바꾼다. 아래의 계산 시간 표는 최종 계산의 것이다. 라인 엔드의 최종은 계획할 때 가정한 150 ms를 넘는다(개발 기계에서 192 ms).
+- **값을 끄는 동안의 영상은 광원점을 줄인 미리보기다.** 콘택 어레이는 768개, 라인 엔드와 L 형상은 192개의 광원점을 요청한다(밀집 L/S와 고립 라인은 끄는 동안에도 최종을 계산하므로 미리보기가 없다). 시험한 210개 조건에서 최종 영상과의 가장 큰 차는 1.9e-2이고, 한도는 색 다섯 칸(5 × 1.2 / 255)이다(`preview_vs_final_*`, C-12). 시험점 사이의 조건은 재지 않았다. 화면은 미리보기를 "미리보기"로 표시하고, 손을 놓으면 최종 결과로 바꾼다. 아래의 계산 시간 표는 최종 계산의 것이다. 라인 엔드의 최종은 계획할 때 가정한 150 ms를 넘는다(개발 기계에서 191 ms).
 - **허용오차는 느슨한 것이 있다.** 골든 비교의 상대 허용오차 1e-4는 실측 최대 차의 약 87배다. 이 허용오차로도 틀린 규약을 걸러내는지는 `golden_mutation.*`가 따로 보인다. x 방향 거울 뒤집기만은 이 뱅크가 x 대칭이라 골든으로 구별되지 않고, x 방향은 `invariances_direction`이 지킨다. 각 허용오차를 정한 근거는 [docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-12에 있다.
 
 ### 다시 돌리기
@@ -94,7 +94,7 @@ node scripts/update-readme-validation.mjs --check                               
 
 표는 `scripts/update-readme-validation.mjs`가 `target/validation/summary.json`에서 만든다. 손으로 고치지 않는다. 실측값은 유효숫자 2자리이고 기계마다 끝자리가 다를 수 있어서, CI는 항목 id와 허용오차만 요약과 비교한다.
 
-#### 통과 기준 (138개)
+#### 통과 기준 (140개)
 
 | 항목 | 요구사항 | 측정량 | 허용오차 | 실측값 | 근거 |
 |---|---|---|---|---|---|
@@ -135,7 +135,7 @@ node scripts/update-readme-validation.mjs --check                               
 | `invariances_direction_mirror_about_centre` | PHYS-05 | max \|I(c + u, c + v) - I(c - u, c + v)\| and the y analogue, c = (300, 150) | ≤ 1e-5 | 2.4e-7 | O-4(a) about the rectangle's own centre; f32 rounding |
 | `invariances_symmetry_contact` | PHYS-05 | max asymmetry of the contact image (x flip, y flip, transpose) | ≤ 1e-6 | 2.3e-10 | O-4(a): D4-closed source and pixel-centre sampling make the image symmetric |
 | `invariances_symmetry_line` | PHYS-05 | max asymmetry of the line image (x flip, y flip) | ≤ 1e-6 | 1.2e-7 | O-4(a): D4-closed source and pixel-centre sampling make the image symmetric |
-| `invariances_translation` | PHYS-05 | max \|I_shifted(x + d) - I_base(x)\| over 32 random shifts, off-grid d in +-20 nm | ≤ 1e-5 | 3.6e-7 | O-4(b): a spectrum phase moves the image by exactly the shift |
+| `invariances_translation` | PHYS-05 | max \|I_shifted(x + d) - I_base(x)\| over 32 random shifts, off-grid d in +-20 nm | ≤ 1e-5 | 2.4e-7 | O-4(b): a spectrum phase moves the image by exactly the shift |
 | `invariances_translation_control` | PHYS-05 | max \|I_shifted(x) - I_base(x)\| for a 7.3 nm shift (the image must move) | ≥ 1e-2 | 0.11 | negative control of O-4(b) |
 | `isolation.clear_field` | IMG-01 | max \|I - 1\| without chrome, sigma 0.95, 6 shapes, the solves of the line end and the L. largest at z -200 | ≤ 1e-6 | 1.8e-7 | C-05: the background goes through the unmodified pupil |
 | `isolation.large_tile` | IMG-01 | line end and L shape, display image within +-600 nm against a 16384 nm tile. largest at line end 396/257, dipole x 0.83/0.84 | ≤ 4e-3 | 3.3e-3 | the same patterns on a 16384 nm tile with the unmodified pupil and the same number of source points |
@@ -208,6 +208,8 @@ node scripts/update-readme-validation.mjs --check                               
 | `quadrature_sizes` | IMG-01 | max \|engine - dense\| over 48 conditions of the sizes group; worst at L 90, conventional 0.95, NA 1.35, z 200 nm (S 1140) | ≤ 4e-3 | 3.3e-3 | C-12: display image against the same engine with 49152 (line end, L: 12288) source points |
 | `quadrature_small_sigma` | IMG-01 | max \|engine - dense\| over 6 conditions of the small_sigma group; worst at contact 264/198, conventional 0.30, NA 1.35, z 0 nm (S 12288) | ≤ 4e-3 | 8.7e-4 | C-12: display image against the same engine with 49152 (line end, L: 12288) source points |
 | `raster.subpixel_edge_step` | PHYS-03 | max \|change of boundary-pixel coverage - 0.25\| for a 1 nm edge move on 4 nm pixels | ≤ 1e-6 | 0 | 면적 커버리지 래스터: 4 nm 픽셀에서 에지를 1 nm 옮길 때 경계 픽셀이 정확히 0.25 바뀐다 |
+| `resist_threshold_anchor_mean` | RES-01 | \|image mean - RESIST_THRESHOLD\|, clear field = 1 | ≤ 1e-4 | 4.4e-5 | D-34: 기본 광학의 밀집 L/S 120/60 영상 평균이 임계값이다. 도즈 1.0에서 이 패턴이 설계 치수로 찍히는 근거 |
+| `resist_threshold_anchor_two_beam` | RES-01 | \|(max + min)/2 - image mean\|, clear field = 1 | ≤ 1e-4 | 4e-9 | D-34: a + b·cos 꼴이면 최댓값과 최솟값의 가운데가 평균이고, 평균에서 자른 선은 주기의 절반이다 |
 | `source_second_moment` | PHYS-05 | max \|weighted mean of sigma^2 - (sigma_in^2 + sigma_out^2)/2\| | ≤ 1e-12 | 4e-14 | C-08: equal-area ring midpoints give the annulus second moment exactly |
 | `source_weight_sum` | PHYS-05 | max \|sum of weights - 1\| over four source sets | ≤ 1e-12 | 0 | C-08: the weights of one source sum to 1 |
 | `spectrum_vs_raster.aerial_iso_line` | PHYS-03 | max \|I_raster_path - I_analytic_path\| over the compute grid, isolated line CD 61, clear field = 1 | ≤ 2e-4 | 2.3e-5 | 앱 화면의 Abbe 경로는 해석 스펙트럼을 입력으로 쓴다. 이 항목은 래스터 경로와의 동치를 잰다(가정 A8) |
@@ -289,8 +291,8 @@ node scripts/update-readme-validation.mjs --check                               
 | 프리셋 | 광원점 수 | 중앙값(ms) |
 |---|---|---|
 | `dense_ls` | 6120 | 3 |
-| `iso_line` | 6120 | 37 |
-| `line_end` | 1140 | 192 |
+| `iso_line` | 6120 | 38 |
+| `line_end` | 1140 | 191 |
 | `contact_array` | 12288 | 3 |
-| `l_shape` | 1140 | 120 |
+| `l_shape` | 1140 | 123 |
 <!-- validation:end -->

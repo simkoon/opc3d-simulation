@@ -133,6 +133,7 @@
 | `GOLDEN_ATOL_REL_PEAK` | 1e-6 | 같은 측정(최대 `\|차\|/peak` 1.16e-6) | 골든 영상 최대값 대비 절대 바닥. 상대 항 `GOLDEN_RTOL·\|골든\|`이 큰 값에서 따로 허용하므로 최대 차 1.16e-6이 바닥 1e-6을 넘어도 통과한다. 출발값 |
 | `PREVIEW_ABS` | 5.0 * 1.2 / 255.0 | 콘택 최대 1.93e-2(피치 414 CD 311, 환형 0/0.95, 디포커스 200, `preview_vs_final_contact`), 라인 엔드·L 최대 1.64e-2(L 90, 환형 0/0.95, 디포커스 200, `preview_vs_final_2d`) | 미리보기 영상 대 같은 시나리오의 최종 영상, 표시 영상 전체. 0~1.2를 256색으로 칠하는 눈금의 다섯 칸(약 2.35e-2)이다. 실측의 배수가 아니라 미리보기에 준 한도라서, 넘는 조건은 넓히지 않고 `optics/source.rs`의 미리보기 점 수를 늘려 맞춘다. L 90(원형 0.95, 디포커스 200)이 144점에서 2.44e-2로 넘어 192점으로 늘렸다. 시험하는 것은 210개 조건이고 그 사이는 재지 않았다 |
 | `STATS_EXTREMA_ABS` | 1e-5 | 오라클 대비 최대 1.12e-6(접점 배열 피치 622, CD 522, `stats_extrema.oracle_error_max`), 전수 다듬기 대비 거친 스캔점 164개 모두 0(`preset_scan.pruned_vs_exhaustive_max`) | 보고한 `stats.min`/`stats.max` 대 조밀 재표본 오라클의 절대 차, clear field = 1, 오라클 시나리오 15개(C-13). 같은 값이 거친 스캔점에서 운영 경로 대 전수 다듬기 비교의 허용이기도 하다. 화면에 보이는 소수 넷째 자리 단위 1e-4의 10분의 1이고 f32 대 f64 상한 1e-5와 같다. 상수는 바꾸지 않았고, 지금은 두 실측 가운데 큰 쪽의 약 9배다 |
+| `THRESHOLD_ANCHOR_ABS` | 1e-4 | 영상 평균 0.313144와 임계값의 차 4.4e-5, `(최대+최소)/2`와 평균의 차 4.0e-9 | D-34: 상수를 소수 4자리로 적어서 생기는 차이(4.4e-5 안팎)를 덮는다. 기본 광학의 밀집 L/S 120/60에서 잰다(`resist_threshold_anchor_*`, C-14). 실측의 약 2.3배이고, 넘으면 넓히지 않는다 |
 
 #### 구적 시험점
 
@@ -183,7 +184,7 @@
 - **임계선의 범위:** 도즈 0.50~1.50에서 임계선 `임계값 ÷ 도즈`는 0.626~0.209다.
 - **영상 재사용:** `Simulator`는 마지막으로 푼 영상 하나를 들고 있다. 다음 요청이 검사를 통과하고, 도즈를 뺀 시나리오 전체(프리셋, 치수, 조명 형태, 광학 값)가 같고, 들고 있는 영상의 등급으로 충분하면 결상을 다시 풀지 않고 메타의 `dose`와 `threshold_over_dose`만 새로 쓴다. 최종 영상은 미리보기 요청에도 쓰고 그때 `meta.quality`는 `final`이다. 미리보기 영상만 있는데 최종을 청하면 다시 푼다. 위반으로 끝난 뒤에는 한 점 읽기와 줄 읽기를 하지 않고, 영상은 남겨 다음 유효한 도즈가 다시 쓴다.
 - 코드 위치: `presets.rs`(`RESIST_THRESHOLD`, `DOSE_RANGE`, `Meta::set_dose`), `simulator.rs`.
-- 테스트: `presets::dose::the_dose_moves_the_threshold_line_and_nothing_else_c14`, `presets::dose::a_dose_outside_its_range_is_rejected_on_the_dose_field`, 단위 테스트(`simulator::tests`: 다시 푼 횟수, 새 계산기와 비트까지 같음, 등급, 위반 뒤의 읽기).
+- 테스트: 임계값의 기준은 `tests/resist.rs`의 `anchor_default_dense_ls_image_mean_equals_the_threshold`(영상 평균과 임계값의 차가 `THRESHOLD_ANCHOR_ABS` 이하)와 `anchor_default_dense_ls_image_is_two_beam`(`(최대 + 최소) / 2`가 평균과 같음). 도즈는 `presets::dose::the_dose_moves_the_threshold_line_and_nothing_else_c14`, `presets::dose::a_dose_outside_its_range_is_rejected_on_the_dose_field`, 단위 테스트(`simulator::tests`: 다시 푼 횟수, 새 계산기와 비트까지 같음, 등급, 위반 뒤의 읽기).
 
 ### C-15 퓨필 뷰의 좌표와 통과 비율
 
