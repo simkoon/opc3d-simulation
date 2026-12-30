@@ -108,3 +108,16 @@ test("(2) 1280 × 720의 기본 시점에서 여섯 라벨이 겹치지 않고 �
     ),
   ).toBe(0);
 });
+
+test("(3) 장비 단계에만 1 m 격자의 바닥이 있다", async ({ page }) => {
+  await open(page);
+  await expect(scene(page)).toHaveAttribute("data-floor-grid", "1");
+  await page.getByTestId("ladder-mask").click();
+  await expect(scene(page)).toHaveAttribute("data-level", "mask");
+  await idle(page);
+  await expect(scene(page)).not.toHaveAttribute("data-floor-grid");
+  await page.getByTestId("ladder-machine").click();
+  await expect(scene(page)).toHaveAttribute("data-level", "machine");
+  await idle(page);
+  await expect(scene(page)).toHaveAttribute("data-floor-grid", "1");
+});
