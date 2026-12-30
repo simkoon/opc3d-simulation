@@ -68,8 +68,8 @@ export function clampCenter(
 type Rect = { left: number; top: number; width: number; height: number };
 
 /**
- * 가운데가 (x, y)인 라벨이 `taken`의 어느 것에도 겹치지 않는 가장 가까운 y. 가로는 옮기지 않는다. 빈
- * 자리가 없으면 상자 안의 y를 그대로 준다.
+ * 가운데가 (x, y)인 라벨이 `taken`의 어느 것에도 겹치지 않는 가장 가까운 y. 가로는 옮기지 않는다. 그
+ * 열에 빈 자리가 없으면 null이다.
  */
 export function freeY(
   x: number,
@@ -78,7 +78,7 @@ export function freeY(
   taken: readonly Rect[],
   boxHeight: number,
   gap = 4,
-): number {
+): number | null {
   const half = label.height / 2;
   const clamp = (v: number) =>
     Math.max(half + gap, Math.min(boxHeight - half - gap, v));
@@ -97,5 +97,5 @@ export function freeY(
     .flatMap((r) => [r.top - gap - half, r.top + r.height + gap + half])
     .filter(free)
     .sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted))[0];
-  return found ?? wanted;
+  return found ?? null;
 }

@@ -99,6 +99,12 @@ describe("freeY", () => {
     expect(freeY(100, 52, size, [box(60, 40), box(60, 64)], 400)).toBe(26);
   });
 
+  it("그 열이 다 찼으면 null이다", () => {
+    const tall = { left: 60, top: 0, width: 80, height: 400 };
+    expect(freeY(100, 50, size, [tall], 400)).toBeNull();
+    expect(freeY(300, 50, size, [tall], 400)).toBe(50);
+  });
+
   it("상자 밖으로 나가지 않는다", () => {
     expect(freeY(100, -30, size, [], 400)).toBe(14);
     expect(freeY(100, 500, size, [], 400)).toBe(386);

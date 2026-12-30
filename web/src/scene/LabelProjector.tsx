@@ -117,29 +117,57 @@ export function LabelProjector({ anchors }: { anchors: readonly Anchor[] }) {
     }
 
     const covered = [...avoids, ...lifts];
-    // 자리의 순서(빛의 순서)대로 선다. 뒤의 라벨이 앞의 라벨을 비킨다.
-    for (const anchor of anchors) {
+    const callouts = anchors.flatMap((anchor) => {
       const { callout, id } = anchor;
       const element = labels.get(id);
-      if (!callout || !(element instanceof HTMLElement)) continue;
+      if (!callout || !(element instanceof HTMLElement)) return [];
       const at = project(anchor);
+      return [{ id, element, callout, at, wanted: at.y + callout.dy }];
+    });
+    // 벗어난 것이 가장자리를 먼저 잡는다. 아래로 벗어난 것은 거꾸로(맨 뒤의 것이 맨 아래), 위로 벗어난
+    // 것은 빛의 순서로 선다. 점이 보이는 것은 그 뒤에 선다. 가장자리에 몰려도 위아래가 빛의 순서다.
+    const below = callouts.filter((c) => c.wanted > size.height);
+    const above = callouts.filter((c) => c.wanted < 0);
+    const inside = callouts.filter(
+      (c) => c.wanted >= 0 && c.wanted <= size.height,
+    );
+    for (const { id, element, callout, at, wanted } of [
+      ...below.reverse(),
+      ...above,
+      ...inside,
+    ]) {
       const box = {
         width: element.offsetWidth,
         height: element.offsetHeight,
       };
       const away = callout.side === "right" ? 1 : -1;
-      const x = clampCenter(
-        at.x + away * (callout.dx + box.width / 2),
-        box.width,
-        size.width,
-      );
-      const y = freeY(
+      const beside = (side: number) =>
+        clampCenter(
+          at.x + side * (callout.dx + box.width / 2),
+          box.width,
+          size.width,
+        );
+      // 좁은 화면에서 그 열이 다 차면 점의 반대쪽, 그다음 상자의 양 끝에서 빈 자리를 찾는다.
+      let x = beside(away);
+      let y = wanted;
+      for (const column of [
         x,
-        at.y + callout.dy,
-        box,
-        [...covered, ...taken],
-        size.height,
-      );
+        beside(-away),
+        clampCenter(0, box.width, size.width),
+        clampCenter(size.width, box.width, size.width),
+      ]) {
+        const free = freeY(
+          column,
+          wanted,
+          box,
+          [...covered, ...taken],
+          size.height,
+        );
+        if (free === null) continue;
+        x = column;
+        y = free;
+        break;
+      }
       const rect = { left: x - box.width / 2, top: y - box.height / 2, ...box };
       taken.push(rect);
       element.style.translate = `${rect.left}px ${rect.top}px`;
@@ -150,14 +178,15 @@ export function LabelProjector({ anchors }: { anchors: readonly Anchor[] }) {
       const leader = labels.get(`${id}-leader`);
       if (!leader) continue;
       // 지시선은 라벨의 점 쪽 끝에서 점까지다. 점이 보이지 않거나 라벨이 덮으면 긋지 않는다.
-      const from = away === 1 ? rect.left : rect.left + rect.width;
+      const side = x >= at.x ? 1 : -1;
+      const from = side === 1 ? rect.left : rect.left + rect.width;
       const reaches =
         at.visible &&
         at.x >= 0 &&
         at.x <= size.width &&
         at.y >= 0 &&
         at.y <= size.height &&
-        (from - at.x) * away > 0;
+        (from - at.x) * side > 0;
       if (reaches) {
         leader.setAttribute("x1", String(at.x));
         leader.setAttribute("y1", String(at.y));
