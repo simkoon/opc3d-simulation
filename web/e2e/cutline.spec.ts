@@ -118,8 +118,8 @@ test("(2) 곡선은 513점이고 양 끝이 플롯의 양 끝이다", async ({ p
 test("(3) 도즈는 임계선과 컨투어만 옮기고 통계, 히트맵, 곡선, 상태 칩은 그대로다", async ({
   page,
 }) => {
-  await expect(page.getByTestId("threshold-explain")).toContainText(
-    "임계선 = 임계값 0.3131 ÷ 도즈 1.00 = 0.3131",
+  await expect(page.getByTestId("threshold-explain")).toHaveText(
+    "임계선 = 임계값 0.3131 ÷ 도즈 1.00 = 0.3131. 확산 뒤의 세기가 이 선을 넘는 곳의 레지스트가 없어집니다. 히트맵과 통계는 도즈로 바뀌지 않습니다.",
   );
   const before = {
     y: await thresholdY(page),

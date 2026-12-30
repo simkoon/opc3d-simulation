@@ -161,6 +161,22 @@ describe("Phase 2 그림의 짝", () => {
   );
 });
 
+// Phase 2.1이 더한 그림의 짝.
+const PHASE_2_1_PAIRS: [string, string, string, number][] = [
+  ["그래프의 확산 뒤 곡선", "series-before", "page", 3],
+];
+
+describe("Phase 2.1 그림의 짝", () => {
+  it.each(PHASE_2_1_PAIRS)(
+    "%s: %s / %s가 %f:1 이상이다",
+    (_, front, back, least) => {
+      expect(contrast(opaque(front), opaque(back))).toBeGreaterThanOrEqual(
+        least,
+      );
+    },
+  );
+});
+
 describe("히트맵 위의 선", () => {
   for (const [name, lut] of LUTS) {
     it.each(OVERLAY_CORES)(

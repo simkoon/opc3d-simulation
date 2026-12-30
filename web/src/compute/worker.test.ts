@@ -12,6 +12,8 @@ const wasm = vi.hoisted(() => ({
   resist_catalog: vi.fn<() => unknown>(),
   sample_aerial: vi.fn<(x: number, y: number) => number | undefined>(),
   cutline: vi.fn<(...args: unknown[]) => Float32Array | undefined>(),
+  sample_resist: vi.fn<(x: number, y: number) => number | undefined>(),
+  resist_cutline: vi.fn<(...args: unknown[]) => unknown>(),
   resist: vi.fn<(...args: number[]) => unknown>(),
 }));
 
@@ -24,6 +26,8 @@ vi.mock("../wasm-pkg/litho_wasm.js", () => ({
   resist_catalog: wasm.resist_catalog,
   sample_aerial: wasm.sample_aerial,
   cutline: wasm.cutline,
+  sample_resist: wasm.sample_resist,
+  resist_cutline: wasm.resist_cutline,
   resist: wasm.resist,
 }));
 
@@ -32,6 +36,11 @@ const catalog = [
 ];
 const optics = { shapes: [{ id: "annular" }], default_shape: "annular" };
 const resist = { controls: [{ field: "diffusion" }], thickness_nm: 100 };
+// 워커가 배열을 옮기지 않고 그대로 넘기므로 시험마다 같은 객체를 써도 된다.
+const resistLine = {
+  blurred: new Float32Array(513).fill(0.25),
+  intervals: new Float32Array([-90, -30, 30, 90]),
+};
 
 interface FakeScope {
   posted: WorkerResponse[];
@@ -68,6 +77,8 @@ beforeEach(() => {
   wasm.resist_catalog.mockReset().mockReturnValue(resist);
   wasm.sample_aerial.mockReset();
   wasm.cutline.mockReset();
+  wasm.sample_resist.mockReset();
+  wasm.resist_cutline.mockReset().mockReturnValue(resistLine);
   wasm.resist.mockReset().mockReturnValue(null);
 });
 
@@ -234,8 +245,14 @@ describe("worker의 컷라인", () => {
       fromNm: -600,
       toNm: 600,
       values: read,
+      blurred: resistLine.blurred,
+      intervals: resistLine.intervals,
     });
-    expect(scope.transfers.at(-1)).toContain(read.buffer);
+    // 확산 뒤 표본과 구간은 aerial 표본과 같은 줄에서 읽는다.
+    expect(wasm.resist_cutline.mock.calls).toEqual(wasm.cutline.mock.calls);
+    for (const array of [read, resistLine.blurred, resistLine.intervals]) {
+      expect(scope.transfers.at(-1)).toContain(array.buffer);
+    }
     expect(scope.posted).toHaveLength(2);
   });
 
@@ -379,9 +396,19 @@ describe("worker의 컷라인 요청", () => {
         fromNm: -960,
         toNm: 960,
         values,
+        blurred: resistLine.blurred,
+        intervals: resistLine.intervals,
       },
     });
-    expect(scope.transfers.at(-1)).toContain(values.buffer);
+    expect(wasm.resist_cutline).toHaveBeenLastCalledWith(
+      "vertical",
+      960,
+      -960,
+      960,
+    );
+    for (const array of [values, resistLine.blurred, resistLine.intervals]) {
+      expect(scope.transfers.at(-1)).toContain(array.buffer);
+    }
     expect(wasm.compute).toHaveBeenCalledTimes(1);
   });
 
@@ -399,6 +426,7 @@ describe("worker의 컷라인 요청", () => {
   it("한 점 읽기는 커서 위치의 값과, 커서를 컷라인 위로 옮긴 점의 값을 함께 준다", async () => {
     const scope = await booted();
     wasm.sample_aerial.mockImplementation((x, y) => x + y / 1000);
+    wasm.sample_resist.mockImplementation((x, y) => 100 + x + y / 1000);
     await send(scope, {
       type: "sample",
       seq: 3,
@@ -426,14 +454,31 @@ describe("worker의 컷라인 요청", () => {
       [10, 20],
       [7, 20],
     ]);
+    // 확산 뒤의 값은 컷라인 위의 점에서만 읽고, 번호가 다르면 읽지 않는다.
+    expect(wasm.sample_resist.mock.calls).toEqual([
+      [10, 7],
+      [7, 20],
+    ]);
     expect(
       scope.posted
         .slice(-3)
         .map((m) => (m.type === "sample" ? m.sample : null)),
     ).toEqual([
-      { xNm: 10, yNm: 20, value: 10.02, cutValue: 10.007 },
-      { xNm: 10, yNm: 20, value: 10.02, cutValue: 7.02 },
-      { xNm: 10, yNm: 20, value: null, cutValue: null },
+      {
+        xNm: 10,
+        yNm: 20,
+        value: 10.02,
+        cutValue: 10.007,
+        cutBlurred: 110.007,
+      },
+      {
+        xNm: 10,
+        yNm: 20,
+        value: 10.02,
+        cutValue: 7.02,
+        cutBlurred: 107.02,
+      },
+      { xNm: 10, yNm: 20, value: null, cutValue: null, cutBlurred: null },
     ]);
   });
 });

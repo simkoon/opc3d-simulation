@@ -283,3 +283,116 @@ test("(10) 확산 길이는 프리셋, 치수와 광학의 되돌리기에 남�
   await expect(diffusion(page)).toHaveValue("5");
   await expect(reset).toHaveAttribute("aria-disabled", "true");
 });
+
+// 컷라인 그래프의 "확산 뒤 세기" 곡선(02.1-UI-SPEC "2D 분석에 더하는 것"). 임계선이 이 곡선과 만나는
+// 곳이 인쇄 컨투어다. 기본 밀집 L/S는 임계선과 만나는 자리가 확산에 움직이지 않지만 곡선의 대비는
+// 줄어 곡선 자체는 바뀐다.
+
+/** aerial 곡선의 표본. x는 플롯 가로 백분율, y는 플롯 높이에 대한 비율이다. */
+const aerialPoints = async (page: Page) =>
+  (
+    (await page
+      .getByTestId("cutline-curve")
+      .locator("polyline")
+      .getAttribute("points")) ?? ""
+  )
+    .split(" ")
+    .map((p) => p.split(",").map(Number) as [number, number]);
+
+/** 확산 뒤 곡선의 표본. 좌표 변환은 aerial 곡선과 같다. */
+const resistPoints = async (page: Page) =>
+  [...(await dOf(page, "plot-resist-curve")).matchAll(/[ML] (\S+),(\S+)/g)].map(
+    (m) => [Number(m[1]), Number(m[2])] as [number, number],
+  );
+
+/** 곡선의 세로 비율을 강도로 되돌린다. 1.2는 색 범위의 상한이자 y축의 끝이다. */
+const intensityAt = (ratio: number) => (1 - ratio) * 1.2;
+
+const LEVEL = 0.3131;
+const RESIST_READOUT =
+  /^x (-?\d+\.\d) nm · 강도 (\d\.\d{4}) · 확산 뒤 (\d\.\d{4}) · 임계선 (위|아래)$/;
+
+test("(11) 확산 길이가 0보다 크면 확산 뒤 곡선과 범례가 있고, 0이면 없다", async ({
+  page,
+}) => {
+  await open(page);
+  const curve = page.getByTestId("plot-resist-curve");
+  await expect(curve).toHaveCount(1);
+  await expect(curve).toHaveCSS("stroke", "rgb(231, 102, 36)");
+  await expect(curve).toHaveCSS("stroke-width", "2px");
+  await expect(curve).toHaveCSS("fill", "none");
+  const aerial = await aerialPoints(page);
+  const resist = await resistPoints(page);
+  expect(resist).toHaveLength(513);
+  expect(resist.map((p) => p[0])).toEqual(aerial.map((p) => p[0]));
+  expect(resist.map((p) => p[1])).not.toEqual(aerial.map((p) => p[1]));
+  await expect(page.getByTestId("graph-key")).toHaveText(ko["graph.key"]);
+  // 범례 한 줄은 그래프의 높이를 바꾸지 않는다.
+  const height = (await box(page, "plot-cutline")).height;
+
+  await commit(page, "diffusion", "0");
+  await expect(curve).toHaveCount(0);
+  await expect(page.getByTestId("graph-key")).toHaveCount(0);
+  await expect(page.getByTestId("cutline-curve")).toHaveCount(1);
+  expect((await box(page, "plot-cutline")).height).toBe(height);
+});
+
+test("(12) 확산 길이를 한 칸 바꾸면 확산 뒤 곡선만 바뀌고 aerial 곡선은 그대로다", async ({
+  page,
+}) => {
+  await open(page);
+  const before = await dOf(page, "plot-resist-curve");
+  const aerial = await aerialPoints(page);
+  await diffusionUp(page);
+  await changesFrom(page, "plot-resist-curve", before);
+  expect(await aerialPoints(page)).toEqual(aerial);
+});
+
+test("(13) 그래프 읽기값은 강도와 확산 뒤 세기를 함께 보이고 확산 뒤 값으로 위와 아래를 정한다", async ({
+  page,
+}) => {
+  // 고립 라인에 긴 확산이면 aerial은 임계선 아래인데 확산 뒤는 위인(또는 그 반대인) 자리가 생긴다.
+  // 그런 자리여야 어느 값으로 정하는지가 드러난다.
+  await open(page, "?p=iso_line&diff=40");
+  const aerial = await aerialPoints(page);
+  const resist = await resistPoints(page);
+  const split = aerial.flatMap((p, i) =>
+    intensityAt(p[1]) >= LEVEL !== intensityAt(resist[i][1]) >= LEVEL ? [i] : [],
+  );
+  expect(split.length).toBeGreaterThan(4);
+  const at = split[Math.floor(split.length / 2)];
+
+  const readout = page.getByTestId("readout-cutline");
+  const graph = page.getByTestId("plot-cutline");
+  await graph.scrollIntoViewIfNeeded();
+  const g = await box(page, "plot-cutline");
+  await page.mouse.move(g.x + (aerial[at][0] / 100) * g.width, g.y + 20);
+  await expect(readout).toHaveText(RESIST_READOUT);
+  const [, x, i, j, word] =
+    RESIST_READOUT.exec(await readout.innerText()) ?? [];
+  expect(Number(i) >= LEVEL).not.toBe(Number(j) >= LEVEL);
+  expect(word).toBe(Number(j) >= LEVEL ? "위" : "아래");
+
+  // 읽기값의 두 수는 같은 자리의 두 곡선 표본과 같다. 읽은 x에 가장 가까운 표본과 견준다.
+  await graph.focus();
+  await page.keyboard.press("Home");
+  await expect(readout).toContainText("x 0.0 nm");
+  const middle = RESIST_READOUT.exec(await readout.innerText()) ?? [];
+  expect(x).not.toBe("");
+  expect(
+    Math.abs(Number(middle[2]) - intensityAt(aerial[256][1])),
+  ).toBeLessThanOrEqual(6e-5);
+  expect(
+    Math.abs(Number(middle[3]) - intensityAt(resist[256][1])),
+  ).toBeLessThanOrEqual(6e-5);
+  expect(middle[4]).toBe(Number(middle[3]) >= LEVEL ? "위" : "아래");
+
+  // 확산이 0이면 Phase 2의 문장 그대로다.
+  await commit(page, "diffusion", "0");
+  await expect(page.getByTestId("plot-resist-curve")).toHaveCount(0);
+  await graph.focus();
+  await page.keyboard.press("Home");
+  await expect(readout).toHaveText(
+    /^x 0\.0 nm · 강도 \d\.\d{4} · 임계선 (위|아래)$/,
+  );
+});

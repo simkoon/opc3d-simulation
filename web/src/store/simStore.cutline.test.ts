@@ -68,6 +68,8 @@ function cutData(cut: CutPosition, half = 600): CutData {
     fromNm: -half,
     toNm: half,
     values: new Float32Array(2),
+    blurred: new Float32Array(2),
+    intervals: new Float32Array(0),
   };
 }
 
@@ -297,5 +299,28 @@ describe("simStore 컷라인", () => {
       { type: "cutline", seq: 1, cut: at(40), viewMode: "roi" },
       { type: "sample", seq: 1, xNm: 5, yNm: 6, cut: at(40) },
     ]);
+  });
+});
+
+describe("simStore 확산 뒤 표본", () => {
+  it("워커가 읽은 구간과 확산 뒤 값을 받은 그대로 둔다", () => {
+    const { w } = boot();
+    const intervals = new Float32Array([-90, -30, 30, 90]);
+    const read = { ...cutData(at(20)), intervals };
+    state().moveCutline(20);
+    const [{ seq }] = computes(w);
+    w.emit({ type: "cutline", seq, cut: read });
+    // 구간은 `from, to` 쌍을 이어 붙인 납작한 배열이고 수는 length / 2다.
+    expect(getCut()?.intervals).toBe(intervals);
+    state().setCursor({ xNm: 0, yNm: 20 });
+    const sample = {
+      xNm: 0,
+      yNm: 20,
+      value: 0.2,
+      cutValue: 0.2,
+      cutBlurred: 0.4,
+    };
+    w.emit({ type: "sample", seq, sample });
+    expect(state().aerialSample).toEqual(sample);
   });
 });
