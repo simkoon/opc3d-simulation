@@ -1,6 +1,6 @@
 import { PerspectiveCamera, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { clampCenter, clearOf, projectPoint } from "./project";
+import { clampCenter, clearOf, freeY, projectPoint } from "./project";
 
 const W = 800;
 const H = 500;
@@ -74,5 +74,34 @@ describe("clearOf의 above", () => {
   it("겹치는 라벨을 상자의 4px 위로 올리고 겹치지 않으면 그대로 둔다", () => {
     expect(clearOf(260, 280, label, cover, true)).toBe(246);
     expect(clearOf(100, 280, label, cover, true)).toBe(280);
+  });
+});
+
+describe("freeY", () => {
+  const size = { width: 80, height: 20 };
+  const box = (left: number, top: number) => ({
+    left,
+    top,
+    width: 80,
+    height: 20,
+  });
+
+  it("겹치는 것이 없으면 바라는 자리다", () => {
+    expect(freeY(100, 50, size, [box(300, 40)], 400)).toBe(50);
+  });
+
+  it("겹치면 가까운 쪽으로 위나 아래에 선다", () => {
+    expect(freeY(100, 52, size, [box(60, 40)], 400)).toBe(74);
+    expect(freeY(100, 48, size, [box(60, 40)], 400)).toBe(26);
+  });
+
+  it("쌓인 것들 너머의 첫 빈 자리다", () => {
+    expect(freeY(100, 52, size, [box(60, 40), box(60, 64)], 400)).toBe(26);
+  });
+
+  it("상자 밖으로 나가지 않는다", () => {
+    expect(freeY(100, -30, size, [], 400)).toBe(14);
+    expect(freeY(100, 500, size, [], 400)).toBe(386);
+    expect(freeY(100, 12, size, [box(60, 8)], 400)).toBe(42);
   });
 });

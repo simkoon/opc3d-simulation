@@ -48,6 +48,19 @@ const size = (box: Box3) => box.getSize(new Vector3());
 const center = (box: Box3) => box.getCenter(new Vector3());
 
 describe("buildParts", () => {
+  it("여섯 부품마다 지시선이 닿는 점이 그 부품의 경계 상자 겉이나 안에 있다", () => {
+    for (const id of IDS) {
+      const { labelAnchor, faces: all } = part(id);
+      expect(labelAnchor, id).toBeDefined();
+      const box = boxOf(all).expandByScalar(1e-6);
+      expect(box.containsPoint(new Vector3(...(labelAnchor ?? [NaN]))), id).toBe(
+        true,
+      );
+    }
+    expect(part("tube").labelAnchor).toBeUndefined();
+    expect(scene.support.labelAnchor).toBeUndefined();
+  });
+
   it("여섯 부품과 전달관을 주고 모든 면에 아는 역할이 있다", () => {
     expect(scene.parts.map((p) => p.id).sort()).toEqual(
       [...IDS, "tube"].sort(),
