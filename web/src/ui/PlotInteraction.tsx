@@ -236,7 +236,8 @@ export function PlotInteraction({ panel }: { panel: PanelId }) {
     const node = element.current;
     if (!node) return;
     const block = (e: TouchEvent) => {
-      if (drag.current) e.preventDefault();
+      // 관성 스크롤 중에 누르면 막을 수 없고, 막으려 하면 콘솔에 오류가 남는다.
+      if (drag.current && e.cancelable) e.preventDefault();
     };
     node.addEventListener("touchstart", block, { passive: false });
     node.addEventListener("touchmove", block, { passive: false });

@@ -65,8 +65,9 @@ export function PlotPanel({
       aria-labelledby={`${panel}-title`}
       className="flash flex w-full min-w-0 flex-col rounded-lg border border-line bg-panel p-2"
     >
-      <div className="flex h-5 items-center justify-between gap-2">
-        <div className="flex min-w-0 items-baseline gap-2">
+      {/* 글꼴은 운영체제마다 폭이 다르다. 좁은 화면에서 부제가 들어가지 않으면 자르지 않고 줄을 바꾼다. */}
+      <div className="flex min-h-5 items-start justify-between gap-2 min-[900px]:h-5 min-[900px]:items-center">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 min-[900px]:flex-nowrap">
           {/* 단계 띠가 포커스를 옮겨 오는 곳이다. */}
           <h2
             id={`${panel}-title`}

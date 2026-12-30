@@ -50,7 +50,7 @@ export function ViewToolbar() {
     : "";
 
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 min-[900px]:flex-nowrap">
       <ToggleGroup.Root
         type="single"
         value={viewMode}
@@ -59,7 +59,7 @@ export function ViewToolbar() {
           if (v === "roi" || v === "full") setViewMode(v as ViewMode);
         }}
         aria-label={t("view.group_aria")}
-        className="flex"
+        className="flex shrink-0"
       >
         <ToggleGroup.Item
           value="roi"
@@ -79,7 +79,8 @@ export function ViewToolbar() {
       <div className="flex size-7 shrink-0 items-center justify-center">
         {meta && view && <Minimap view={view} meta={meta} />}
       </div>
-      <div className="flex min-w-0 flex-wrap gap-x-4 text-label text-ink-secondary">
+      {/* 넓은 화면에서 글자가 한 줄을 넘으면 두 줄(32px)이 된다. 높이를 28px로 고정해 아래를 밀지 않는다. */}
+      <div className="flex min-w-0 flex-wrap gap-x-4 text-label text-ink-secondary min-[900px]:h-7 min-[900px]:content-center">
         <span data-testid="tile-caption">{caption}</span>
         <span data-testid="boundary-caption">{boundary}</span>
         {viewMode === "full" && meta?.boundary === "window" && (
