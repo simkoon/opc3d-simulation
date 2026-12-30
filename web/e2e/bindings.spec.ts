@@ -172,7 +172,8 @@ test("(7) 장비의 캔버스 왼쪽 아래에 웨이퍼 표시 토글이 있고
   page,
 }) => {
   await open(page);
-  const group = page.getByRole("group", { name: ko["show.group"] });
+  // 하나만 고르는 토글 묶음은 radiogroup이다.
+  const group = page.getByRole("radiogroup", { name: ko["show.group"] });
   await expect(group.getByTestId("show-light")).toHaveText(ko["show.light"]);
   await expect(group.getByTestId("show-resist")).toHaveText(ko["show.resist"]);
   await checked(page, "light");

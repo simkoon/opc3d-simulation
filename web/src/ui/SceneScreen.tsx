@@ -20,6 +20,7 @@ import { ScaleBadge } from "./ScaleBadge";
 import { ScaleLadder } from "./ScaleLadder";
 import { SceneBoundary, SceneError, SceneLoading } from "./SceneFallback";
 import { SceneNotes } from "./SceneNotes";
+import { ShowToggle } from "./ShowToggle";
 import { ViewButtons } from "./ViewButtons";
 import { useWheelHint, WheelHint } from "./WheelHint";
 
@@ -125,16 +126,21 @@ export function SceneScreen() {
             {/* 장면이 올라온 뒤에만 보인다. */}
             <ScaleBadge />
             {/* 아래 줄. 600px부터는 세 칸이라 가운데(다음 버튼)가 상자의 가운데에 선다. 그보다 좁으면
-                시점 버튼을 뺀 나머지의 가운데에 선다. 어느 폭에서도 겹치지 않는다. */}
+                시점 버튼 왼쪽에 표시 토글과 다음 버튼이 위아래로 선다. 다음 버튼은 시점 버튼을 뺀
+                나머지의 가운데다. 어느 폭에서도 겹치지 않는다. */}
             <div className="pointer-events-none absolute inset-x-2 bottom-2 grid grid-cols-[1fr_auto] items-end gap-2 min-[600px]:grid-cols-[1fr_auto_1fr]">
-              <div className="hidden min-[600px]:block" />
-              <div className="relative flex justify-center">
+              <div className="col-start-1 row-start-1">
+                <ShowToggle />
+              </div>
+              <div className="relative col-start-1 row-start-2 flex justify-center min-[600px]:col-start-2 min-[600px]:row-start-1">
                 <WheelHint state={hint} />
                 <NextLevelButton
                   onLast={() => box.current?.focus({ preventScroll: true })}
                 />
               </div>
-              <ViewButtons />
+              <div className="col-start-2 row-span-2 row-start-1 flex justify-end min-[600px]:col-start-3 min-[600px]:row-span-1">
+                <ViewButtons />
+              </div>
             </div>
           </Suspense>
         </SceneBoundary>

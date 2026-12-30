@@ -120,12 +120,6 @@ export const MACHINE_ANCHORS: readonly Anchor[] = [
 const partCount = (parts: readonly PartGeometry[]) =>
   parts.filter((p) => Object.hasOwn(PARTS, p.id)).length;
 
-/**
- * 장비에서의 컨투어 굵기(px). 무늬 자리가 화면에서 수십에서 이백 px이라 밀집 선의 반 주기가 몇 px이다.
- * 2D의 굵기(2px 심, 5px 후광)로 긋으면 후광이 지도를 다 덮어 빛의 세기가 보이지 않는다.
- */
-const CONTOUR_ON_WAFER = { core: 1, halo: 2 };
-
 /** 무늬 단위로 그린 것을 장비의 무늬 자리(판, 원판) 위에 맞춰 놓는다. */
 function OnRect({
   rect: { center, side },
@@ -242,11 +236,7 @@ export function MachineLevel({
           </OnRect>
           <OnRect rect={waferPatternRect} result={result}>
             {show === "light" ? (
-              <LightMap
-                result={result}
-                colors={colors}
-                contourWidth={CONTOUR_ON_WAFER}
-              />
+              <LightMap result={result} colors={colors} hairline />
             ) : (
               <ResistPlan result={result} colors={colors} />
             )}

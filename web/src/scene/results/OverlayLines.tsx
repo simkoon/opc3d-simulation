@@ -5,9 +5,12 @@
 // 끝점을 시선을 따라 카메라 쪽으로 조금 당긴다. 화면에서의 자리는 그대로이고 깊이만 가까워진다.
 //
 // 재질은 한 번만 만들고 점이 바뀌면 형상만 바꾼다. 값이 바뀔 때마다 셰이더를 다시 만들지 않는다.
+//
+// 무늬를 작게 놓는 곳(장비의 웨이퍼)에서는 `Hairlines`를 쓴다. GL의 기본 선 하나라 후광이 없다.
 
 import { useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo } from "react";
+import { BufferAttribute, BufferGeometry } from "three";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
@@ -119,4 +122,32 @@ export function OverlayLines({
   return lines.map((line) => (
     <primitive key={line.uuid} object={line} dispose={null} />
   ));
+}
+
+/**
+ * 장치 픽셀 1px의 선. 후광이 지도를 덮지 않고, 선분 수만 개를 띠로 넓히는 굵은 선보다 훨씬 싸다
+ * (소프트웨어 GL에서 장비 장면의 프레임 시간이 굵은 선은 약 세 배, 이 선은 선이 없을 때와 같다).
+ */
+export function Hairlines({
+  segments,
+  color,
+}: {
+  /** 선분의 쌍. 점마다 xyz */
+  segments: Float32Array;
+  color: string;
+}) {
+  const geometry = useMemo(
+    () =>
+      new BufferGeometry().setAttribute(
+        "position",
+        new BufferAttribute(segments, 3),
+      ),
+    [segments],
+  );
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return (
+    <lineSegments geometry={geometry} dispose={null}>
+      <lineBasicMaterial color={color} toneMapped={false} />
+    </lineSegments>
+  );
 }

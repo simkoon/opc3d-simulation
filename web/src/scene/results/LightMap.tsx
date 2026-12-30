@@ -10,7 +10,7 @@ import { contourSegments, patternSize } from "../pattern";
 import { aerialBytes } from "../textures";
 import type { SceneColors } from "../tokens";
 import type { SceneResult } from "../useResult";
-import { OverlayLines } from "./OverlayLines";
+import { Hairlines, OverlayLines } from "./OverlayLines";
 import { useMapMaterial } from "./useMapMaterial";
 
 /** 타깃 점선의 한 칸은 창 한 변의 1/120이다. 창이 500px 안팎이면 4px다. */
@@ -20,13 +20,16 @@ export function LightMap({
   result: { meta, aerial, resist },
   colors,
   showTarget = false,
-  contourWidth = OVERLAY_WIDTHS.contour,
+  hairline = false,
 }: {
   result: SceneResult;
   colors: SceneColors;
   showTarget?: boolean;
-  /** 컨투어의 심과 후광의 굵기(px). 기본은 2D와 같다. */
-  contourWidth?: { core: number; halo: number };
+  /**
+   * 무늬를 작게 놓는 곳. 컨투어를 후광 없는 1px로 긋는다. 기본(2px 심, 5px 후광)으로는 밀집 선의 반
+   * 주기가 몇 px인 곳에서 선이 지도를 다 덮는다.
+   */
+  hairline?: boolean;
 }) {
   const material = useMapMaterial(aerial, meta, aerialBytes);
   const side = patternSize(meta);
@@ -74,15 +77,19 @@ export function LightMap({
           order={1}
         />
       )}
-      {contour && contour.length > 0 && (
-        <OverlayLines
-          segments={contour}
-          color={colors["overlay-before"]}
-          haloColor={colors["overlay-halo"]}
-          width={contourWidth}
-          order={3}
-        />
-      )}
+      {contour &&
+        contour.length > 0 &&
+        (hairline ? (
+          <Hairlines segments={contour} color={colors["overlay-before"]} />
+        ) : (
+          <OverlayLines
+            segments={contour}
+            color={colors["overlay-before"]}
+            haloColor={colors["overlay-halo"]}
+            width={OVERLAY_WIDTHS.contour}
+            order={3}
+          />
+        ))}
     </group>
   );
 }
