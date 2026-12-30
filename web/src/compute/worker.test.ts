@@ -11,6 +11,7 @@ const wasm = vi.hoisted(() => ({
   optics_catalog: vi.fn<() => unknown>(),
   sample_aerial: vi.fn<(x: number, y: number) => number | undefined>(),
   cutline: vi.fn<(...args: unknown[]) => Float32Array | undefined>(),
+  resist: vi.fn<(...args: number[]) => unknown>(),
 }));
 
 vi.mock("../wasm-pkg/litho_wasm.js", () => ({
@@ -21,6 +22,7 @@ vi.mock("../wasm-pkg/litho_wasm.js", () => ({
   optics_catalog: wasm.optics_catalog,
   sample_aerial: wasm.sample_aerial,
   cutline: wasm.cutline,
+  resist: wasm.resist,
 }));
 
 const catalog = [
@@ -62,6 +64,7 @@ beforeEach(() => {
   wasm.optics_catalog.mockReset().mockReturnValue(optics);
   wasm.sample_aerial.mockReset();
   wasm.cutline.mockReset();
+  wasm.resist.mockReset().mockReturnValue(null);
 });
 
 describe("worker 초기화", () => {
@@ -428,5 +431,137 @@ describe("worker의 컷라인 요청", () => {
       { xNm: 10, yNm: 20, value: 10.02, cutValue: 7.02 },
       { xNm: 10, yNm: 20, value: null, cutValue: null },
     ]);
+  });
+});
+
+describe("worker의 컨투어", () => {
+  // 밀집 L/S의 모양. 관심 영역은 반폭 600, 전체 보기는 960이다.
+  const meta = {
+    tile_nm: [1920, 1920],
+    display_grid: [864, 864],
+    display_pixel_nm: 8.5,
+    anchor_nm: [0, 0],
+    boundary: "periodic",
+    dims: { pitch_nm: 120, cd_nm: 60, gap_nm: null },
+  };
+  const raw = () => ({
+    state: "patterned",
+    window_nm: [-600, 600, -600, 600],
+    step_nm: 4,
+    level: 0.3131,
+    diffusion_nm: 5,
+    opens_at: 0.4,
+    remains_at: Number.POSITIVE_INFINITY,
+    line_points: new Float32Array(4),
+    line_offsets: new Uint32Array([0, 2]),
+    polygon_points: new Float32Array(8),
+    ring_offsets: new Uint32Array([0, 4]),
+    polygon_rings: new Uint32Array([0, 1]),
+    target_points: new Float32Array(10),
+    target_offsets: new Uint32Array([0, 5]),
+  });
+  const send = (scope: FakeScope, data: WorkerRequest) =>
+    scope.onmessage?.({ data } as MessageEvent<WorkerRequest>);
+  const computeAt = (seq: number): WorkerRequest => ({
+    type: "compute",
+    seq,
+    scenario: { preset: "dense_ls" },
+    quality: "final",
+    cut: null,
+    viewMode: "roi",
+  });
+  const cutlineAt = (
+    seq: number,
+    position_nm: number,
+    viewMode: "roi" | "full" = "roi",
+  ): WorkerRequest => ({
+    type: "cutline",
+    seq,
+    cut: { orientation: "horizontal", position_nm },
+    viewMode,
+  });
+
+  async function booted() {
+    const scope = await loadWorker();
+    wasm.compute.mockReturnValue({
+      ok: true,
+      aerial: new Float32Array(4),
+      meta,
+    });
+    wasm.cutline.mockReturnValue(new Float32Array(513));
+    const read = raw();
+    wasm.resist.mockReturnValue(read);
+    await send(scope, computeAt(1));
+    return { scope, read };
+  }
+
+  it("결과에 표시 영역의 창으로 읽은 컨투어를 싣고 배열 버퍼를 넘긴다", async () => {
+    const { scope, read } = await booted();
+    expect(wasm.resist.mock.calls).toEqual([[-600, 600, -600, 600, 8.5]]);
+    const last = scope.posted.at(-1);
+    if (last?.type !== "result" || !last.result.ok) {
+      throw new Error("성공 결과가 아니다");
+    }
+    expect(last.result.resist).toEqual({
+      state: "patterned",
+      windowNm: [-600, 600, -600, 600],
+      stepNm: 4,
+      level: 0.3131,
+      diffusionNm: 5,
+      opensAt: 0.4,
+      remainsAt: Number.POSITIVE_INFINITY,
+      linePoints: read.line_points,
+      lineOffsets: read.line_offsets,
+      polygonPoints: read.polygon_points,
+      ringOffsets: read.ring_offsets,
+      polygonRings: read.polygon_rings,
+      targetPoints: read.target_points,
+      targetOffsets: read.target_offsets,
+    });
+    const transfer = scope.transfers.at(-1);
+    for (const array of [
+      read.line_points,
+      read.line_offsets,
+      read.polygon_points,
+      read.ring_offsets,
+      read.polygon_rings,
+      read.target_points,
+      read.target_offsets,
+    ]) {
+      expect(transfer).toContain(array.buffer);
+    }
+    expect(scope.posted.map((m) => m.type)).toEqual(["ready", "result"]);
+  });
+
+  it("컷라인 위치만 바뀌면 다시 읽지 않고, 표시 영역이 바뀌면 새 창을 읽어 답에 싣는다", async () => {
+    const { scope } = await booted();
+    wasm.resist.mockClear();
+    await send(scope, cutlineAt(1, 30));
+    expect(wasm.resist).not.toHaveBeenCalled();
+    expect(scope.posted.at(-1)).not.toHaveProperty("resist");
+
+    const full = raw();
+    wasm.resist.mockReturnValue(full);
+    await send(scope, cutlineAt(1, 30, "full"));
+    expect(wasm.resist.mock.calls).toEqual([[-960, 960, -960, 960, 8.5]]);
+    expect(scope.posted.at(-1)).toMatchObject({
+      type: "cutline",
+      resist: { linePoints: full.line_points },
+    });
+    expect(scope.transfers.at(-1)).toContain(full.line_points.buffer);
+
+    wasm.resist.mockClear();
+    await send(scope, cutlineAt(1, 60, "full"));
+    expect(wasm.resist).not.toHaveBeenCalled();
+  });
+
+  it("다른 영상의 번호와 위반 뒤에는 읽지 않는다", async () => {
+    const { scope } = await booted();
+    wasm.resist.mockClear();
+    await send(scope, cutlineAt(9, 0, "full"));
+    wasm.compute.mockReturnValue({ ok: false, violations: [] });
+    await send(scope, computeAt(2));
+    await send(scope, cutlineAt(2, 0, "full"));
+    expect(wasm.resist).not.toHaveBeenCalled();
   });
 });

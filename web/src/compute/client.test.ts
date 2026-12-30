@@ -17,6 +17,7 @@ import type {
   CutPosition,
   Meta,
   Violation,
+  ResistResult,
   WorkerRequest,
   WorkerResponse,
 } from "./types";
@@ -1292,5 +1293,38 @@ describe("ComputeClient: 컷라인만 다시 읽기", () => {
       }),
       { numRuns: 500 },
     );
+  });
+});
+
+describe("컨투어는 답에 실린 그대로 넘긴다", () => {
+  it("result와 cutline의 resist를 바꾸지 않는다", () => {
+    const { workers, factory } = makeFactory();
+    const client = new ComputeClient(factory);
+    const events: ClientEvent[] = [];
+    client.subscribe((e) => events.push(e));
+    const w = workers[0];
+    w.emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics: { shapes: [], default_shape: "annular" },
+    });
+    const first = { state: "patterned" } as unknown as ResistResult;
+    const second = { state: "all_resist" } as unknown as ResistResult;
+    client.request({ scenario: { preset: "dense_ls" } });
+    w.emit({
+      type: "result",
+      seq: 1,
+      result: { ...okResult(0.2), resist: first },
+    });
+    client.cutline({ orientation: "horizontal", position_nm: 0 }, "full");
+    w.emit({ type: "cutline", seq: 1, cut: null, resist: second });
+
+    const [result, cutline] = events.slice(1);
+    if (result?.type !== "result" || !result.result.ok) {
+      throw new Error("성공 결과가 아니다");
+    }
+    expect(result.result.resist).toBe(first);
+    expect(cutline).toEqual({ type: "cutline", cut: null, resist: second });
   });
 });
