@@ -424,3 +424,26 @@ describe("잘린 면과 받침", () => {
     expect(level.length).toBeGreaterThan(0);
   });
 });
+
+// 잘린 면은 열린 쪽(카메라의 +z)을 보고 감겨야 한다. 반대로 감기면 앞면만 그리는 재질에서 사라진다.
+describe("잘린 면의 방향", () => {
+  it.each(["lens", "illuminator", "tube", "hood"] as const)(
+    "%s의 cut 면은 모두 카메라 쪽(+z)을 본다",
+    (id) => {
+      let triangles = 0;
+      for (const face of faces(id, "cut")) {
+        const at = vertices(face);
+        const index = face.geometry.getIndex();
+        if (!index) throw new Error("index가 없다");
+        for (let i = 0; i < index.count; i += 3) {
+          const [a, b, c] = [0, 1, 2].map((k) => at[index.getX(i + k)]);
+          const normal = b.clone().sub(a).cross(c.clone().sub(a));
+          expect(normal.z).toBeGreaterThan(0);
+          triangles += 1;
+        }
+      }
+      // 후드의 잘린 면은 아직 body다(Task 3).
+      if (id !== "hood") expect(triangles).toBeGreaterThan(0);
+    },
+  );
+});
