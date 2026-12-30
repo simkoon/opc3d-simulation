@@ -40,35 +40,36 @@ export interface Part {
 /**
  * 장비의 부품 여섯. 키의 순서가 빛의 순서다. 광축은 x = 0, z = 0의 세로선이고 빛은 왼쪽의 레이저에서
  * 가운데로 온 뒤 아래로 간다. 비례는 02.1-UI-SPEC "Scanner Model"의 개념 치수이고 실제 장비의 것이
- * 아니다. 높이는 레티클을 1.1 m에 두고 겹치지 않게 정했다.
+ * 아니다. 높이는 1280 x 720의 기본 시점에서 웨이퍼가 80 px 이상으로 보이도록 낮게 잡았다
+ * (composition.test.ts).
  */
 export const PARTS: Readonly<Record<PartId, Part>> = {
   /** ArF 엑시머 레이저(광원 종류는 IMG-02). 상자. 왼쪽 뒤. */
-  laser: { id: "laser", center: [-0.85, 1.45, -0.2], size: [0.8, 0.45, 0.5] },
+  laser: { id: "laser", center: [-0.7, 1.28, -0.18], size: [0.62, 0.34, 0.4] },
   /** 조명계. 앞이 열린 상자. */
   illuminator: {
     id: "illuminator",
-    center: [0, 1.39, 0],
-    size: [0.5, 0.35, 0.5],
+    center: [0, 1.255, 0],
+    size: [0.44, 0.3, 0.42],
   },
   /** 레티클 스테이지와 152 mm 판. */
-  reticle: { id: "reticle", center: [0, 1.1, 0], size: [0.6, 0.08, 0.4] },
+  reticle: { id: "reticle", center: [0, 1.01, 0], size: [0.52, 0.07, 0.36] },
   /** 투영 렌즈. 앞을 연 경통. */
   lens: {
     id: "lens",
-    center: [0, 0.65, 0],
-    size: [0.48, 0.75, 0.48],
+    center: [0, 0.605, 0],
+    size: [0.48, 0.7, 0.48],
     radius: 0.24,
-    length: 0.75,
+    length: 0.7,
   },
-  /** 액침 후드. 앞을 연 고리와 물. */
+  /** 액침 후드. 앞을 잘라 낸 고리와 물. */
   hood: {
     id: "hood",
-    center: [0, 0.245, 0],
-    size: [0.2, 0.05, 0.2],
+    center: [0, 0.22, 0],
+    size: [0.2, 0.08, 0.2],
     radius: 0.1,
-    length: 0.05,
+    length: 0.06,
   },
-  /** 웨이퍼 스테이지. 블록 위에 척과 300 mm 원판이 놓인다. */
-  stage: { id: "stage", center: [0, 0.12, 0], size: [0.55, 0.12, 0.55] },
+  /** 웨이퍼 스테이지. 레일과 블록 위에 척과 300 mm 원판이 놓인다. */
+  stage: { id: "stage", center: [0, 0.09, 0], size: [0.5, 0.18, 0.46] },
 };

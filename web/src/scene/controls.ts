@@ -125,15 +125,25 @@ function flatPose(lookDownDeg: number, distance: number): Pose {
   return { target: [0, 0, 0], azimuthDeg: 0, lookDownDeg, distance };
 }
 
-/** 정거장의 기본 자세. `window`는 `mask`와 `pattern`의 거리만 정한다. */
-export function stationPose(at: Station, window: WindowNm): Pose {
+/** 장비 전체가 가로로 다 드는 가장 좁은 화면 비(가로 / 세로). 이보다 좁으면 그 비만큼 물러선다. */
+const OVERVIEW_ASPECT = 1;
+
+/**
+ * 정거장의 기본 자세. `window`는 `mask`와 `pattern`의 거리만 정하고, `aspect`(장면 상자의 가로 /
+ * 세로)는 좁은 화면에서 `overview`의 거리만 늘린다.
+ */
+export function stationPose(
+  at: Station,
+  window: WindowNm,
+  aspect: number = OVERVIEW_ASPECT,
+): Pose {
   switch (at) {
     case "overview":
       return {
-        target: [-0.2, 0.7, 0],
+        target: [-0.42, 0.83, 0],
         azimuthDeg: -20,
         lookDownDeg: 28,
-        distance: 3.4,
+        distance: 2.7 * Math.max(1, OVERVIEW_ASPECT / aspect),
       };
     case "laser":
       return partPose("laser", -30, 20, 1.9);

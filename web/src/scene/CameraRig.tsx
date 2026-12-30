@@ -98,6 +98,9 @@ export function CameraRig({
 
   const half = useRef(halfNm);
   half.current = halfNm;
+  // 좁은 화면에서 장비 전체를 담는 거리에 쓴다. 크기가 바뀐다고 지금 시점을 옮기지는 않는다.
+  const aspect = useRef(1);
+  aspect.current = useThree((s) => s.size.width / s.size.height);
   const drawn = useRef(level);
   const placed = useRef(false);
   const reduced = useRef(window.matchMedia(REDUCED_MOTION).matches);
@@ -141,10 +144,11 @@ export function CameraRig({
 
   const poseOf = useCallback(
     (station: Station): Pose =>
-      stationPose(station, {
-        halfWidthNm: half.current,
-        halfHeightNm: half.current,
-      }),
+      stationPose(
+        station,
+        { halfWidthNm: half.current, halfHeightNm: half.current },
+        aspect.current,
+      ),
     [],
   );
 
