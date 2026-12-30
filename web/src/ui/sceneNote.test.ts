@@ -153,10 +153,19 @@ describe("secondNote", () => {
     expect(pick("hood", "light", true, true)).toBe("part");
   });
 
-  it("렌즈 정거장은 표시와 조건과 무관하게 퓨필의 주석이다", () => {
-    for (const show of ["light", "resist"] as const) {
+  it("렌즈 정거장의 빛의 세기 표시는 조건과 무관하게 퓨필의 주석이다", () => {
+    for (const hasPartNote of [false, true]) {
       for (const isoFocal of [false, true]) {
-        expect(pick("lens", show, false, isoFocal)).toBe("pupil");
+        expect(pick("lens", "light", hasPartNote, isoFocal)).toBe("pupil");
+      }
+    }
+  });
+
+  // 렌즈 정거장에서도 웨이퍼의 레지스트가 그려진다. 측벽의 한계(T-02.1-50)가 퓨필의 주석보다 앞선다.
+  it("렌즈 정거장의 레지스트 표시는 조건과 무관하게 레지스트의 두 문장이다", () => {
+    for (const hasPartNote of [false, true]) {
+      for (const isoFocal of [false, true]) {
+        expect(pick("lens", "resist", hasPartNote, isoFocal)).toBe("resist");
       }
     }
   });

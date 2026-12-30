@@ -48,7 +48,7 @@ export type SecondNote =
 
 /**
  * 둘째 줄의 주석은 많아야 하나다. 차례가 곧 우선순위다. 레지스트의 두 문장은 수직 측벽의 한계를 말해
- * (T-02.1-50) 레지스트가 그려진 동안에는 부품의 설명보다 앞선다.
+ * (T-02.1-50) 레지스트가 그려진 동안에는 렌즈 정거장의 퓨필 주석과 부품의 설명보다 앞선다.
  */
 export function secondNote({
   at,
@@ -65,8 +65,8 @@ export function secondNote({
   const level = levelOf(at);
   // 결과의 빛의 세기나 레지스트를 웨이퍼 무늬로 보이는 곳
   const printed = level === "machine" || level === "pattern";
-  if (at === "lens") return "pupil";
   if (show === "resist" && printed) return "resist";
+  if (at === "lens") return "pupil";
   if (hasPartNote) return "part";
   if (show === "light" && printed && isoFocal) return "isofocal";
   if (level === "machine" || level === "mask") return "orientation";

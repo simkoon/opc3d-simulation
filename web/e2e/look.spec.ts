@@ -523,6 +523,8 @@ test("(22) 레지스트 표시의 둘째 줄은 레지스트의 두 문장이다
   await expect(orientation(page)).toHaveCount(0);
   await expect(isofocal(page)).toHaveCount(0);
   for (const address of [
+    // 렌즈 정거장에서도 웨이퍼의 레지스트가 그려진다. 퓨필의 주석 대신 레지스트의 두 문장이 선다.
+    "./?v=1&at=lens&show=resist",
     "./?at=pattern&show=resist",
     "./?at=pattern&show=resist&dose=1.05",
   ]) {
@@ -536,6 +538,8 @@ test("(22) 레지스트 표시의 둘째 줄은 레지스트의 두 문장이다
       await expect(notes(page), address).toContainText(ko[key]);
     }
     await expect(isofocal(page), address).toHaveCount(0);
+    await expect(notes(page), address).not.toContainText(ko["note.orders"]);
+    await expectTwoLines(page, address);
   }
 });
 
