@@ -43,6 +43,11 @@ export const ko = {
   "note.conceptual":
     "공개 자료에 바탕한 개념 모델이며 특정 장비의 설계가 아닙니다.",
   "note.beam": "193 nm 빛은 눈에 보이지 않아 보라색으로 그렸습니다.",
+  "note.orientation":
+    "상의 뒤집힘은 그리지 않아 마스크와 웨이퍼의 무늬가 같은 방향입니다.",
+  "show.group": "웨이퍼 표시",
+  "show.light": "빛의 세기",
+  "show.resist": "레지스트",
   "next.mask": "마스크 무늬 확대",
   "next.wafer": "웨이퍼 보기",
   "next.field": "노광 필드로 확대",

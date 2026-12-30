@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { ko } from "../src/i18n/ko";
 import { hold, installHold, release } from "./hold";
 import { analysis } from "./open";
 
@@ -156,4 +157,93 @@ test("(6) 값을 스무 번 바꿔도 텍스처와 형상의 수가 늘지 않�
     await redraw(page, () => commit(page, "na", i % 2 ? "1.3" : "1.2"));
   }
   expect(await memory()).toEqual(first);
+});
+
+const light = (page: Page) => page.getByTestId("show-light");
+const resist = (page: Page) => page.getByTestId("show-resist");
+const checked = async (page: Page, id: "light" | "resist") => {
+  await expect(page.getByTestId(`show-${id}`)).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+};
+
+test("(7) 장비의 캔버스 왼쪽 아래에 웨이퍼 표시 토글이 있고 처음은 빛의 세기다", async ({
+  page,
+}) => {
+  await open(page);
+  const group = page.getByRole("group", { name: ko["show.group"] });
+  await expect(group.getByTestId("show-light")).toHaveText(ko["show.light"]);
+  await expect(group.getByTestId("show-resist")).toHaveText(ko["show.resist"]);
+  await checked(page, "light");
+  const box = await scene(page).boundingBox();
+  const toggle = await group.boundingBox();
+  if (!box || !toggle) throw new Error("상자가 없다");
+  expect(toggle.x - box.x).toBeLessThanOrEqual(10);
+  expect(box.y + box.height - (toggle.y + toggle.height)).toBeLessThanOrEqual(
+    10,
+  );
+});
+
+test("(8) 레지스트를 고르면 주소에 남고 코어의 폴리곤을 그린다", async ({
+  page,
+}) => {
+  await open(page);
+  await resist(page).click();
+  await expect(scene(page)).toHaveAttribute("data-show", "resist");
+  await expect(page).toHaveURL(/[?&]show=resist/);
+  await expect(scene(page)).toHaveAttribute(
+    "data-resist-polygons",
+    /^[1-9]\d*$/,
+  );
+  // 고른 칸을 다시 눌러도 풀리지 않고 포커스가 남는다.
+  await resist(page).click();
+  await checked(page, "resist");
+  await expect(resist(page)).toBeFocused();
+  await light(page).click();
+  await expect(light(page)).toBeFocused();
+  await expect(scene(page)).toHaveAttribute("data-show", "light");
+  await expect(page).not.toHaveURL(/show=/);
+  await expect(scene(page)).toHaveAttribute("data-resist-polygons", "0");
+});
+
+test("(9) show=resist 주소로 열면 레지스트이고 2D에 다녀와도 남는다", async ({
+  page,
+}) => {
+  await open(page, "./?v=1&show=resist");
+  await checked(page, "resist");
+  await page.getByTestId("screen-2d").click();
+  await expect(page.getByTestId("plot-aerial")).toBeVisible();
+  await page.getByTestId("screen-3d").click();
+  await checked(page, "resist");
+});
+
+test("(10) 표시 토글은 장비와 인쇄 패턴 단계에만 있다", async ({ page }) => {
+  await open(page);
+  for (const [level, count] of [
+    ["pattern", 1],
+    ["mask", 0],
+    ["wafer", 0],
+    ["field", 0],
+    ["machine", 1],
+  ] as const) {
+    await page.getByTestId(`ladder-${level}`).click();
+    await expect(scene(page)).toHaveAttribute("data-level", level);
+    await expect(light(page)).toHaveCount(count);
+    await expect(resist(page)).toHaveCount(count);
+  }
+});
+
+test("(11) 뒤집힘을 그리지 않았다는 주석은 장비와 마스크 무늬 단계에 있다", async ({
+  page,
+}) => {
+  await open(page);
+  const notes = page.getByTestId("scene-notes");
+  await expect(notes).toContainText(ko["note.orientation"]);
+  await page.getByTestId("ladder-mask").click();
+  await expect(scene(page)).toHaveAttribute("data-level", "mask");
+  await expect(notes).toContainText(ko["note.orientation"]);
+  await page.getByTestId("ladder-wafer").click();
+  await expect(scene(page)).toHaveAttribute("data-level", "wafer");
+  await expect(notes).not.toContainText(ko["note.orientation"]);
 });
