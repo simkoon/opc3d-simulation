@@ -45,21 +45,31 @@ const buffer = (page: Page) =>
     antialias: element.getContext("webgl2")?.getContextAttributes()?.antialias,
   }));
 
+/**
+ * 이동 하나로 `low`를 정하는 검사의 감속. 더 느리게 하면 바쁜 기계에서 800 ms의 이동에 프레임이 네 개도
+ * 남지 않아 정하지 않고 다음 이동을 본다(D-33).
+ */
+const SLOW_MOVE_RATE = 2;
+
 /** 페이지의 메인 스레드를 느리게 한다. 1이면 원래 속도다. */
 async function throttle(page: Page, rate: number) {
   const session = await page.context().newCDPSession(page);
   await session.send("Emulation.setCPUThrottlingRate", { rate });
 }
 
-/** 빈 바닥에서 시작해 장면을 옆으로 끌어 돌린다. */
-async function drag(page: Page) {
+/**
+ * 빈 바닥에서 시작해 장면을 옆으로 끌어 돌린다. `pauseMs`만큼 쉬었다가 다음 자리로 옮기면 띄엄띄엄
+ * 움직이는 손이다.
+ */
+async function drag(page: Page, { moves = 12, pauseMs = 0 } = {}) {
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error("캔버스가 없다");
   const x = box.x + 40;
   const y = box.y + box.height / 2;
   await page.mouse.move(x, y);
   await page.mouse.down();
-  for (let i = 1; i <= 12; i += 1) {
+  for (let i = 1; i <= moves; i += 1) {
+    if (pauseMs > 0) await page.waitForTimeout(pauseMs);
     await page.mouse.move(x + i * 12, y);
     await page.evaluate(
       () => new Promise((done) => requestAnimationFrame(() => done(null))),
@@ -145,7 +155,33 @@ const resultShape = async (page: Page) =>
     ),
   );
 
-test("(3) 끌기로 low가 되어도 컨투어와 레지스트는 같다", async ({ page }) => {
+test("(2b) 150 ms씩 띄엄띄엄 움직이는 끌기는 high를 낮추지 않는다", async ({
+  page,
+}) => {
+  await pretendHardwareGpu(page);
+  await open(page);
+  await expect(scene(page)).toHaveAttribute("data-tier", "high");
+  const azimuth = await attr(page, "data-azimuth");
+
+  // 프레임은 손이 움직일 때만 생긴다. 그 간격(150 ms 이상)은 기기의 속도가 아니다.
+  await drag(page, { moves: 8, pauseMs: 150 });
+  await idle(page);
+  await expect(scene(page)).not.toHaveAttribute("data-azimuth", azimuth);
+  // 잰 것이 있으면 놓은 다음 프레임에 넘기고, 낮추면 그다음 프레임에 속성이 바뀐다.
+  await page.waitForTimeout(500);
+  await expect(scene(page)).toHaveAttribute("data-tier", "high");
+  await expect(notes(page).getByText(ko["scene.tier_low"])).toHaveCount(0);
+
+  // 끌기가 측정을 끝내 버리지 않았다: 그 뒤의 느린 카메라 이동은 낮춘다.
+  await throttle(page, SLOW_MOVE_RATE);
+  await page.getByTestId("rail-mask").click();
+  await idle(page);
+  await expect(scene(page)).toHaveAttribute("data-tier", "low");
+});
+
+test("(3) 카메라 이동으로 low가 되어도 컨투어와 레지스트는 같다", async ({
+  page,
+}) => {
   await pretendHardwareGpu(page);
   await open(page, "./?show=resist");
   await expect(scene(page)).toHaveAttribute("data-tier", "high");
@@ -155,8 +191,13 @@ test("(3) 끌기로 low가 되어도 컨투어와 레지스트는 같다", async
   );
   const before = await resultShape(page);
 
-  await throttle(page, 6);
+  // 끌기는 재지 않는다. 시점을 돌려 둔 뒤 "처음 시점"의 이동(같은 축척 단계)으로 낮춘다.
   await drag(page);
+  await idle(page);
+  await expect(scene(page)).toHaveAttribute("data-tier", "high");
+  await throttle(page, SLOW_MOVE_RATE);
+  await page.getByTestId("view-reset").click();
+  await idle(page);
   await expect(scene(page)).toHaveAttribute("data-tier", "low");
   await throttle(page, 1);
   expect(await resultShape(page)).toEqual(before);

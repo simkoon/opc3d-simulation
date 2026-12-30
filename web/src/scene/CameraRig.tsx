@@ -96,8 +96,8 @@ export function CameraRig({
   /** 페이지가 휠을 가져갔다. */
   onWheelBlocked: () => void;
   /**
-   * 이동이나 끌기 하나가 끝나면 그동안의 프레임 간격(ms)을 넘긴다. 첫 값에는 쉬던 시간이 들어 있다.
-   * null이면 재지 않는다.
+   * 카메라 이동 하나가 끝나면 그동안의 프레임 간격(ms)을 넘긴다. 첫 값에는 쉬던 시간이 들어 있다.
+   * 끌기는 재지 않는다. null이면 재지 않는다.
    */
   onFrameSample: ((intervalsMs: number[]) => void) | null;
 }) {
@@ -600,9 +600,10 @@ export function CameraRig({
 
   // 컨트롤의 갱신(우선순위 -1) 다음, 그리기 직전이다.
   useFrame((_, delta) => {
-    // 화질을 정하는 측정(D-33): 카메라가 움직이는 동안의 간격만 모은다.
+    // 화질을 정하는 측정(D-33): 프레임이 이어지는 카메라 이동의 간격만 모은다. 끄는 동안의 프레임은
+    // 손이 움직일 때만 생겨, 그 간격은 기기의 속도가 아니라 손의 속도다.
     if (onFrameSample === null) intervals.current = [];
-    else if (goal.current !== null || holding.current) {
+    else if (goal.current !== null) {
       if (skipInterval.current) skipInterval.current = false;
       else if (!mounting.current) intervals.current.push(delta * 1000);
     } else if (intervals.current.length > 0) {
