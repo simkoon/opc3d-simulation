@@ -467,6 +467,34 @@ export function CameraRig({
     };
   }, [wrapper, onWheelBlocked, release, takeOver]);
 
+  // 장면 위의 라벨은 캔버스 밖의 DOM이다. 거기에서 시작한 끌기, 핀치, 휠을 캔버스에 그대로 넘긴다.
+  // 누름(click)은 라벨의 것이다.
+  useEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    const passes = (event: Event) =>
+      event.target instanceof Element &&
+      event.target.closest("[data-camera-passthrough]") !== null;
+    const onDown = (event: PointerEvent) => {
+      if (passes(event)) {
+        canvas.dispatchEvent(new PointerEvent(event.type, event));
+      }
+    };
+    const onWheel = (event: WheelEvent) => {
+      if (!passes(event)) return;
+      // 컨트롤이 휠을 가져갔으면 페이지는 움직이지 않는다.
+      if (!canvas.dispatchEvent(new WheelEvent(event.type, event))) {
+        event.preventDefault();
+      }
+    };
+    element.addEventListener("pointerdown", onDown);
+    element.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      element.removeEventListener("pointerdown", onDown);
+      element.removeEventListener("wheel", onWheel);
+    };
+  }, [box, canvas]);
+
   useLayoutEffect(() => {
     moveTo(at);
   }, [at, moveTo]);

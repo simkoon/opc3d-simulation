@@ -18,6 +18,9 @@ export const PART_IDS = [
 
 export type PartId = (typeof PART_IDS)[number];
 
+/** 누른 곳에서 이 거리(px)를 넘게 움직였으면 선택이 아니라 회전이다. 라벨과 형상이 같다. */
+export const CLICK_SLOP_PX = 6;
+
 export function stationOfPart(id: PartId): Station {
   return id === "illuminator" ? "source" : id;
 }

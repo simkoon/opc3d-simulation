@@ -18,6 +18,7 @@ import {
   MeshStandardMaterial,
 } from "three";
 import {
+  CLICK_SLOP_PX,
   onFocusPart,
   onHoverPart,
   PART_IDS,
@@ -160,9 +161,6 @@ export const MACHINE_ANCHORS: readonly Anchor[] = [
 
 /** 모서리선은 누르는 대상이 아니다. 선의 잡는 폭이 1 m라 빈 곳을 눌러도 잡힌다. */
 const noRaycast = () => null;
-
-/** 6px 넘게 움직인 뒤의 click은 회전이다. */
-const CLICK_SLOP_PX = 6;
 
 /** 선택된 부품의 2px 모서리선 */
 function SelectedEdges({ part, color }: { part: PartGeometry; color: string }) {

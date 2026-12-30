@@ -7,6 +7,7 @@ import { formatDim } from "../i18n/format";
 import { t } from "../i18n/t";
 import { registerLabel } from "../state/labels";
 import {
+  CLICK_SLOP_PX,
   onHoverPart,
   PART_IDS,
   type PartId,
@@ -57,7 +58,7 @@ export function usePartDescription(id: PartId | null): string | null {
  * 고른 칸은 면과 테두리와 `accent` 글자다. 자리는 장면이 `translate`로 쓰므로 `press`의 `scale`과 겹치지
  * 않는다. 강제 색에서는 바탕이 사라져 선택을 `Highlight` 테두리로 남긴다.
  */
-const labelClass = `press pointer-events-auto absolute top-0 left-0 h-11 cursor-pointer whitespace-nowrap rounded-sm border border-line bg-overlay-chip px-2 py-0 text-label font-semibold text-ink hover:bg-raised data-hover:bg-raised aria-[current=true]:border-accent aria-[current=true]:bg-accent-soft aria-[current=true]:text-accent compact:h-6 forced-colors:aria-[current=true]:border-2 forced-colors:aria-[current=true]:border-[Highlight] ${focusRing}`;
+const labelClass = `press pointer-events-auto absolute top-0 left-0 h-11 cursor-pointer touch-pan-y select-none whitespace-nowrap rounded-sm border border-line bg-overlay-chip px-2 py-0 text-label font-semibold text-ink hover:bg-raised data-hover:bg-raised aria-[current=true]:border-accent aria-[current=true]:bg-accent-soft aria-[current=true]:text-accent compact:h-6 forced-colors:aria-[current=true]:border-2 forced-colors:aria-[current=true]:border-[Highlight] ${focusRing}`;
 
 function PartLabel({
   id,
@@ -76,6 +77,7 @@ function PartLabel({
         : undefined,
     [id],
   );
+  const pressed = useRef<{ x: number; y: number } | null>(null);
   const description = usePartDescription(id);
   const descriptionId = `part-${id}-desc`;
   return (
@@ -89,7 +91,22 @@ function PartLabel({
         aria-describedby={description ? descriptionId : undefined}
         // 자리를 잡기 전에는 보이지 않는다.
         style={{ visibility: "hidden" }}
-        onClick={() => {
+        // 라벨에서 시작한 끌기, 핀치, 휠은 장면이 캔버스에 넘긴다.
+        data-camera-passthrough=""
+        onPointerDown={(e) => {
+          pressed.current = { x: e.clientX, y: e.clientY };
+        }}
+        onClick={(e) => {
+          const from = pressed.current;
+          pressed.current = null;
+          // 키보드의 click(detail 0)은 늘 선택이다.
+          if (
+            e.detail > 0 &&
+            from &&
+            Math.hypot(e.clientX - from.x, e.clientY - from.y) > CLICK_SLOP_PX
+          ) {
+            return;
+          }
           goToPart(id);
           selectPart(id);
         }}
