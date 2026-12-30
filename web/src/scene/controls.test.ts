@@ -22,6 +22,9 @@ import {
   sectionPose,
   stationPose,
   topPose,
+  touchPolarSpeed,
+  wheelMode,
+  ZOOM_RANGE,
 } from "./controls";
 import { UNIT_NM } from "./coords";
 import {
@@ -296,5 +299,29 @@ describe("장비 치수", () => {
     ]) {
       expect(PARTS.laser.center[0]).toBeLessThan(part.center[0]);
     }
+  });
+});
+
+describe("휠과 터치의 규칙 (D-40)", () => {
+  it("페이지 스크롤이 없으면 휠은 거리를 바꾼다", () => {
+    expect(wheelMode({ pageScrolls: false, modifier: false })).toBe("dolly");
+  });
+
+  it("페이지 스크롤이 있으면 휠은 페이지의 것이다", () => {
+    expect(wheelMode({ pageScrolls: true, modifier: false })).toBe("page");
+  });
+
+  it("Ctrl 또는 ⌘와 함께면 어느 쪽이든 확대다", () => {
+    expect(wheelMode({ pageScrolls: false, modifier: true })).toBe("zoom");
+    expect(wheelMode({ pageScrolls: true, modifier: true })).toBe("zoom");
+  });
+
+  it("확대의 범위는 거리의 범위와 같은 배율이다", () => {
+    expect(ZOOM_RANGE).toEqual([1 / 1.6, 2]);
+  });
+
+  it("한 손가락으로는 내려다보는 각이 바뀌지 않고 두 손가락부터 바뀐다", () => {
+    expect(touchPolarSpeed(1)).toBe(0);
+    expect(touchPolarSpeed(2)).toBeGreaterThan(0);
   });
 });

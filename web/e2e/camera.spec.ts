@@ -217,3 +217,336 @@ test("(7) 장면 밖의 방향키는 카메라를 돌리지 않고 Tab은 갇히
   await expect(scene(page)).not.toBeFocused();
   await expect(page.getByTestId("rotate-left")).toBeFocused();
 });
+
+// --- 끌기, 휠, 터치 (D-40) ---
+
+const sceneCanvas = (page: Page) => scene(page).locator("canvas");
+
+/** 화면이 두 번 그려질 때까지. 컨트롤은 끌기의 이동을 프레임마다 한 번 받는다. */
+const frame = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => done()));
+      }),
+  );
+
+async function center(page: Page) {
+  const box = await sceneCanvas(page).boundingBox();
+  if (!box) throw new Error("캔버스가 없다");
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/** 지금 마우스 자리에서 가로로 `dx`만큼 여러 번에 나눠 옮긴다. */
+async function moveBy(
+  page: Page,
+  from: { x: number; y: number },
+  dx: number,
+  steps = 5,
+) {
+  for (let i = 1; i <= steps; i++) {
+    await page.mouse.move(from.x + (dx * i) / steps, from.y);
+    await frame(page);
+  }
+}
+
+async function drag(page: Page, dx: number, button: "left" | "right" = "left") {
+  const from = await center(page);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down({ button });
+  await frame(page);
+  await moveBy(page, from, dx);
+  await page.mouse.up({ button });
+}
+
+const scrollY = (page: Page) => page.evaluate(() => window.scrollY);
+
+/** 페이지에 세로 스크롤이 있는가 */
+const overflow = (page: Page) =>
+  page.evaluate(() => {
+    const root = document.documentElement;
+    return root.scrollHeight - root.clientHeight;
+  });
+
+/** 캔버스를 창의 가운데에 둔다. */
+async function reveal(page: Page) {
+  await sceneCanvas(page).evaluate((el) =>
+    el.scrollIntoView({ block: "center" }),
+  );
+}
+
+const touchAction = (page: Page) =>
+  sceneCanvas(page).evaluate((el) => getComputedStyle(el).touchAction);
+
+test("(8) 끌면 돌고, 끄는 동안 moving이며, 평행 이동은 없다", async ({
+  page,
+}) => {
+  await open(page);
+  const from = await center(page);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await frame(page);
+  await moveBy(page, from, 200);
+  await expect(scene(page)).toHaveAttribute("data-camera", "moving");
+  // 손이 멈춰도 놓기 전에는 idle이 아니다.
+  for (let i = 0; i < 5; i++) await frame(page);
+  await expect(scene(page)).toHaveAttribute("data-camera", "moving");
+  await page.mouse.up();
+  await idle(page);
+  await expect(scene(page)).not.toHaveAttribute("data-azimuth", "-20.0");
+
+  await drag(page, 3000);
+  await idle(page);
+  await azimuth(page, "-75.0");
+  await drag(page, -6000);
+  await idle(page);
+  await azimuth(page, "75.0");
+
+  // 오른쪽 버튼은 아무것도 하지 않는다.
+  await press(page, "view-reset");
+  await azimuth(page, "-20.0");
+  await idle(page);
+  const before = await pose(page);
+  const target = await scene(page).getAttribute("data-target");
+  expect(target).toBeTruthy();
+  await drag(page, 200, "right");
+  await idle(page);
+  await frame(page);
+  expect(await pose(page)).toEqual(before);
+  await expect(scene(page)).toHaveAttribute("data-target", String(target));
+});
+
+test("(9) 페이지 스크롤이 없으면 휠이 확대한다", async ({ page }) => {
+  await open(page);
+  await expect(page.getByTestId("rail-aerial")).toContainText(/\d\.\d{4}/);
+  expect(await overflow(page)).toBe(0);
+  const before = await read(page, "distance");
+  const at = await center(page);
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.wheel(0, -200);
+  await expect.poll(() => read(page, "distance")).toBeLessThan(before);
+  expect(await scrollY(page)).toBe(0);
+  await expect(page.getByTestId("wheel-hint")).toHaveCount(0);
+});
+
+test.describe("페이지에 세로 스크롤이 있는 창", () => {
+  test.use({ viewport: { width: 800, height: 500 } });
+
+  test("(10) 휠은 페이지를 밀고 안내를 잠깐 보인다", async ({ page }) => {
+    await open(page);
+    expect(await overflow(page)).toBeGreaterThan(200);
+    await reveal(page);
+    const scrolled = await scrollY(page);
+    const before = await pose(page);
+    const at = await center(page);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.wheel(0, 100);
+    await expect.poll(() => scrollY(page)).toBeGreaterThan(scrolled);
+    await expect(page.getByTestId("wheel-hint")).toHaveText(
+      ko["camera.wheel_hint"],
+    );
+    await expect(page.getByTestId("wheel-hint")).toHaveCount(0);
+    await frame(page);
+    expect(await pose(page)).toEqual(before);
+  });
+
+  test("(11) Ctrl이나 ⌘와 함께 돌리면 페이지는 두고 렌즈로 확대한다", async ({
+    page,
+  }) => {
+    await open(page);
+    expect(await overflow(page)).toBeGreaterThan(200);
+    await reveal(page);
+    const scrolled = await scrollY(page);
+    const zoom = () => read(page, "zoom");
+    await expect(scene(page)).toHaveAttribute("data-zoom", "1.00");
+    const at = await center(page);
+    await page.mouse.move(at.x, at.y);
+
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, -100);
+    await expect.poll(zoom).toBeGreaterThan(1);
+    for (let i = 0; i < 8; i++) {
+      await page.mouse.wheel(0, -400);
+      await frame(page);
+    }
+    await expect(scene(page)).toHaveAttribute("data-zoom", "2.00");
+    await page.keyboard.up("Control");
+    expect(await scrollY(page)).toBe(scrolled);
+
+    await press(page, "view-reset");
+    await expect(scene(page)).toHaveAttribute("data-zoom", "1.00");
+    await idle(page);
+
+    await reveal(page);
+    const again = await center(page);
+    await page.mouse.move(again.x, again.y);
+    await page.keyboard.down("Meta");
+    await page.mouse.wheel(0, -100);
+    await page.keyboard.up("Meta");
+    await expect.poll(zoom).toBeGreaterThan(1);
+    // 다른 정거장에는 확대가 따라가지 않는다.
+    await page.getByTestId("rail-mask").click();
+    await expect(scene(page)).toHaveAttribute("data-zoom", "1.00");
+    await idle(page);
+  });
+});
+
+type Point = { x: number; y: number };
+
+/** 손가락들을 함께 옮긴다. 브라우저의 터치 처리(touch-action, 스크롤)를 거치도록 CDP로 보낸다. */
+async function swipe(page: Page, from: Point[], to: Point[], steps = 8) {
+  const cdp = await page.context().newCDPSession(page);
+  const touchPoints = (part: number) =>
+    from.map((p, id) => ({
+      id,
+      x: p.x + (to[id].x - p.x) * part,
+      y: p.y + (to[id].y - p.y) * part,
+    }));
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: touchPoints(0),
+  });
+  await frame(page);
+  for (let i = 1; i <= steps; i++) {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: touchPoints(i / steps),
+    });
+    await frame(page);
+  }
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await cdp.detach();
+}
+
+const offset = (p: Point, dx: number, dy: number): Point => ({
+  x: p.x + dx,
+  y: p.y + dy,
+});
+
+test.describe("터치", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("(12) 한 손가락은 좌우로만 돌리고 세로로는 페이지를 민다", async ({
+    page,
+  }) => {
+    await open(page);
+    expect(await overflow(page)).toBeGreaterThan(200);
+    expect(await touchAction(page)).toBe("pan-y");
+    await reveal(page);
+    const before = await pose(page);
+    const scrolled = await scrollY(page);
+
+    const at = await center(page);
+    await swipe(page, [offset(at, 0, 60)], [offset(at, 0, -60)]);
+    await expect.poll(() => scrollY(page)).toBeGreaterThan(scrolled);
+    await idle(page);
+    await frame(page);
+    expect(await pose(page)).toEqual(before);
+
+    await reveal(page);
+    const level = await center(page);
+    await swipe(page, [offset(level, -60, 0)], [offset(level, 60, 0)]);
+    await idle(page);
+    await expect(scene(page)).not.toHaveAttribute(
+      "data-azimuth",
+      before.azimuth.toFixed(1),
+    );
+    await polar(page, before.polar.toFixed(1));
+
+    // 가로가 큰 비스듬한 끌기는 장면이 받고, 그때도 내려다보는 각은 그대로다.
+    const turned = await read(page, "azimuth");
+    await swipe(page, [offset(level, 60, -25)], [offset(level, -60, 25)]);
+    await idle(page);
+    await expect(scene(page)).not.toHaveAttribute(
+      "data-azimuth",
+      turned.toFixed(1),
+    );
+    await polar(page, before.polar.toFixed(1));
+  });
+
+  test("(13) 두 손가락은 내려다보는 각을 바꾸고 벌리면 확대한다", async ({
+    page,
+  }) => {
+    await open(page);
+    await reveal(page);
+    const before = await pose(page);
+    const scrolled = await scrollY(page);
+    const at = await center(page);
+    const pair = (spread: number, dy: number) => [
+      offset(at, -spread, dy),
+      offset(at, spread, dy),
+    ];
+
+    await swipe(page, pair(40, -40), pair(40, 40));
+    await idle(page);
+    await expect(scene(page)).not.toHaveAttribute(
+      "data-polar",
+      before.polar.toFixed(1),
+    );
+    expect(await scrollY(page)).toBe(scrolled);
+
+    const distance = await read(page, "distance");
+    await swipe(page, pair(40, 0), pair(110, 0));
+    await expect.poll(() => read(page, "distance")).toBeLessThan(distance);
+    await idle(page);
+  });
+});
+
+/** 포커스된 단계 단추를 누르고 곧바로 캔버스를 잡는다. 마우스는 이미 캔버스 위에 있다. */
+async function goAndGrab(page: Page, step: string) {
+  await page.getByTestId(step).focus();
+  const from = await center(page);
+  await page.mouse.move(from.x, from.y);
+  await page.keyboard.press("Enter");
+  await page.mouse.down();
+  return from;
+}
+
+test("(14) 이동 중에 끌면 멈추고 손을 따른다", async ({ page }) => {
+  await open(page);
+  const from = await goAndGrab(page, "rail-mask");
+  await frame(page);
+  await moveBy(page, from, 100);
+  await expect(scene(page)).toHaveAttribute("data-camera", "moving");
+  await page.mouse.up();
+  await idle(page);
+  await expect(scene(page)).toHaveAttribute("data-at", "reticle");
+  // 정거장의 거리(1.5)까지 가지 않고 멈췄다.
+  const stopped = await pose(page);
+  expect(stopped.distance).toBeGreaterThan(1.6);
+  expect(stopped.azimuth).not.toBe(-20);
+  for (let i = 0; i < 10; i++) await frame(page);
+  expect(await pose(page)).toEqual(stopped);
+});
+
+test("(14b) 이동 중에 휠을 돌리면 이동을 멈춘다", async ({ page }) => {
+  await open(page);
+  await page.getByTestId("rail-mask").focus();
+  const at = await center(page);
+  await page.mouse.move(at.x, at.y);
+  await page.keyboard.press("Enter");
+  await page.mouse.wheel(0, -100);
+  await idle(page);
+  await expect(scene(page)).toHaveAttribute("data-at", "reticle");
+  await expect.poll(() => read(page, "distance")).toBeGreaterThan(1.6);
+});
+
+test("(14c) 장면을 바꾸는 동안에는 입력을 받지 않고 끝나면 다시 받는다", async ({
+  page,
+}) => {
+  await open(page);
+  const from = await goAndGrab(page, "rail-wafer");
+  await moveBy(page, from, 100);
+  await page.mouse.up();
+  await idle(page);
+  await expect(scene(page)).toHaveAttribute("data-at", "wafer");
+  await azimuth(page, "0.0");
+  expect(await touchAction(page)).toBe("pan-y");
+
+  await drag(page, 100);
+  await idle(page);
+  await expect(scene(page)).not.toHaveAttribute("data-azimuth", "0.0");
+});
