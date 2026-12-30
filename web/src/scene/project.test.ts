@@ -222,6 +222,11 @@ describe("underCover", () => {
     expect(under(W - 50, 3, chip)).toBe(true);
   });
 
+  it("크기가 없는 상자는 아무것도 가리지 않는다", () => {
+    // 화면에 없는 요소의 상자다. 원점의 점도 가리지 않는다.
+    expect(under(0, 0, rect(0, 0, 0, 0))).toBe(false);
+  });
+
   it("가장자리에서 9px 떨어진 변은 넓히지 않는다", () => {
     const off = rect(9, H - 45, 120, 36);
     expect(under(4, H - 30, off)).toBe(false);

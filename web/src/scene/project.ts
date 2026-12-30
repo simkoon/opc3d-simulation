@@ -112,8 +112,34 @@ export function outsideBox(
 export type DockDirection = "up" | "down" | "left" | "right";
 
 /**
- * 상자의 가운데에서 본 장면 밖의 점의 쪽. 상자의 절반으로 나눈 거리가 큰 축, 곧 가운데에서 그은 선이
- * 넘는 변이다. 카메라 뒤의 점은 투영이 가운데를 두고 뒤집히므로 다시 뒤집는다.
+ * 점이 `covers`의 어느 상자 밑에 있다. 상자의 변 가운데 장면 상자의 가장자리에서 `inset` 이하로 떨어진
+ * 변은 가장자리까지 넓혀, 겹침과 가장자리 사이의 좁은 틈에 든 점도 가린 것으로 센다. 0.5px은 화면에서
+ * 잰 좌표의 반올림 여유다. 변 위의 점은 안이고, 크기가 없는 상자는 아무것도 가리지 않는다.
+ */
+export function underCover(
+  at: Projected,
+  covers: readonly Rect[],
+  width: number,
+  height: number,
+  inset = 8,
+): boolean {
+  const reach = inset + 0.5;
+  return covers.some((cover) => {
+    if (cover.width <= 0 || cover.height <= 0) return false;
+    const right = cover.left + cover.width;
+    const bottom = cover.top + cover.height;
+    return (
+      at.x >= (cover.left <= reach ? 0 : cover.left) &&
+      at.x <= (width - right <= reach ? width : right) &&
+      at.y >= (cover.top <= reach ? 0 : cover.top) &&
+      at.y <= (height - bottom <= reach ? height : bottom)
+    );
+  });
+}
+
+/**
+ * 상자의 가운데에서 본 점의 쪽. 장면 밖의 점과 겹침 밑의 점에 쓴다. 상자의 절반으로 나눈 거리가 큰
+ * 축, 곧 가운데에서 그은 선이 향하는 변이다. 카메라 뒤의 점은 투영이 가운데를 두고 뒤집히므로 다시 뒤집는다.
  */
 export function dockDirection(
   at: Projected,

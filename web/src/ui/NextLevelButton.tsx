@@ -19,6 +19,9 @@ export function NextLevelButton({
     <button
       type="button"
       data-testid="next-level"
+      // 이 버튼 밑에 점이 깔린 부품 라벨은 왼쪽 묶음으로 간다. `data-lift-labels`를 붙이지 않는 것은 그
+      // 표식이 다른 라벨의 자리까지 바꾸기 때문이다.
+      data-hides-anchor=""
       onClick={() => {
         goTo(next.at);
         if (!nextStation(next.at)) onLast();

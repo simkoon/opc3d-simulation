@@ -5,8 +5,11 @@
 // 치수 라벨은 `style.transform`으로 점 위에 선다. 부품 라벨(`callout`)은 점에서 정한 만큼 떨어져 서고
 // 지시선이 점까지 간다. 부품 라벨은 `style.translate`를 써서 누름의 `transform`과 겹치지 않는다.
 //
-// 점이 장면 밖인 부품 라벨은 왼쪽 가장자리의 한 묶음이다(D-42 L7). 빛의 순서로 위에서부터 서고,
-// `data-docked`에 점이 있는 쪽을 적는다. 모양과 화살표는 `ui/`가 그 속성을 따른다. 지시선은 없다.
+// 점이 장면 밖이거나 겹침 밑에 깔린 부품 라벨은 왼쪽 가장자리의 한 묶음이다(D-42 L7). 겹침은 위의 두
+// 표식과 `data-hides-anchor`(다음 축척 버튼)이고, 겹침과 상자 가장자리 사이의 8px 틈도 밑으로 센다. 빛의
+// 순서로 위에서부터 서고, `data-docked`에 상자의 가운데에서 본 점의 쪽을 적는다. 모양과 화살표는 `ui/`가
+// 그 속성을 따른다. 지시선은 없다. 묶을지는 점과 겹침의 자리만 보고 정한다. 라벨 자신의 자리를 보면
+// 묶였다 풀리기를 되풀이해 프레임이 쉬지 않는다.
 
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
@@ -20,6 +23,7 @@ import {
   freeY,
   outsideBox,
   projectPoint,
+  underCover,
 } from "./project";
 
 export interface Anchor {
@@ -42,6 +46,9 @@ const DOCK_LEFT_PX = 8;
 
 /** 묶음의 칸 사이, 열 사이, 겹침과의 사이 */
 const DOCK_GAP_PX = 4;
+
+/** 겹침이 상자의 모서리에서 떨어진 거리. 이 틈에 든 점도 겹침 밑으로 센다. */
+const COVER_INSET_PX = 8;
 
 interface Rect {
   left: number;
@@ -105,8 +112,12 @@ export function LabelProjector({ anchors }: { anchors: readonly Anchor[] }) {
       if (!callout || !(element instanceof HTMLElement)) return [];
       return [{ id, element, callout, at: project(anchor) }];
     });
-    const off = callouts.filter((c) =>
-      outsideBox(c.at, size.width, size.height),
+    // 점이 장면 밖이거나 겹침 밑인 라벨이 묶인다.
+    const hiding = [...covered, ...covers(host, "[data-hides-anchor]")];
+    const off = callouts.filter(
+      (c) =>
+        outsideBox(c.at, size.width, size.height) ||
+        underCover(c.at, hiding, size.width, size.height, COVER_INSET_PX),
     );
     // 크기를 재기 전에 속성을 쓴다. 묶인 모양은 굵기와 화살표가 달라 너비가 바뀐다.
     for (const { id, element, at } of callouts) {
@@ -197,7 +208,7 @@ export function LabelProjector({ anchors }: { anchors: readonly Anchor[] }) {
       taken.push({ left: x - box.width / 2, top: y - box.height / 2, ...box });
     }
 
-    // 점이 보이는 부품 라벨은 점의 옆에 선다.
+    // 묶이지 않은 부품 라벨은 점의 옆에 선다.
     for (const { id, element, callout, at } of callouts) {
       if (off.some((c) => c.id === id)) continue;
       const wanted = at.y + callout.dy;
