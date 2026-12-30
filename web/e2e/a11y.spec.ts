@@ -15,6 +15,7 @@ const TAB_ORDER = [
   "rail-mask",
   "rail-pupil",
   "rail-aerial",
+  "rail-wafer",
   "preset-radio-dense_ls",
   "controls-reset",
   "control-pitch-slider",
@@ -194,7 +195,7 @@ const withoutFocusMark = (stops: Stop[]) =>
     .filter((s) => !s.outline || (s.id === "cutline-handle" && !s.ring))
     .map((s) => s.id);
 
-test("(1) 처음 화면의 Tab 순서가 규격과 같고 aerial 플롯까지 30번 안이다", async ({
+test("(1) 처음 화면의 Tab 순서가 규격과 같고 aerial 플롯까지 35번 안이다", async ({
   page,
 }) => {
   await open(page);

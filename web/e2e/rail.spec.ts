@@ -5,7 +5,6 @@ import { ko } from "../src/i18n/ko";
 // 그려진 결과의 것이라 값을 바꾼 뒤에는 칸의 글자가 바뀔 때까지 기다린다(고정 sleep 없음).
 
 const STEPS = ["source", "mask", "pupil", "aerial", "wafer"] as const;
-const BUTTONS = ["source", "mask", "pupil", "aerial"] as const;
 
 let consoleErrors: string[] = [];
 
@@ -66,7 +65,9 @@ test("(1) 다섯 칸이 빛의 순서이고 처음 화면의 값을 말한다", 
   await expect(step(page, "aerial")).toHaveAccessibleName(
     `Aerial image 강도 ${min}~${max}`,
   );
-  await expect(step(page, "wafer")).toContainText(ko["rail.wafer.value"]);
+  await expect(step(page, "wafer")).toHaveAccessibleName(
+    "웨이퍼 확산 5 nm · 도즈 1.00",
+  );
 
   // 높이 48px, 다섯 칸의 폭이 같다. 헤더 40px 바로 아래다.
   const bar = await rail.boundingBox();
@@ -142,21 +143,14 @@ test("(3) 누르면 관련 컨트롤이나 패널의 제목에 포커스가 가�
   await expect(current(page)).toHaveAttribute("data-testid", "rail-pupil");
 });
 
-test("(4) 웨이퍼는 버튼이 아니고 Tab으로 닿지 않으며 준비 중을 읽어 준다", async ({
+test("(4) 웨이퍼는 버튼이고 누르면 aerial 패널의 컨투어 범례로 간다", async ({
   page,
 }) => {
   const wafer = step(page, "wafer");
-  await expect(wafer).not.toHaveRole("button");
-  await expect(wafer.locator("button, a, [tabindex]")).toHaveCount(0);
-  await expect(wafer).toContainText(ko["rail.wafer_sr"]);
-  await expect(page.getByTestId("rail").getByRole("button")).toHaveCount(4);
-  // 흐리게 하지 않는다. 광축이 Aerial image까지만 켜져 있어 아직 없는 단계가 드러난다.
-  await expect(wafer).toHaveCSS("opacity", "1");
-  await expect(wafer.locator("[data-lit]")).toHaveAttribute(
-    "data-lit",
-    "false",
-  );
-  for (const id of BUTTONS) {
+  await expect(wafer).toHaveRole("button");
+  await expect(page.getByTestId("rail").getByRole("button")).toHaveCount(5);
+  // 유효한 결과가 있으면 광축이 웨이퍼까지 켜진다.
+  for (const id of STEPS) {
     await expect(step(page, id).locator("[data-lit]")).toHaveAttribute(
       "data-lit",
       "true",
@@ -176,14 +170,32 @@ test("(4) 웨이퍼는 버튼이 아니고 Tab으로 닿지 않으며 준비 중
       ),
     );
   }
-  const rail = BUTTONS.map((id) => `rail-${id}`);
   const first = reached.indexOf("rail-source");
-  // 헤더 다음, 프리셋 앞에 네 칸이 차례로 온다.
-  expect(reached.slice(first, first + 5)).toEqual([
-    ...rail,
+  // 헤더 다음, 프리셋 앞에 다섯 칸이 차례로 온다.
+  expect(reached.slice(first, first + 6)).toEqual([
+    ...STEPS.map((id) => `rail-${id}`),
     "preset-radio-dense_ls",
   ]);
-  expect(reached).not.toContain("rail-wafer");
+
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await wafer.click();
+  await expect(page.getByTestId("contour-key")).toBeFocused();
+  await expect(current(page)).toHaveAttribute("data-testid", "rail-wafer");
+  for (const selector of ["#aerial-panel", "#cutline-panel", "#resist-group"]) {
+    await expect(page.locator(selector)).toHaveAttribute("data-flash", "");
+  }
+  await expect(page.locator("#aerial-panel")).toBeInViewport({ ratio: 1 });
+  // 1.2초 뒤에 꺼진다.
+  await expect(page.locator("[data-flash]")).toHaveCount(0);
+
+  // 확산 길이와 컨투어 범례는 웨이퍼이고 도즈는 Aerial image다.
+  await page.getByTestId("control-dose-input").focus();
+  await expect(current(page)).toHaveAttribute("data-testid", "rail-aerial");
+  await page.getByTestId("control-diffusion-input").focus();
+  await expect(current(page)).toHaveAttribute("data-testid", "rail-wafer");
+  await page.getByTestId("control-dose-input").focus();
+  await page.getByTestId("contour-key").focus();
+  await expect(current(page)).toHaveAttribute("data-testid", "rail-wafer");
 
   await step(page, "mask").focus();
   await page.keyboard.press("Enter");
@@ -231,11 +243,16 @@ test("(6) 계산되지 않으면 Aerial image 칸이 그 말을 하고 나머지
   const lit = (id: (typeof STEPS)[number]) =>
     step(page, id).locator("[data-lit]");
   await expect(lit("aerial")).toHaveAttribute("data-lit", "false");
+  await expect(lit("wafer")).toHaveAttribute("data-lit", "false");
+  await expect(step(page, "wafer")).toHaveAccessibleName(
+    `웨이퍼 ${ko["status.not_computed"]}`,
+  );
   await expect(lit("pupil")).toHaveAttribute("data-lit", "true");
   await expect(step(page, "mask")).toContainText("피치 120, CD 60");
   await commit(page, "cd", "50");
   await expect(step(page, "aerial")).toContainText(/강도 \d\.\d{4}~\d\.\d{4}/);
   await expect(lit("aerial")).toHaveAttribute("data-lit", "true");
+  await expect(lit("wafer")).toHaveAttribute("data-lit", "true");
   await expect(step(page, "mask")).toContainText("피치 120, CD 50");
 });
 
@@ -250,11 +267,14 @@ test("(7) 899px 이하에서는 이름만 보이고 값은 접근 가능한 이�
     await expect(step(page, "source")).toHaveAccessibleName(
       "광원 환형 · σ 0.70~0.90",
     );
-    const note = step(page, "wafer").getByText(ko["rail.wafer.value"], {
-      exact: true,
-    });
-    await expect(note).toBeVisible();
-    expect((await note.boundingBox())?.width).toBeGreaterThan(20);
+    const wafer = step(page, "wafer").getByText("확산 5 nm · 도즈 1.00");
+    expect(
+      (await wafer.boundingBox())?.width,
+      `${width}px`,
+    ).toBeLessThanOrEqual(1);
+    await expect(step(page, "wafer")).toHaveAccessibleName(
+      "웨이퍼 확산 5 nm · 도즈 1.00",
+    );
     expect((await page.getByTestId("rail").boundingBox())?.height).toBe(48);
     expect(await overflowX(page), `${width}px`).toBeLessThanOrEqual(0);
   }
@@ -265,13 +285,13 @@ test("(7) 899px 이하에서는 이름만 보이고 값은 접근 가능한 이�
 });
 
 test.describe("엔진을 불러오지 못한 화면", () => {
-  test("(8) 네 버튼은 aria-disabled이고 값은 —이며 눌러도 아무 일이 없다", async ({
+  test("(8) 다섯 버튼은 aria-disabled이고 값은 —이며 눌러도 아무 일이 없다", async ({
     page,
   }) => {
     await page.route("**/*.wasm", (route) => route.abort());
     await page.reload();
     await expect(page.getByTestId("engine-error")).toBeVisible();
-    for (const id of BUTTONS) {
+    for (const id of STEPS) {
       await expect(step(page, id)).toHaveAttribute("aria-disabled", "true");
       await expect(step(page, id)).toContainText("—");
     }

@@ -396,3 +396,29 @@ test("(13) 그래프 읽기값은 강도와 확산 뒤 세기를 함께 보이�
     /^x 0\.0 nm · 강도 \d\.\d{4} · 임계선 (위|아래)$/,
   );
 });
+
+test("(14) 광학 조건에 확산 길이와 두께가 있고, 열리지 않는 콘택은 띠가 전면 남음을 말한다", async ({
+  page,
+}) => {
+  await open(page);
+  const panel = page.getByTestId("conditions-panel");
+  const diffusionRow = page.getByTestId("conditions-diffusion");
+  await expect(panel).toContainText(ko["conditions.diffusion"]);
+  await expect(panel).toContainText(ko["conditions.thickness"]);
+  await expect(diffusionRow).toHaveText("5 nm (가우시안 표준편차)");
+  await expect(page.getByTestId("conditions-thickness")).toHaveText(
+    "90 nm (예시 값. 그림에만 씁니다)",
+  );
+  // 읽기 전용이다.
+  await expect(panel.locator("input, button")).toHaveCount(0);
+  await commit(page, "diffusion", "20");
+  await expect(diffusionRow).toHaveText("20 nm (가우시안 표준편차)");
+  await expect(page.getByTestId("rail-wafer")).toHaveAccessibleName(
+    "웨이퍼 확산 20 nm · 도즈 1.00",
+  );
+
+  await open(page, "?p=contact_array");
+  await expect(page.getByTestId("rail-wafer")).toHaveAccessibleName(
+    `웨이퍼 ${ko["rail.wafer.all_resist"]}`,
+  );
+});

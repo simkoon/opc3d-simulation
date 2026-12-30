@@ -24,8 +24,10 @@ function meta(patch: {
       sigma_out: 0.9,
       sigma_in: 0.7,
       defocus_nm: 0,
+      dose: 1,
       ...patch.optics,
     },
+    diffusion_nm: 5,
   } as Meta;
 }
 
@@ -38,12 +40,13 @@ const cellValue = (id: StepId, context: Partial<StepContext> = {}) => {
     meta: meta({}),
     stats,
     notComputed: false,
+    resist: { state: "patterned" },
     ...context,
   });
 };
 
 describe("공정 단계의 목록", () => {
-  it("빛이 지나는 순서이고 웨이퍼만 아직 갈 곳이 없다", () => {
+  it("빛이 지나는 순서이고 다섯 단계 모두 갈 곳이 있다", () => {
     expect(PROCESS_STEPS.map((s) => s.id)).toEqual([
       "source",
       "mask",
@@ -58,10 +61,22 @@ describe("공정 단계의 목록", () => {
       "Aerial image",
       "웨이퍼",
     ]);
-    expect(
-      PROCESS_STEPS.filter((s) => s.target === null).map((s) => s.id),
-    ).toEqual(["wafer"]);
-    expect(PROCESS_STEPS.at(-1)?.note).toBe("rail.wafer_sr");
+    for (const step of PROCESS_STEPS) {
+      expect(step.target, step.id).toBeTruthy();
+    }
+    expect(PROCESS_STEPS.filter((s) => s.result).map((s) => s.id)).toEqual([
+      "aerial",
+      "wafer",
+    ]);
+  });
+
+  it("웨이퍼는 aerial 패널의 컨투어 범례로 가고 두 패널과 레지스트 묶음을 켠다", () => {
+    expect(PROCESS_STEPS.at(-1)?.target).toEqual({
+      scroll: "#aerial-panel",
+      focus: "#contour-key",
+      highlight: ["#aerial-panel", "#cutline-panel", "#resist-group"],
+    });
+    expect(Object.hasOwn(ko, "rail.wafer_sr")).toBe(false);
   });
 });
 
@@ -122,13 +137,29 @@ describe("단계의 값", () => {
     );
   });
 
-  it("결과가 없으면 네 칸은 —이고 웨이퍼는 늘 준비 중이다", () => {
-    const none = { meta: null, stats: null };
-    for (const id of ["source", "mask", "pupil", "aerial"] as const) {
+  it("결과가 없으면 다섯 칸 모두 —이다", () => {
+    const none = { meta: null, stats: null, resist: null };
+    for (const { id } of PROCESS_STEPS) {
       expect(cellValue(id, none), id).toBe("—");
     }
-    expect(cellValue("wafer", none)).toBe("준비 중");
-    expect(cellValue("wafer")).toBe("준비 중");
+  });
+
+  it("웨이퍼: 확산 길이와 도즈, 전면 남음과 전면 제거, 계산되지 않음", () => {
+    expect(cellValue("wafer")).toBe("확산 5 nm · 도즈 1.00");
+    expect(cellValue("wafer", { meta: meta({ optics: { dose: 1.25 } }) })).toBe(
+      "확산 5 nm · 도즈 1.25",
+    );
+    expect(cellValue("wafer", { resist: { state: "all_resist" } })).toBe(
+      "전면 남음",
+    );
+    expect(cellValue("wafer", { resist: { state: "all_removed" } })).toBe(
+      "전면 제거",
+    );
+    // 계산되지 않음에서는 스토어가 컨투어를 지운다. 다른 결과 칸과 같은 말이다.
+    expect(cellValue("wafer", { notComputed: true, resist: null })).toBe(
+      "계산되지 않음",
+    );
+    expect(cellValue("wafer", { resist: null })).toBe("—");
   });
 });
 
@@ -138,7 +169,7 @@ describe("포커스가 들어간 영역의 단계", () => {
     ["pupil", ["na", "defocus", "pupil"]],
     ["mask", ["preset", "pitch", "cd", "gap", "mask"]],
     ["aerial", ["dose", "view", "aerial", "cutline"]],
-    ["wafer", ["diffusion"]],
+    ["wafer", ["diffusion", "resist", "contour"]],
   ];
 
   it.each(table)("%s", (step, regions) => {
