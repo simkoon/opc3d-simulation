@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { ko } from "../src/i18n/ko";
+import { stationPose } from "../src/scene/controls";
 
 // 카메라의 입력(D-28, D-40, SCN-01). 시점 버튼, 키보드, 끌기, 휠, 터치. 소프트웨어 GL에서도 돈다.
 // 시간이 아니라 `data-camera`와 `data-*` 값을 기다린다.
@@ -529,21 +530,58 @@ test("(14) 이동 중에 끌면 멈추고 손을 따른다", async ({ page }) =>
   expect(await pose(page)).toEqual(stopped);
 });
 
+/**
+ * 이동이 시작된 직후에 **페이지 안에서** 휠을 한 번 보낸다. Playwright의 왕복으로 보내면 느린 기계에서는
+ * 이동(800 ms)이 끝난 뒤에 도착해 검사가 기계의 속도를 잰다. 관찰자를 먼저 걸어 두고, `data-camera`가
+ * `moving`이 되면 한 프레임을 기다려(장면이 새 목표로 움직이기 시작한 뒤) 캔버스에 `wheel`을 보낸다.
+ */
+async function wheelWhenMoving(page: Page, deltaY: number) {
+  await page.evaluate((delta) => {
+    const scene = document.querySelector<HTMLElement>('[data-testid="scene"]');
+    const canvas = document.querySelector('[data-testid="scene-view"] canvas');
+    if (!scene || !canvas) throw new Error("장면이 없다");
+    const observer = new MutationObserver(() => {
+      if (scene.dataset.camera !== "moving") return;
+      observer.disconnect();
+      requestAnimationFrame(() => {
+        const box = canvas.getBoundingClientRect();
+        document.body.dataset.wheelSentWhile = scene.dataset.camera;
+        canvas.dispatchEvent(
+          new WheelEvent("wheel", {
+            deltaY: delta,
+            clientX: box.x + box.width / 2,
+            clientY: box.y + box.height / 2,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+    });
+    observer.observe(scene, { attributeFilter: ["data-camera"] });
+  }, deltaY);
+}
+
 test("(14b) 이동 중에 휠을 돌리면 이동을 멈춘다", async ({ page }) => {
   await open(page);
-  await page.getByTestId("rail-mask").focus();
-  const at = await center(page);
-  await page.mouse.move(at.x, at.y);
-  await page.keyboard.press("Enter");
-  await page.mouse.wheel(0, -100);
+  // 작은 한 번이다. 페이지 안에서 만든 `deltaY` -100은 macOS에서 거리를 0.6배로 줄여, 읽은 거리가
+  // 멈춘 자리보다 휠의 크기를 말하게 된다.
+  await wheelWhenMoving(page, -10);
+  await page.getByTestId("rail-mask").click();
+  // 휠이 이동 중에 갔다.
+  await expect(page.locator("body")).toHaveAttribute(
+    "data-wheel-sent-while",
+    "moving",
+  );
   await idle(page);
   await expect(scene(page)).toHaveAttribute("data-at", "reticle");
-  // 멈추지 않았다면 정거장(1.5)에 선 뒤 휠로 1.40이 된다. 처음 시점의 거리가 3.4에서 2.7이 되어,
-  // 같은 진행 비율(95%)에 해당하는 한도를 1.6에서 1.45로 옮겼다. 보는 점도 레티클의 중심에 닿지 않았다.
-  await expect.poll(() => read(page, "distance")).toBeGreaterThan(1.45);
+  // 멈추지 않았다면 이동이 끝나며 정거장의 거리(1.5)와 중심에 선다. 멈췄으면 (14)처럼 그 앞이다.
+  await expect.poll(() => read(page, "distance")).toBeGreaterThan(1.6);
+  // 보는 점이 정거장의 중심에 닿지 않았다. 중심은 정거장의 자세에서 읽는다(숫자를 적어 두면 부품을
+  // 옮길 때 검사가 저절로 통과한다).
+  const goal = stationPose("reticle", { halfWidthNm: 1, halfHeightNm: 1 });
   await expect(scene(page)).not.toHaveAttribute(
     "data-target",
-    "0.00,1.01,0.00",
+    goal.target.map((v) => v.toFixed(2)).join(","),
   );
 });
 
