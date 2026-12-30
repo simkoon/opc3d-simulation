@@ -123,3 +123,10 @@ pub const CONTOUR_RESIDUAL_ABS: f64 = 1e-5;
 /// after refining on the grid edges; linear interpolation alone misses by 0.05 to 0.45 nm;
 /// C-12, C-17.
 pub const CONTOUR_ANALYTIC_NM: f64 = 1e-3;
+
+/// Width of a printed line of the anchor pattern (default optics, dense L/S 120/60, dose 1.0)
+/// against its drawn 60 nm, and the distance of its middle from the drawn middle, in nm
+/// (D-34). `RESIST_THRESHOLD` is written with four decimals and the image mean is 4.4e-5 above
+/// it; at a diffusion of 20 nm, where the amplitude is smallest, that moves the width by about
+/// 0.012 nm. Over it, do not widen: the anchor of the threshold does not hold; C-12, C-16.
+pub const ANCHOR_WIDTH_NM: f64 = 0.05;

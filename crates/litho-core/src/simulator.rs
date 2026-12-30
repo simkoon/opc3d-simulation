@@ -143,6 +143,7 @@ mod tests {
         CutOrientation, OpticsInput, PresetId, Quality, RESIST_THRESHOLD, Scenario, SimOutput,
         simulate,
     };
+    use crate::resist::{CONTOUR_STEP_NM, ResistRead, Window};
 
     fn dosed(preset: PresetId, dose: f64) -> Scenario {
         Scenario {
@@ -365,5 +366,71 @@ mod tests {
             assert_eq!(held.sample(0.0, 0.0), None);
         }
         assert_eq!(held.solves, 0);
+    }
+
+    fn contour_of(held: &mut Simulator) -> ResistRead {
+        let window = Window::new(-240.0, 240.0, -240.0, 240.0).unwrap();
+        held.resist(window, CONTOUR_STEP_NM).unwrap().unwrap()
+    }
+
+    #[test]
+    fn resist_reuses_the_blurred_coefficients_until_the_length_changes_c16() {
+        let mut held = Simulator::new();
+        held.compute(&Scenario::of(PresetId::DenseLs), Quality::Final)
+            .unwrap();
+        assert_eq!(held.blurs, 0);
+        let first = contour_of(&mut held);
+        assert_eq!(contour_of(&mut held), first);
+        assert_eq!(held.blurs, 1);
+
+        held.compute(&dosed(PresetId::DenseLs, 0.8), Quality::Final)
+            .unwrap();
+        let low = contour_of(&mut held);
+        assert_eq!((held.solves, held.blurs), (1, 1));
+        assert_eq!(low.level, RESIST_THRESHOLD / 0.8);
+        assert_ne!(low.contours, first.contours);
+
+        held.compute(&diffused(PresetId::DenseLs, 10.0), Quality::Final)
+            .unwrap();
+        let soft = contour_of(&mut held);
+        assert_eq!((held.solves, held.blurs), (1, 2));
+        assert_eq!(soft.diffusion_nm, 10.0);
+        let mut fresh = Simulator::new();
+        fresh
+            .compute(&diffused(PresetId::DenseLs, 10.0), Quality::Final)
+            .unwrap();
+        assert_eq!(contour_of(&mut fresh), soft);
+    }
+
+    #[test]
+    fn resist_drops_the_blurred_coefficients_of_a_replaced_image_c16() {
+        let changed = |na: f64| Scenario {
+            optics: OpticsInput {
+                na: Some(na),
+                ..OpticsInput::default()
+            },
+            ..diffused(PresetId::DenseLs, 10.0)
+        };
+        let mut held = Simulator::new();
+        held.compute(&changed(1.35), Quality::Final).unwrap();
+        let wide = contour_of(&mut held);
+        held.compute(&changed(1.2), Quality::Final).unwrap();
+        let narrow = contour_of(&mut held);
+        // The same length, another image: the coefficients are made again.
+        assert_eq!((held.solves, held.blurs), (2, 2));
+        assert_ne!(narrow.contours, wide.contours);
+        let mut fresh = Simulator::new();
+        fresh.compute(&changed(1.2), Quality::Final).unwrap();
+        assert_eq!(contour_of(&mut fresh), narrow);
+
+        // A preview image that a final one replaces.
+        let s = Scenario::of(PresetId::LShape);
+        let mut held = Simulator::new();
+        held.compute(&s, Quality::Preview).unwrap();
+        let preview = contour_of(&mut held);
+        held.compute(&s, Quality::Final).unwrap();
+        let full = contour_of(&mut held);
+        assert_eq!((held.solves, held.blurs), (2, 2));
+        assert_ne!(full.contours, preview.contours);
     }
 }

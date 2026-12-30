@@ -9,10 +9,12 @@
 //!   orientation and inside rules.
 //! * `property_*`: translation, symmetry, thin lines, the three states, the window
 //!   edges, random two-beam images and refused requests.
+//! * `read_*`: the contour read from the image that a `Simulator` holds.
 //!
 //! The default dense L/S 120/60 image is two-beam, `I = a + b·cos(2πx/120)`: only
 //! the 0th and the ±1st orders reach it. A cut at the mean `a` leaves a line of half
-//! the period, 60 nm. So the threshold has to be that mean (D-34).
+//! the period, 60 nm. So the threshold has to be that mean (D-34). The diffusion keeps
+//! the mean, so the width holds for every diffusion length.
 //!
 //! Every test records its measured value and tolerance through
 //! `support::summary::record` before asserting.
@@ -25,13 +27,15 @@ use litho_core::resist::{
     CONTOUR_MAX_NODES_PER_AXIS, CONTOUR_STEP_NM, Contours, Polygon, ResistState, Window,
 };
 use litho_core::{
-    Axis, BandLimited, Complex64, LithoError, ParamField, PresetId, Scenario, SimOutput, simulate,
+    Axis, BandLimited, Complex64, LithoError, OpticsInput, ParamField, PresetId, Quality, Scenario,
+    SimOutput, Simulator, simulate,
 };
 use proptest::prelude::*;
 use std::f64::consts::{PI, TAU};
 use support::summary::{self, Entry};
 use support::tolerances::{
-    CONTOUR_ANALYTIC_NM, CONTOUR_RESIDUAL_ABS, DIFFUSION_ATTENUATION_REL, THRESHOLD_ANCHOR_ABS,
+    ANCHOR_WIDTH_NM, CONTOUR_ANALYTIC_NM, CONTOUR_RESIDUAL_ABS, DIFFUSION_ATTENUATION_REL,
+    THRESHOLD_ANCHOR_ABS,
 };
 
 const REQ: &str = "RES-01";
@@ -988,4 +992,217 @@ fn property_invalid_requests_are_errors_and_do_not_panic() {
         run(0.3, 1e-300),
         Err(LithoError::GridTooLarge { .. })
     ));
+}
+
+/// The stretches of the line `y` that resist covers, by the even-odd rule over every ring.
+fn resist_intervals(polygons: &[Polygon], y: f64) -> Vec<[f64; 2]> {
+    let mut xs = Vec::new();
+    for ring in polygons
+        .iter()
+        .flat_map(|p| std::iter::once(&p.outer).chain(&p.holes))
+    {
+        for (i, a) in ring.iter().enumerate() {
+            let b = ring[(i + 1) % ring.len()];
+            if (a[1] > y) != (b[1] > y) {
+                xs.push(a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
+            }
+        }
+    }
+    xs.sort_by(f64::total_cmp);
+    assert!(xs.len().is_multiple_of(2), "an open ring: {xs:?}");
+    xs.chunks_exact(2).map(|c| [c[0], c[1]]).collect()
+}
+
+fn diffused(preset: PresetId, diffusion_nm: f64) -> Scenario {
+    Scenario {
+        diffusion_nm: Some(diffusion_nm),
+        ..Scenario::of(preset)
+    }
+}
+
+#[test]
+fn anchor_default_dense_ls_prints_60nm_for_every_diffusion() {
+    let window = square_window(600.0);
+    let mut simulator = Simulator::new();
+    let mut worst = 0.0f64;
+    let mut measured = Vec::new();
+    for sigma in [0.0, 5.0, 10.0, 20.0] {
+        let out = simulator
+            .compute(&diffused(PresetId::DenseLs, sigma), Quality::Final)
+            .expect("valid");
+        assert_eq!(out.meta.optics.dose, 1.0);
+        let read = simulator
+            .resist(window, CONTOUR_STEP_NM)
+            .expect("a valid request")
+            .expect("an image is held");
+        assert_eq!(read.level, RESIST_THRESHOLD);
+        assert_eq!(read.diffusion_nm, sigma);
+
+        // Lines sit on the multiples of the pitch. The two at +-600 are cut by the window.
+        let lines = resist_intervals(&read.contours.polygons, 0.0);
+        assert_eq!(lines.len(), 11, "{sigma}: {lines:?}");
+        let whole: Vec<[f64; 2]> = lines
+            .into_iter()
+            .filter(|&[from, to]| from > window.x0 && to < window.x1)
+            .collect();
+        assert_eq!(whole.len(), 9, "{sigma}: {whole:?}");
+        let (mut narrow, mut wide) = (f64::INFINITY, f64::NEG_INFINITY);
+        for (k, [from, to]) in (-4i32..=4).zip(whole) {
+            let middle = (from + to) / 2.0;
+            assert!(
+                (middle - 120.0 * f64::from(k)).abs() <= ANCHOR_WIDTH_NM,
+                "{sigma}: line {k} is centred at {middle}"
+            );
+            let width = to - from;
+            (narrow, wide) = (narrow.min(width), wide.max(width));
+            worst = worst.max((width - 60.0).abs());
+        }
+        println!("diffusion {sigma} nm: printed widths {narrow:.6} to {wide:.6} nm");
+        measured.push((sigma, narrow, wide));
+    }
+    summary::record(Entry::at_most(
+        "resist_anchor_dense_ls_width_nm",
+        REQ,
+        "max |printed width - 60 nm| of dense L/S 120/60 over diffusion 0, 5, 10, 20 nm, nm",
+        worst,
+        ANCHOR_WIDTH_NM,
+        "D-34: 기본 광학, 도즈 1.0에서 결상부터 컨투어까지 거친 선폭. 임계값이 영상의 평균이라 선폭은 주기의 절반이고 확산은 평균을 바꾸지 않는다",
+    ));
+    assert!(worst <= ANCHOR_WIDTH_NM, "{measured:?}");
+}
+
+#[test]
+fn read_gives_nothing_without_an_accepted_image() {
+    let window = square_window(240.0);
+    let mut simulator = Simulator::new();
+    assert_eq!(simulator.resist(window, CONTOUR_STEP_NM), Ok(None));
+    simulator
+        .compute(&Scenario::of(PresetId::DenseLs), Quality::Final)
+        .expect("valid");
+    assert!(matches!(
+        simulator.resist(window, CONTOUR_STEP_NM),
+        Ok(Some(_))
+    ));
+    assert!(
+        simulator
+            .compute(&diffused(PresetId::DenseLs, -1.0), Quality::Final)
+            .is_err()
+    );
+    assert_eq!(simulator.resist(window, CONTOUR_STEP_NM), Ok(None));
+}
+
+#[test]
+fn read_refuses_a_bad_window_and_a_bad_step() {
+    let (nan, inf) = (f64::NAN, f64::INFINITY);
+    for preset in [PresetId::DenseLs, PresetId::IsoLine] {
+        let mut simulator = Simulator::new();
+        simulator
+            .compute(&Scenario::of(preset), Quality::Final)
+            .expect("valid");
+        for [x0, x1, y0, y1] in [
+            [1.0, -1.0, 0.0, 1.0],
+            [0.0, 1.0, 1.0, -1.0],
+            [0.0, 0.0, 0.0, 1.0],
+            [nan, 1.0, 0.0, 1.0],
+            [0.0, 1.0, nan, 1.0],
+            [-inf, inf, 0.0, 1.0],
+        ] {
+            let got = simulator.resist(Window { x0, x1, y0, y1 }, CONTOUR_STEP_NM);
+            assert!(
+                matches!(got, Err(LithoError::InvalidWindow { .. })),
+                "{preset:?} {x0} {x1} {y0} {y1}: {got:?}"
+            );
+        }
+        for step in [0.0, -1.0, nan, inf] {
+            assert!(matches!(
+                simulator.resist(square_window(100.0), step),
+                Err(LithoError::InvalidContourStep { .. })
+            ));
+        }
+        assert!(matches!(
+            simulator.resist(square_window(100.0), CONTOUR_STEP_NM),
+            Ok(Some(_))
+        ));
+    }
+}
+
+#[test]
+fn read_clips_an_isolated_window_to_the_tile_c17() {
+    let window = |x0, x1, y0, y1| Window::new(x0, x1, y0, y1).expect("a valid window");
+    let read = |simulator: &mut Simulator, w: Window| {
+        simulator
+            .resist(w, CONTOUR_STEP_NM)
+            .expect("a valid request")
+            .expect("an image is held")
+    };
+    for preset in [PresetId::IsoLine, PresetId::LineEnd, PresetId::LShape] {
+        let mut simulator = Simulator::new();
+        let out = simulator
+            .compute(&Scenario::of(preset), Quality::Final)
+            .expect("valid");
+        let [hx, hy] = out.meta.tile_nm.map(|side| side / 2.0);
+        // Over an edge: cut back to the tile on that side only.
+        let got = read(
+            &mut simulator,
+            window(hx - 200.0, hx + 900.0, -hy - 50.0, 80.0),
+        );
+        assert_eq!(
+            got.contours.window,
+            window(hx - 200.0, hx, -hy, 80.0),
+            "{preset:?}"
+        );
+        assert_eq!(got, read(&mut simulator, window(hx - 200.0, hx, -hy, 80.0)));
+        let inside = window(-120.0, 90.0, -60.0, 200.0);
+        assert_eq!(read(&mut simulator, inside).contours.window, inside);
+        // Nothing of the window is on the tile.
+        let outside = window(hx + 100.0, hx + 200.0, 0.0, 100.0);
+        assert_eq!(
+            simulator.resist(outside, CONTOUR_STEP_NM),
+            Err(LithoError::InvalidWindow {
+                x0: outside.x0,
+                x1: outside.x1,
+                y0: outside.y0,
+                y1: outside.y1,
+            })
+        );
+    }
+    for preset in [PresetId::DenseLs, PresetId::ContactArray] {
+        let mut simulator = Simulator::new();
+        let out = simulator
+            .compute(&Scenario::of(preset), Quality::Final)
+            .expect("valid");
+        // Beyond the tile: a periodic image repeats there.
+        let far = window(
+            out.meta.tile_nm[0],
+            out.meta.tile_nm[0] + 240.0,
+            -3000.0,
+            -2760.0,
+        );
+        assert_eq!(read(&mut simulator, far).contours.window, far);
+    }
+}
+
+#[test]
+fn read_level_is_the_threshold_over_the_dose_c14() {
+    let mut simulator = Simulator::new();
+    let s = Scenario {
+        optics: OpticsInput {
+            dose: Some(0.8),
+            ..OpticsInput::default()
+        },
+        ..Scenario::of(PresetId::DenseLs)
+    };
+    let out = simulator.compute(&s, Quality::Final).expect("valid");
+    let read = simulator
+        .resist(square_window(240.0), CONTOUR_STEP_NM)
+        .expect("a valid request")
+        .expect("an image is held");
+    assert_eq!(read.level, RESIST_THRESHOLD / 0.8);
+    assert_eq!(read.level, out.meta.threshold_over_dose);
+    // A lower dose clears less: the line at the origin prints wider than drawn.
+    let [from, to] = resist_intervals(&read.contours.polygons, 0.0)
+        .into_iter()
+        .find(|&[from, to]| from < 0.0 && to > 0.0)
+        .expect("a line at the origin");
+    assert!(to - from > 65.0, "{from} {to}");
 }
