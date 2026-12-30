@@ -53,8 +53,7 @@ function materials(colors: SceneColors) {
       color: colors["scene-glass"],
       metalness: 0,
       roughness: 0.05,
-      // 환경이 옅은 유리에도 비치게 하는 값. 굴절(transmission)은 그리지 않는다.
-      specularIntensity: 1,
+      // 유리는 환경 반사로 읽힌다. 굴절(transmission)은 그리지 않는다.
       opacity: GLASS_OPACITY,
       ...clear,
     }),
