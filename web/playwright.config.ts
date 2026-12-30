@@ -5,6 +5,8 @@ const basePath = process.env.E2E_BASE_PATH ?? "/";
 
 export default defineConfig({
   testDir: "e2e",
+  // 화면 찍기(shots.spec.ts)는 판단할 때만 켠다. 보통의 실행과 CI의 목록에는 없다(D-30).
+  testIgnore: process.env.SCENE_SHOTS === "1" ? [] : ["**/shots.spec.ts"],
   reporter: "line",
   // 헤드리스는 소프트웨어 GL이라 앱이 낮은 화질로 시작하고(D-41) 첫 도착이 1초 안이다. 렌더러 이름을
   // 바꿔 높은 화질로 여는 검사는 혼자서 2초 남짓, 기본 병렬도에서는 5초를 넘긴다. 테스트 한도 30초는
