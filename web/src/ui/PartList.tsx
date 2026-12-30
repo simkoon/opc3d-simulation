@@ -38,9 +38,10 @@ const DESCRIPTIONS = {
 } as const;
 
 /** 파장과 굴절률은 코어가 준 결과의 값이다. 결과 전에는 아직 모르므로 설명이 없다. */
-function usePartDescription(id: PartId): string | null {
+export function usePartDescription(id: PartId | null): string | null {
   const lambda = useSimStore((s) => s.meta?.optics.lambda_nm);
   const n = useSimStore((s) => s.meta?.optics.immersion_n);
+  if (id === null) return null;
   if (id === "laser") {
     return lambda === undefined
       ? null

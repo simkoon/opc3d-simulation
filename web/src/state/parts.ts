@@ -2,6 +2,8 @@
 // 함께 쓰므로 three와 React를 가져오지 않는 여기에 둔다. 선택된 부품은 따로 저장하지 않는다. 지금 보는
 // 곳(`view.at`)의 부품이다.
 
+import type { OpticsField } from "../compute/types";
+import type { StepId } from "../ui/processSteps";
 import type { Station } from "./viewState";
 
 /** 빛이 지나는 순서다. 라벨의 DOM 순서이자 Tab 순서다. */
@@ -24,6 +26,55 @@ export function stationOfPart(id: PartId): Station {
 export function partOfStation(at: Station): PartId | null {
   return PART_IDS.find((id) => stationOfPart(id) === at) ?? null;
 }
+
+/** 컨트롤 한 줄 */
+const row = (field: OpticsField) => `[data-region="${field}"]`;
+const slider = (field: OpticsField) =>
+  `[data-testid="control-${field}-slider"] [role="slider"]`;
+
+export interface PartTarget {
+  /** 모두 CSS 선택자다. 바꿀 값이 없는 부품은 비어 있고 포커스가 라벨에 남는다. */
+  scroll: string | null;
+  focus: string | null;
+  highlight: string[];
+}
+
+const FIXED: PartTarget = { scroll: null, focus: null, highlight: [] };
+
+/** 부품을 고르면 가는 컨트롤(02.1-UI-SPEC "부품과 가는 곳") */
+export const PART_TARGETS: Record<PartId, PartTarget> = {
+  laser: FIXED,
+  illuminator: {
+    scroll: "#illumination-group",
+    focus: '#illumination-group [data-testid^="illum-"][aria-checked="true"]',
+    highlight: ["#illumination-group"],
+  },
+  reticle: {
+    scroll: "#preset-group",
+    focus: '#preset-group [role="radio"][aria-checked="true"]',
+    highlight: ["#preset-group", "#dims-group"],
+  },
+  lens: {
+    scroll: row("na"),
+    focus: slider("na"),
+    highlight: [row("na"), row("defocus")],
+  },
+  hood: FIXED,
+  stage: {
+    scroll: row("defocus"),
+    focus: slider("defocus"),
+    highlight: [row("defocus"), row("dose")],
+  },
+};
+
+/** 3D에서 단계를 누르면 테두리를 켜는 곳(02.1-UI-SPEC "Process Rail"). 포커스는 누른 버튼에 남는다. */
+export const STEP_HIGHLIGHT: Record<StepId, string[]> = {
+  source: ["#illumination-group"],
+  mask: ["#preset-group"],
+  pupil: [row("na"), row("defocus")],
+  aerial: [row("dose")],
+  wafer: ["#resist-group"],
+};
 
 /**
  * 지금 가리키는 부품. 포인터를 움직일 때마다 바뀔 수 있어 스토어에 두지 않는다. 늦게 듣는 쪽도 지금

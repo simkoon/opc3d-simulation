@@ -197,7 +197,10 @@ export function ParamRow({
     [settle],
   );
   return (
-    <div data-region={field} className="flex flex-col gap-1">
+    <div
+      data-region={field}
+      className="flash flex flex-col gap-1 [--flash-inset:-2px] [--flash-radius:4px]"
+    >
       <div className="flex h-4 items-baseline justify-between gap-2">
         <Label.Root htmlFor={inputId} className="text-label font-semibold">
           {label}

@@ -5,18 +5,21 @@ import {
   type KeyboardEvent,
   lazy,
   Suspense,
+  useEffect,
   useId,
   useRef,
   useState,
 } from "react";
 import { t } from "../i18n/t";
 import { type CameraCommand, sendCamera } from "../state/cameraBus";
+import { onSelectPart, PART_TARGETS, partOfStation } from "../state/parts";
 import { flushUrl } from "../state/urlSync";
 import { levelOf, type Station } from "../state/viewState";
 import { useSimStore } from "../store/simStore";
 import { NextLevelButton } from "./NextLevelButton";
+import { navigateTo } from "./navigate";
 import { focusRing } from "./ParamRow";
-import { PartList } from "./PartList";
+import { PartList, usePartDescription } from "./PartList";
 import { ScaleBadge } from "./ScaleBadge";
 import { ScaleLadder } from "./ScaleLadder";
 import { SceneBoundary, SceneError, SceneLoading } from "./SceneFallback";
@@ -61,6 +64,11 @@ export function SceneScreen() {
   const [busy, setBusy] = useState(false);
   const keysId = useId();
   const [hint, showHint] = useWheelHint();
+  // 라벨이나 형상으로 부품을 고르면 표의 컨트롤로 간다. 바꿀 값이 없는 부품은 아래에 그 설명을 둔다.
+  useEffect(() => onSelectPart((id) => navigateTo(PART_TARGETS[id])), []);
+  const part = partOfStation(view.at);
+  const fixed = part !== null && PART_TARGETS[part].focus === null;
+  const partNote = usePartDescription(fixed ? part : null);
 
   // 장면 상자 자신에 포커스가 있을 때만 키를 가져간다. Tab은 건드리지 않고, Ctrl·⌘과 함께 누른
   // +와 −는 브라우저의 확대·축소다.
@@ -161,7 +169,7 @@ export function SceneScreen() {
       </div>
       <LegendBelow />
       <SectionBelow />
-      <SceneNotes />
+      <SceneNotes partNote={partNote} />
     </div>
   );
 }

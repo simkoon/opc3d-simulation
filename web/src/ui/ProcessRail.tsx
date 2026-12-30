@@ -1,42 +1,11 @@
 import { t } from "../i18n/t";
 import { getResist, useSimStore } from "../store/simStore";
+import { navigateTo } from "./navigate";
 import { focusRing } from "./ParamRow";
 import type { ProcessStep, StepId } from "./processSteps";
 
 // 화면 위의 공정 단계 띠(02-UI-SPEC "Process Rail", D-25). 어떤 단계가 어떤 순서로 있는지는 받은
 // 배열이 정하고, 값은 마지막으로 그려진 결과에서 읽는다.
-
-/** 단계를 누른 뒤 가는 곳의 테두리가 켜져 있는 시간(ms) */
-const FLASH_MS = 1200;
-
-const flashTimers = new WeakMap<Element, number>();
-
-/** 테두리를 잠깐 켠다. 켜고 끄는 모양은 index.css의 `flash`가 정한다. */
-function flash(element: Element): void {
-  element.setAttribute("data-flash", "");
-  window.clearTimeout(flashTimers.get(element));
-  flashTimers.set(
-    element,
-    window.setTimeout(() => element.removeAttribute("data-flash"), FLASH_MS),
-  );
-}
-
-/** 가는 곳을 보이게 하고 포커스를 옮긴다. 이미 다 보이면 스크롤하지 않는다. */
-function goTo({ target }: ProcessStep): void {
-  // 스크립트로 하는 스크롤은 CSS의 움직임 줄이기 규칙이 막지 못한다.
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  document.querySelector(target.scroll)?.scrollIntoView({
-    block: "nearest",
-    behavior: reduced ? "auto" : "smooth",
-  });
-  document
-    .querySelector<HTMLElement>(target.focus)
-    ?.focus({ preventScroll: true });
-  for (const selector of target.highlight) {
-    const element = document.querySelector(selector);
-    if (element) flash(element);
-  }
-}
 
 // 칸의 위쪽 16px는 광축의 자리이고 글자 두 줄은 그 아래에 붙는다. 좁아서 값이 안 보일 때는 이름이
 // 아래 여백 8px만큼 올라온다.
@@ -152,7 +121,7 @@ export function ProcessRail({
                 onClick={() => {
                   if (disabled) return;
                   onSelect(step.id);
-                  if (navigate) goTo(step);
+                  if (navigate) navigateTo(step.target);
                 }}
                 className={`${cellClass} ${buttonClass}`}
               >

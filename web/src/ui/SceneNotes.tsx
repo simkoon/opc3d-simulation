@@ -5,7 +5,12 @@ import { t } from "../i18n/t";
 import { levelOf } from "../state/viewState";
 import { useSimStore } from "../store/simStore";
 
-export function SceneNotes() {
+export function SceneNotes({
+  partNote,
+}: {
+  /** 고른 부품에 바꿀 값이 없을 때 그 부품의 설명. 둘째 줄을 대신한다. */
+  partNote: string | null;
+}) {
   const at = useSimStore((s) => s.view.at);
   const show = useSimStore((s) => s.view.show);
   const boundary = useSimStore((s) => s.meta?.boundary);
@@ -17,7 +22,7 @@ export function SceneNotes() {
       : null;
   // 두 무늬를 함께 견주는 곳: 장비의 판과 원판, 마스크 무늬.
   const orientation =
-    at !== "lens" && (level === "machine" || level === "mask");
+    !partNote && at !== "lens" && (level === "machine" || level === "mask");
   // 웨이퍼의 레지스트가 보이는 곳. 규칙(포지티브)과 입체의 한계(수직 측벽)를 말한다.
   const resist =
     at !== "lens" &&
@@ -32,6 +37,7 @@ export function SceneNotes() {
         <span>{t("note.conceptual")}</span>
         <span>{t("note.beam")}</span>
       </p>
+      {partNote && <p className="m-0">{partNote}</p>}
       {orientation && <p className="m-0">{t("note.orientation")}</p>}
       {lens && <p className="m-0">{lens}</p>}
       {resist && (

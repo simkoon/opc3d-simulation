@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { t } from "./i18n/t";
 import { aerialIndex, aerialLut, maskIndex, maskLut } from "./render/lut";
+import { STEP_HIGHLIGHT } from "./state/parts";
 import { stationOfStep, stepOfStation } from "./state/viewState";
 import { detectWebGL2 } from "./state/webgl";
 import {
@@ -24,6 +25,7 @@ import {
 } from "./ui/ErrorText";
 import { Heatmap } from "./ui/Heatmap";
 import { LinkNotice, WebglNotice } from "./ui/LinkNotice";
+import { navigateTo } from "./ui/navigate";
 import { OpticsControls } from "./ui/OpticsControls";
 import { PlotInteraction, PlotMarks } from "./ui/PlotInteraction";
 import { MaskFacts, PlotPanel, TileBoundary } from "./ui/PlotPanel";
@@ -156,6 +158,11 @@ export function App() {
           if (!scene) return setStep(id);
           const to = stationOfStep(id);
           goTo(to.at, to.show);
+          // 포커스는 누른 띠 버튼에 남고 관련 묶음의 테두리만 켜진다.
+          navigateTo(
+            { scroll: null, focus: null, highlight: STEP_HIGHLIGHT[id] },
+            { focus: false },
+          );
         }}
         navigate={!scene}
       />

@@ -31,7 +31,11 @@ export function Controls({ fieldErrors = {} }: ControlsProps) {
     ) ?? true;
 
   return (
-    <section aria-labelledby="controls-title" className="flex flex-col gap-1">
+    <section
+      id="dims-group"
+      aria-labelledby="controls-title"
+      className="flash flex flex-col gap-1 [--flash-inset:-4px] [--flash-radius:4px]"
+    >
       <SectionHeading
         id="controls-title"
         title={t("controls.title")}
