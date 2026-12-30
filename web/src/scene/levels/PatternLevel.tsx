@@ -11,7 +11,7 @@ import { LAYER_STEP, waferToScene } from "../coords";
 import { type Dimension, DimLine } from "../DimLine";
 import type { Anchor } from "../LabelProjector";
 import { patternSize } from "../pattern";
-import type { ResultState } from "../resultState";
+import { type ResultState, showsLightMap } from "../resultState";
 import { LightMap } from "../results/LightMap";
 import { Resist, thicknessBar } from "../results/Resist";
 import { ResultFrame } from "../results/ResultFrame";
@@ -95,7 +95,7 @@ export function PatternLevel({
   const side = (2 * halfNm) / unitNm;
   const dimmed = state === "not-computed";
   // 계산되지 않음에서는 컨투어가 없다(2D와 같다). 창이 비지 않게 흐린 빛의 지도를 둔다.
-  const light = show === "light" || (dimmed && !result?.resist);
+  const light = showsLightMap(show, state, !!result?.resist);
   const section = !light && clip ? cut : null;
   const bar = result && floorBar("dim-pattern-bar", result.meta, section);
   const thickness =

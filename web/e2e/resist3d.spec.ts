@@ -404,3 +404,26 @@ test("(19) 가벼운 입체는 미리보기도 따라온다", async ({ page }) =
   await page.mouse.up();
   await expect(scene(page)).toHaveAttribute("data-result-state", "final");
 });
+
+test("(20) 남은 레지스트가 없는 단면에서도 바닥 치수 라벨은 치수선에 선다", async ({
+  page,
+}) => {
+  // 고립 라인은 창이 선폭과 상관없이 같고 컷라인과 자세도 같다. 바닥 치수선은 두 조건에서 같은 곳(잘린
+  // 면의 기판 아래)에 있으므로 라벨도 같은 곳에 서야 한다.
+  const label = inScene(page, "dim-pattern-bar");
+  await open(page, `${SECTION}&p=iso_line&cd=60`);
+  await expect
+    .poll(() => count(page, "data-resist-polygons"))
+    .toBeGreaterThan(0);
+  await expect(label).toBeVisible();
+  const solid = await label.boundingBox();
+
+  await open(page, `${SECTION}&p=iso_line&cd=30`);
+  await polygons(page, "0");
+  await expect(scene(page)).toHaveAttribute("data-section-intervals", "0");
+  await expect(label).toBeVisible();
+  const empty = await label.boundingBox();
+  if (!solid || !empty) throw new Error("라벨의 상자가 없다");
+  expect(Math.abs(empty.x - solid.x)).toBeLessThan(1);
+  expect(Math.abs(empty.y - solid.y)).toBeLessThan(1);
+});

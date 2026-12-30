@@ -29,7 +29,7 @@ import { MaskLevel } from "./levels/MaskLevel";
 import { floorBar, PatternLevel } from "./levels/PatternLevel";
 import { WAFER_ANCHORS, WaferLevel } from "./levels/WaferLevel";
 import { orderMarks, selectOrders } from "./orders";
-import { type ResultState, resultState } from "./resultState";
+import { type ResultState, resultState, showsLightMap } from "./resultState";
 import { thicknessBar } from "./results/Resist";
 import { useSectionCut } from "./results/Section";
 import { keepsSolid } from "./steady";
@@ -72,24 +72,32 @@ const ANCHORS: Partial<Record<SceneKey, readonly Anchor[]>> = {
 };
 const NO_ANCHORS: readonly Anchor[] = [];
 
-/** 그려진 장면의 라벨 자리. 같은 창에서는 같은 목록이다. */
-function useAnchors(scene: SceneKey, solid: boolean): readonly Anchor[] {
+/**
+ * 그려진 장면의 라벨 자리. 같은 창에서는 같은 목록이다. `solid`는 두께 라벨의 자리만 정한다. 바닥 치수선은
+ * 입체가 없어도(전면에서 없어짐) 잘린 면 밑에 있다.
+ */
+function useAnchors(
+  scene: SceneKey,
+  solid: boolean,
+  state: ResultState,
+  hasResist: boolean,
+): readonly Anchor[] {
   const meta = useSimStore((s) => s.meta);
+  const show = useSimStore((s) => s.view.show);
   const cut = useSectionCut();
+  // 단면은 인쇄 패턴 단계에서 빛의 지도가 아닐 때만 있다(`PatternLevel`과 같은 값).
+  const section =
+    scene === "pattern" && !showsLightMap(show, state, hasResist) ? cut : null;
   return useMemo(() => {
     if (scene === "pattern" || scene === "mask") {
       if (!meta) return NO_ANCHORS;
-      // 단면은 인쇄 패턴의 입체에만 있다. 바닥 치수선도 잘린 면으로 간다.
-      const floor = floorBar(
-        `dim-${scene}-bar`,
-        meta,
-        scene === "pattern" && solid ? cut : null,
-      ).anchor;
+      // 단면에서는 바닥 치수선도 잘린 면으로 간다.
+      const floor = floorBar(`dim-${scene}-bar`, meta, section).anchor;
       // 입체가 없으면 두께의 자리도 없고, 자리가 없는 라벨은 숨는다.
       return solid ? [floor, thicknessBar(meta, cut).anchor] : [floor];
     }
     return ANCHORS[scene] ?? NO_ANCHORS;
-  }, [scene, meta, solid, cut]);
+  }, [scene, meta, solid, section, cut]);
 }
 
 /** 지금 보는 곳의 치수 라벨(장비와 웨이퍼). 숫자는 dimensions.ts의 것이다. nm 단계의 것은 DimLabels가 짓는다. */
@@ -521,6 +529,8 @@ export default function SceneCanvas({
   const anchors = useAnchors(
     sceneOf(drawnLevel),
     shown !== null && shown.resistHeight !== null,
+    state,
+    !!result?.resist,
   );
   const drawn = useMemo(() => ({ state, result: shown }), [state, shown]);
   // 선택된 부품은 지금 보는 곳의 부품이다(시험용 속성).
