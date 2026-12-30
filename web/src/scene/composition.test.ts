@@ -12,7 +12,8 @@ import {
   Vector3,
 } from "three";
 import { describe, expect, it } from "vitest";
-import { FOV_DEG, poseToLookAt, type Station, stationPose } from "./controls";
+import type { Station } from "../state/viewState";
+import { FOV_DEG, poseToLookAt, stationPose } from "./controls";
 import { CORE_RADIUS } from "./dimensions";
 import {
   buildParts,

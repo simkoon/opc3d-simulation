@@ -160,11 +160,11 @@ export function stationPose(
     case "reticle":
       return partPose("reticle", -20, 32, 1.5);
     case "lens":
-      return partPose("lens", -15, 14, 1.6);
+      return partPose("lens", -15, 14, 1.4);
     case "hood":
       return partPose("hood", -20, 14, 0.8);
     case "stage":
-      return partPose("stage", -20, 32, 1.4);
+      return partPose("stage", -20, 32, 1.2);
     case "wafer":
       // 지름 30 단위의 원판. 아래 가장자리의 노치가 다음 축척 버튼에 가리지 않는 거리다.
       return flatPose(55, 58);

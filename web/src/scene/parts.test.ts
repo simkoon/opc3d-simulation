@@ -538,3 +538,11 @@ describe("물의 몸통", () => {
     expect(walls).toBeGreaterThan(0);
   });
 });
+
+describe("레티클 스테이지와 렌즈 사이", () => {
+  it("1 cm 이상 떠 있어 얹힌 것으로 읽히지 않는다", () => {
+    const gap =
+      boxOf(part("reticle").faces).min.y - boxOf(part("lens").faces).max.y;
+    expect(gap).toBeGreaterThanOrEqual(0.01);
+  });
+});

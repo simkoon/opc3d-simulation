@@ -66,7 +66,7 @@ export const PARTS: Readonly<Record<PartId, Part>> = {
     size: [0.42, 0.2, 0.34],
   },
   /** 레티클 스테이지와 152 mm 판. */
-  reticle: { id: "reticle", center: [0, 0.81, 0], size: [0.46, 0.07, 0.32] },
+  reticle: { id: "reticle", center: [0, 0.82, 0], size: [0.46, 0.07, 0.32] },
   /** 투영 렌즈. 앞을 연 경통. */
   lens: {
     id: "lens",
