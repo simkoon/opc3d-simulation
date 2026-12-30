@@ -529,24 +529,66 @@ const changes = (page: Page) =>
     () => (window as unknown as { announcements: string[] }).announcements,
   );
 
-/** 점이 장면 상자를 벗어난 쪽. 상자의 가운데에서 상자의 절반으로 나눈 거리가 큰 축이다. 안이면 null. */
-async function offSide(page: Page, id: string) {
+/** 겹침이 상자의 가장자리에서 떨어진 거리(8px)와 반올림 여유. 그 틈에 든 점도 가린 것이다. */
+const COVER_INSET = 8.5;
+
+/** 점을 가릴 수 있는 겹침의 상자. 상자의 가장자리에서 8px 안의 변은 가장자리까지 넓힌다. */
+async function coverBoxes(page: Page): Promise<Box[]> {
   const frame = await boxOf(canvas(page));
-  const point = await anchorOf(page, id);
-  const x = point.x - frame.x;
-  const y = point.y - frame.y;
-  if (x >= 0 && x <= frame.width && y >= 0 && y <= frame.height) return null;
-  const across = x / frame.width - 0.5;
-  const along = y / frame.height - 0.5;
+  const found = await scene(page)
+    .locator(
+      "[data-avoid-labels], [data-lift-labels], [data-testid='next-level']",
+    )
+    .evaluateAll((all) =>
+      all.map((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return { x, y, width, height };
+      }),
+    );
+  return found.map((box) => widened(box, frame));
+}
+
+function widened(box: Box, frame: Box): Box {
+  const reach = (edge: number, limit: number) =>
+    Math.abs(edge - limit) <= COVER_INSET ? limit : edge;
+  const left = reach(box.x, frame.x);
+  const top = reach(box.y, frame.y);
+  const right = reach(box.x + box.width, frame.x + frame.width);
+  const bottom = reach(box.y + box.height, frame.y + frame.height);
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+const holds = (box: Box, point: { x: number; y: number }) =>
+  point.x >= box.x &&
+  point.x <= box.x + box.width &&
+  point.y >= box.y &&
+  point.y <= box.y + box.height;
+
+/** 상자의 가운데에서 본 점의 쪽 */
+function towards(point: { x: number; y: number }, frame: Box) {
+  const across = (point.x - frame.x) / frame.width - 0.5;
+  const along = (point.y - frame.y) / frame.height - 0.5;
   if (Math.abs(across) > Math.abs(along)) return across < 0 ? "left" : "right";
   return along < 0 ? "up" : "down";
 }
 
-/** 묶인 라벨은 `data-docked`에 점이 벗어난 쪽을 적고, 점이 보이는 라벨은 그 속성이 없다. */
+/**
+ * 묶여야 하는 라벨의 `data-docked` 값. 점이 장면 밖이거나 겹침 밑이면 가운데에서 본 점의 쪽이고,
+ * 아니면 null이다.
+ */
+async function dockSide(page: Page, id: string) {
+  const frame = await boxOf(canvas(page));
+  const point = await anchorOf(page, id);
+  const covers = await coverBoxes(page);
+  const seen = holds(frame, point) && !covers.some((c) => holds(c, point));
+  return seen ? null : towards(point, frame);
+}
+
+/** 묶인 라벨은 `data-docked`에 점이 있는 쪽을 적고, 점이 보이는 라벨은 그 속성이 없다. */
 async function expectDocked(page: Page) {
   const docked: string[] = [];
   for (const [id] of PARTS) {
-    const side = await offSide(page, id);
+    const side = await dockSide(page, id);
     const arrow = label(page, id).locator("svg");
     if (side === null) {
       await expect(label(page, id), id).not.toHaveAttribute("data-docked");
@@ -620,6 +662,83 @@ for (const tier of ["low", "high"] as const) {
     await at(page, "laser");
     await selected(page, "laser");
     await expect(label(page, "laser")).not.toHaveAttribute("data-docked");
+  });
+}
+
+const partOrder = (page: Page) =>
+  page
+    .locator('[data-testid^="part-"]')
+    .evaluateAll((all) => all.map((e) => e.getAttribute("data-testid")));
+
+/** 프레임이 멎을 때까지 기다린 뒤 1.5초 동안 늘지 않는다. */
+async function expectRest(page: Page) {
+  const frames = () => scene(page).getAttribute("data-frames");
+  await expect
+    .poll(async () => {
+      const before = await frames();
+      await page.waitForTimeout(500);
+      return (await frames()) === before;
+    })
+    .toBe(true);
+  const settled = await frames();
+  await page.waitForTimeout(1500);
+  expect(await frames()).toBe(settled);
+}
+
+for (const tier of ["low", "high"] as const) {
+  test(`(20) 점이 겹침 밑에 깔린 라벨도 묶음에 서고 부품 쪽을 가리킨다 (${tier})`, async ({
+    page,
+  }) => {
+    test.slow();
+    if (tier === "high") {
+      await pretendHardwareGpu(page);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+    }
+    await open(page);
+    await expect(scene(page)).toHaveAttribute("data-tier", tier);
+    const order = await partOrder(page);
+    await expect(label(page, "laser")).toHaveAccessibleName(ko["part.laser"]);
+
+    await page.getByTestId("rail-mask").click();
+    await at(page, "reticle");
+
+    // 전제: 레이저의 점은 장면 안이지만 표시 토글 밑(가장자리 틈 포함)이다.
+    const frame = await boxOf(canvas(page));
+    const point = await anchorOf(page, "laser");
+    expect(holds(frame, point)).toBe(true);
+    const toggle = page.getByTestId("show-light").locator("..");
+    await expect(toggle).toHaveAttribute("data-lift-labels");
+    const toggleBox = await boxOf(toggle);
+    expect(
+      holds(widened(toggleBox, frame), point),
+      JSON.stringify({ point, toggleBox, frame }),
+    ).toBe(true);
+
+    const laser = label(page, "laser");
+    await expect(laser).toHaveAttribute("data-docked", towards(point, frame));
+    await expect(laser.locator("svg")).toBeVisible();
+    expect(overlaps(await boxOf(laser), toggleBox)).toBe(false);
+    await expectAllInside(page);
+    await expectNoOverlap(page);
+    const docked = await expectDocked(page);
+    await expectOneColumn(page, docked);
+    // 레이저는 겹침 밑, 웨이퍼 스테이지는 장면 밖이다.
+    expect(docked).toEqual(expect.arrayContaining(["laser", "stage"]));
+
+    expect(await partOrder(page)).toEqual(order);
+    await expect(laser).toHaveAccessibleName(ko["part.laser"]);
+    await expectRest(page);
+
+    await laser.click();
+    await at(page, "laser");
+    await selected(page, "laser");
+    await expect(laser).not.toHaveAttribute("data-docked");
+
+    await label(page, "lens").click();
+    await at(page, "lens");
+    await expectAllInside(page);
+    await expectNoOverlap(page);
+    await expectOneColumn(page, await expectDocked(page));
   });
 }
 

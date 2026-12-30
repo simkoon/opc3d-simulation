@@ -8,6 +8,7 @@ import {
   freeY,
   outsideBox,
   projectPoint,
+  underCover,
 } from "./project";
 
 const W = 800;
@@ -162,12 +163,78 @@ describe("dockDirection", () => {
     ).toBe("down");
   });
 
+  it("상자 안의 점도 가운데에서 본 쪽이다", () => {
+    const inside = (x: number, y: number) =>
+      dockDirection({ x, y, visible: true }, W, H);
+    expect(inside(20, H / 2 + 10)).toBe("left");
+    expect(inside(W / 2 - 10, H - 20)).toBe("down");
+  });
+
   it("카메라 뒤의 점도 그 점이 실제로 있는 쪽이다", () => {
     // 카메라는 z = 10에서 -z를 본다. z = 20은 뒤다. 투영한 좌표는 뒤집혀 있다.
     expect(towards(5, 0, 20)).toBe("right");
     expect(towards(-5, 0, 20)).toBe("left");
     expect(towards(0, 5, 20)).toBe("up");
     expect(towards(0, -5, 20)).toBe("down");
+  });
+});
+
+describe("underCover", () => {
+  const at = (x: number, y: number) => ({ x, y, visible: true });
+  const rect = (left: number, top: number, width: number, height: number) => ({
+    left,
+    top,
+    width,
+    height,
+  });
+  const under = (x: number, y: number, ...covers: ReturnType<typeof rect>[]) =>
+    underCover(at(x, y), covers, W, H);
+
+  const middle = rect(100, 100, 200, 50);
+
+  it("겹침 안의 점은 참이고 어느 겹침에도 들지 않는 점은 거짓이다", () => {
+    expect(under(150, 120, middle)).toBe(true);
+    expect(under(50, 50, middle)).toBe(false);
+    expect(under(500, 300, middle, rect(480, 280, 40, 40))).toBe(true);
+    expect(under(150, 120)).toBe(false);
+  });
+
+  it("변 위의 점은 안이다", () => {
+    for (const [x, y] of [
+      [100, 100],
+      [300, 150],
+      [100, 150],
+      [200, 100],
+    ]) {
+      expect(under(x, y, middle), `${x},${y}`).toBe(true);
+    }
+  });
+
+  it("모서리의 겹침과 상자 가장자리 사이의 8px 틈에 든 점도 가린 것이다", () => {
+    // 왼쪽과 아래가 가장자리에서 8px이다(표시 토글의 자리).
+    const toggle = rect(8, H - 44, 120, 36);
+    expect(under(3, H - 30, toggle)).toBe(true);
+    expect(under(50, H - 3, toggle)).toBe(true);
+    expect(under(3, H - 3, toggle)).toBe(true);
+    // 오른쪽과 위도 같다(상태 칩의 자리).
+    const chip = rect(W - 108, 8, 100, 30);
+    expect(under(W - 3, 20, chip)).toBe(true);
+    expect(under(W - 50, 3, chip)).toBe(true);
+  });
+
+  it("가장자리에서 9px 떨어진 변은 넓히지 않는다", () => {
+    const off = rect(9, H - 45, 120, 36);
+    expect(under(4, H - 30, off)).toBe(false);
+    expect(under(50, H - 4, off)).toBe(false);
+    expect(under(9, H - 30, off)).toBe(true);
+  });
+
+  it("가운데 아래의 겹침은 아래로만 넓어진다", () => {
+    const bar = rect(300, H - 44, 200, 36);
+    expect(under(400, H - 3, bar)).toBe(true);
+    expect(under(400, H - 45, bar)).toBe(false);
+    expect(under(299, H - 30, bar)).toBe(false);
+    expect(under(501, H - 30, bar)).toBe(false);
   });
 });
 
