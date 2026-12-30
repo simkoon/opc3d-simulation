@@ -20,13 +20,7 @@ export const STATIONS = [
   "pattern",
 ] as const;
 /** 축척 단계. 순서는 사다리의 순서(빛의 순서)다. */
-export const LEVELS = [
-  "machine",
-  "mask",
-  "wafer",
-  "field",
-  "pattern",
-] as const;
+export const LEVELS = ["machine", "mask", "wafer", "field", "pattern"] as const;
 /** 인쇄 패턴에 무엇을 보이는가 */
 export const SHOWS = ["light", "resist"] as const;
 
