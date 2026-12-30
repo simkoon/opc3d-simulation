@@ -150,3 +150,206 @@ test("(7) 입체를 스무 번 새로 만들어도 형상이 쌓이지 않는다
     String(first),
   );
 });
+
+// --- 단면 (SCN-04) ---
+
+const SECTION = `${RESIST}&sec=1`;
+const toggle = (page: Page) => inScene(page, "section-toggle");
+const position = (page: Page) => inScene(page, "section-position-input");
+const intervals = (page: Page) => count(page, "data-section-intervals");
+
+/** 화면에 보이지 않는 단면의 문장. 토글이 `aria-describedby`로 가리킨다. */
+async function sentence(page: Page) {
+  const id = await toggle(page).getAttribute("aria-describedby");
+  return (await page.locator(`[id="${id}"]`).textContent()) ?? "";
+}
+
+const said = (axis: string, v: number, n: number) =>
+  ko["section.sr"]({ axis, v: String(v), n: String(n) });
+
+test("(8) 단면 토글은 레지스트 표시에만 있고 켜면 정면에 가깝게 본다", async ({
+  page,
+}) => {
+  await open(page, "./?at=pattern");
+  await expect(toggle(page)).toHaveCount(0);
+  await open(page, "./?show=resist");
+  await expect(toggle(page)).toHaveCount(0);
+
+  await open(page, RESIST);
+  await expect(toggle(page)).toHaveAttribute("aria-pressed", "false");
+  await expect(position(page)).toHaveCount(0);
+  await toggle(page).click();
+  await expect(toggle(page)).toHaveAttribute("aria-pressed", "true");
+  await expect(scene(page)).toHaveAttribute("data-section", "1");
+  await expect(page).toHaveURL(/[?&]sec=1/);
+  // 내려다보는 각 12도
+  await expect(scene(page)).toHaveAttribute("data-polar", "78.0");
+  await expect(scene(page)).toHaveAttribute("data-camera", "idle");
+  await expect(inScene(page, "section-horizontal")).toBeVisible();
+  await expect(inScene(page, "section-vertical")).toBeVisible();
+  await expect(position(page)).toBeVisible();
+});
+
+test("(9) 단면의 구간 수는 코어가 컷라인 위에서 준 구간의 수다", async ({
+  page,
+}) => {
+  await open(page, SECTION);
+  // 가로 컷은 밀집 선을 모두 가로지른다. 폴리곤마다 구간 하나다(배열의 길이면 두 배가 된다).
+  const lines = await count(page, "data-resist-polygons");
+  expect(lines).toBeGreaterThan(0);
+  await expect(scene(page)).toHaveAttribute(
+    "data-section-intervals",
+    String(lines),
+  );
+  // 폭이나 위치의 목록은 말하지 않는다.
+  await expect.poll(() => sentence(page)).toBe(said("y", 0, lines));
+});
+
+test("(10) 세로 컷을 반 주기 옮기면 선 위와 간격을 번갈아 지난다", async ({
+  page,
+}) => {
+  await open(page, SECTION);
+  await inScene(page, "section-vertical").click();
+  const seen: number[] = [];
+  for (const x of [0, 60]) {
+    if (x !== 0) {
+      await position(page).fill(String(x));
+      await position(page).press("Enter");
+    }
+    await expect.poll(() => sentence(page)).toContain(`x = ${x} nm`);
+    await expect(page).toHaveURL(new RegExp(`cut=v:${x}(&|$)`));
+    const n = Number(/(\d+)곳/.exec(await sentence(page))?.[1]);
+    await expect(scene(page)).toHaveAttribute(
+      "data-section-intervals",
+      String(n),
+    );
+    seen.push(n);
+  }
+  expect(seen[0] + seen[1]).toBe(1);
+});
+
+test("(11) 위치 입력의 방향키가 컷라인을 옮기고 단면이 따라온다", async ({
+  page,
+}) => {
+  await open(page, SECTION);
+  const before = await intervals(page);
+  await position(page).focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(position(page)).toHaveValue("1");
+  await expect(page).toHaveURL(/[?&]cut=h:1(&|$)/);
+  await expect.poll(() => sentence(page)).toBe(said("y", 1, before));
+  await expect(scene(page)).toHaveAttribute("data-section", "1");
+});
+
+test("(12) 3D에서 바꾼 컷라인이 2D의 컷라인이다", async ({ page }) => {
+  await open(page, SECTION);
+  await inScene(page, "section-vertical").click();
+  await position(page).fill("60");
+  await position(page).press("Enter");
+  await page.getByTestId("screen-2d").click();
+  await expect(page.getByTestId("cutline-position-input")).toHaveValue("60");
+  await expect(page.getByTestId("cutline-vertical")).toHaveAttribute(
+    "data-state",
+    "on",
+  );
+});
+
+test("(13) 링크가 단계, 표시, 단면, 확산 길이를 되살린다", async ({ page }) => {
+  await open(page, `${SECTION}&diff=20`);
+  await expect(scene(page)).toHaveAttribute("data-at", "pattern");
+  await expect(scene(page)).toHaveAttribute("data-show", "resist");
+  await expect(scene(page)).toHaveAttribute("data-section", "1");
+  await expect(scene(page)).toHaveAttribute("data-polar", "78.0");
+  await expect(page.getByTestId("control-diffusion-input")).toHaveValue("20");
+});
+
+test("(14) 단면을 끄면 속성이 없어지고 기본 자세로 돌아간다", async ({
+  page,
+}) => {
+  await open(page, RESIST);
+  await expect(scene(page)).toHaveAttribute("data-polar", "45.0");
+  await toggle(page).click();
+  await expect(scene(page)).toHaveAttribute("data-polar", "78.0");
+  await expect.poll(() => intervals(page)).toBeGreaterThan(0);
+  await toggle(page).click();
+  await expect(scene(page)).toHaveAttribute("data-section", "0");
+  await expect(scene(page)).not.toHaveAttribute("data-section-intervals", /.*/);
+  await expect(scene(page)).toHaveAttribute("data-polar", "45.0");
+});
+
+test("(15) 전면에 남은 레지스트의 단면은 구간 하나다", async ({ page }) => {
+  await open(page, `${SECTION}&p=contact_array`);
+  await expect(inScene(page, "scene-message")).toContainText(
+    "레지스트가 전면에 남습니다.",
+  );
+  await expect(scene(page)).toHaveAttribute("data-section-intervals", "1");
+  await expect.poll(() => sentence(page)).toContain("남는 구간 1곳");
+});
+
+test("(16) 컷라인을 옮기고 단면을 여닫아도 형상이 쌓이지 않는다", async ({
+  page,
+}) => {
+  await open(page, SECTION);
+  await expect(inScene(page, "dim-thickness")).toBeVisible();
+  await expect(scene(page)).toHaveAttribute("data-section-intervals", /\d/);
+  const first = await count(page, "data-gl-geometries");
+  await position(page).focus();
+  for (let i = 1; i <= 10; i++) {
+    await page.keyboard.press("ArrowUp");
+    await expect.poll(() => sentence(page)).toContain(`y = ${i} nm`);
+  }
+  for (let i = 0; i < 5; i++) {
+    await toggle(page).click();
+    await expect(scene(page)).toHaveAttribute("data-section", "0");
+    await toggle(page).click();
+    await expect(scene(page)).toHaveAttribute("data-section-intervals", /\d/);
+  }
+  await expect(scene(page)).toHaveAttribute(
+    "data-gl-geometries",
+    String(first),
+  );
+});
+
+/** 두 상자가 겹치지 않는다. */
+async function apart(page: Page, a: string, b: string) {
+  const p = await inScene(page, a).boundingBox();
+  const q = await inScene(page, b).boundingBox();
+  if (!p || !q) throw new Error("상자가 없다");
+  expect(
+    p.x + p.width <= q.x ||
+      q.x + q.width <= p.x ||
+      p.y + p.height <= q.y ||
+      q.y + q.height <= p.y,
+    `${a}와 ${b}`,
+  ).toBe(true);
+}
+
+for (const [width, height] of [
+  [1280, 720],
+  [390, 844],
+]) {
+  test(`(17) 단면의 조작은 ${width}x${height}에서 다른 버튼을 덮지 않는다`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, SECTION);
+    for (const id of [
+      "section-toggle",
+      "section-horizontal",
+      "section-position-input",
+    ]) {
+      await expect(inScene(page, id)).toBeVisible();
+      await apart(page, id, "view-buttons");
+      await apart(page, id, "show-resist");
+    }
+    if (width >= 900) {
+      expect(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollHeight -
+            document.documentElement.clientHeight,
+        ),
+      ).toBe(0);
+    }
+  });
+}
