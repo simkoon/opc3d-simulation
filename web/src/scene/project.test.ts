@@ -1,6 +1,6 @@
 import { PerspectiveCamera, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { projectPoint } from "./project";
+import { clearOf, projectPoint } from "./project";
 
 const W = 800;
 const H = 500;
@@ -40,5 +40,21 @@ describe("projectPoint", () => {
     projectPoint(point, camera(), W, H, scratch);
     expect(point.toArray()).toEqual([1, 2, 3]);
     expect(scratch.lengthSq()).toBeGreaterThan(0);
+  });
+});
+
+describe("clearOf", () => {
+  const badge = { left: 8, top: 8, width: 200, height: 40 };
+  const size = { width: 100, height: 20 };
+
+  it("겹치지 않으면 그대로다", () => {
+    expect(clearOf(300, 20, size, badge)).toBe(20);
+    expect(clearOf(100, 80, size, badge)).toBe(80);
+  });
+
+  it("겹치면 피할 상자의 4px 아래로 내린다", () => {
+    // 아래 끝 48 + 4 + 높이의 절반 10
+    expect(clearOf(100, 30, size, badge)).toBe(62);
+    expect(clearOf(240, 50, size, badge)).toBe(62);
   });
 });

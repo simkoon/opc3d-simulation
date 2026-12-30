@@ -37,6 +37,8 @@ export const ko = {
   "ladder.wafer": "웨이퍼",
   "ladder.field": "노광 필드",
   "ladder.pattern": "인쇄 패턴",
+  "dim.wafer": (p: { d: string }) => `웨이퍼 지름 ${p.d} mm`,
+  "dim.field": (p: { w: string; h: string }) => `노광 필드 ${p.w} × ${p.h} mm`,
   "next.mask": "마스크 무늬 확대",
   "next.wafer": "웨이퍼 보기",
   "next.field": "노광 필드로 확대",

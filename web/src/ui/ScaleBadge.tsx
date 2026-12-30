@@ -41,7 +41,11 @@ export function ScaleBadge() {
   const level = useSimStore((s) => levelOf(s.view.at));
   const meta = useSimStore((s) => s.meta);
   return (
-    <div className="pointer-events-none absolute top-2 left-2 max-w-[calc(100%-16px)] rounded-sm border border-line bg-overlay-chip px-2 py-1 text-label">
+    <div
+      // 장면 위의 라벨은 이 상자를 비켜 선다.
+      data-avoid-labels=""
+      className="pointer-events-none absolute top-2 left-2 max-w-[calc(100%-16px)] rounded-sm border border-line bg-overlay-chip px-2 py-1 text-label"
+    >
       <p data-testid="scale-badge" className="m-0 font-semibold text-ink">
         {t(TITLES[level])}
       </p>

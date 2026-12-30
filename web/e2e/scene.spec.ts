@@ -316,7 +316,7 @@ test("(10) 축척 단계가 바뀌면 장면을 바꾸고 새 장면의 정거�
   await idle(page);
   await expect(scene(page)).toHaveAttribute("data-level", "wafer");
   await expect(view(page)).toHaveCSS("opacity", "1");
-  expect(await distance(page)).toBeCloseTo(52, 2);
+  expect(await distance(page)).toBeCloseTo(58, 2);
   // 장면을 바꾸는 순간은 가린다.
   expect((await recorded(page)).opacity).toContain("0");
   expect((await readPixels(page, sceneCanvas(page))).painted).toBeGreaterThan(
@@ -375,7 +375,7 @@ test.describe("움직임 줄이기", () => {
       timeout: 1000,
     });
     await expect(scene(page)).toHaveAttribute("data-level", "wafer");
-    expect(await distance(page)).toBeCloseTo(52, 2);
+    expect(await distance(page)).toBeCloseTo(58, 2);
     const log = await recorded(page);
     expect(log.opacity.filter((o) => o !== "" && o !== "1")).toEqual([]);
     expect((await frames(page)) - before).toBeLessThan(8);

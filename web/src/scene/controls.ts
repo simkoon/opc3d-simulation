@@ -148,8 +148,8 @@ export function stationPose(at: Station, window: WindowNm): Pose {
     case "stage":
       return partPose("stage", -20, 32, 1.4);
     case "wafer":
-      // 지름 30 단위의 원판
-      return flatPose(55, 52);
+      // 지름 30 단위의 원판. 아래 가장자리의 노치가 다음 축척 버튼에 가리지 않는 거리다.
+      return flatPose(55, 58);
     case "field":
       // 2.6 x 3.3 단위의 필드 하나와 둘레
       return flatPose(65, 12);

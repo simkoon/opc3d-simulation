@@ -13,6 +13,11 @@ export const RETICLE_PATTERN_SIDE_MM = 130;
 /** 웨이퍼 위에 확대해 그리는 결과 무늬의 한 변(원에 내접). 그림에만 쓰는 값이다. 단위 mm. */
 export const WAFER_PATTERN_SIDE_MM = 210;
 
+/** 웨이퍼 가장자리에 그리는 노치의 깊이. 그림에만 쓰는 값이다(실제는 약 1 mm라 보이지 않는다). 단위 mm. */
+export const NOTCH_DRAW_MM = 5;
+/** 가운데 필드에 그리는 무늬 자리 표시의 한 변. 그림에만 쓰는 값이고 실제보다 크다. 단위 mm. */
+export const PATTERN_MARK_MM = 4;
+
 /** 장비 바닥 평판의 크기 [가로, 두께, 깊이]. 윗면이 y = 0이다. 그림에만 쓰는 값이다. 단위 m. */
 export const FLOOR_SIZE_M: [number, number, number] = [2.6, 0.04, 1.4];
 

@@ -330,3 +330,23 @@ test("(10) 강조된 필드와 무늬 자리를 누르면 내려가고, 끌면 �
   await at(page, "pattern");
   await arrived(page, "pattern");
 });
+
+for (const [width, height] of [
+  [800, 500],
+  [360, 780],
+]) {
+  test(`(7b) ${width} x ${height}에서 지름 라벨이 축척 배지 밑에 깔리지 않는다`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, "./?v=1&at=wafer");
+    await insideScene(page, "dim-wafer");
+    const label = await page.getByTestId("dim-wafer").boundingBox();
+    const badge = await page
+      .getByTestId("scale-badge")
+      .locator("..")
+      .boundingBox();
+    if (!label || !badge) throw new Error("상자가 없다");
+    expect(label.y).toBeGreaterThanOrEqual(badge.y + badge.height);
+  });
+}
