@@ -7,6 +7,8 @@
 //! * `contour_*`: the contour against closed forms (two-beam, three-beam, a
 //!   two-dimensional lattice), against an f64 Fourier sum written here, and the
 //!   orientation and inside rules.
+//! * `property_*`: translation, symmetry, thin lines, the three states, the window
+//!   edges, random two-beam images and refused requests.
 //!
 //! The default dense L/S 120/60 image is two-beam, `I = a + b·cos(2πx/120)`: only
 //! the 0th and the ±1st orders reach it. A cut at the mean `a` leaves a line of half
@@ -19,10 +21,13 @@ mod support;
 
 use litho_core::presets::RESIST_THRESHOLD;
 use litho_core::resist::contour::extract;
-use litho_core::resist::{CONTOUR_STEP_NM, Contours, Polygon, ResistState, Window};
+use litho_core::resist::{
+    CONTOUR_MAX_NODES_PER_AXIS, CONTOUR_STEP_NM, Contours, Polygon, ResistState, Window,
+};
 use litho_core::{
     Axis, BandLimited, Complex64, LithoError, ParamField, PresetId, Scenario, SimOutput, simulate,
 };
+use proptest::prelude::*;
 use std::f64::consts::{PI, TAU};
 use support::summary::{self, Entry};
 use support::tolerances::{
@@ -506,6 +511,14 @@ fn two_beam_error((a, b, period, sigma, dose): (f64, f64, f64, f64, f64)) -> f64
 #[test]
 fn contour_two_beam_matches_the_closed_form_c17() {
     let worst = TWO_BEAM.map(two_beam_error).into_iter().fold(0.0, f64::max);
+    summary::record(Entry::at_most(
+        "resist_contour_two_beam_nm",
+        REQ,
+        "max |contour x - closed form| over two-beam images with diffusion and dose, nm",
+        worst,
+        CONTOUR_ANALYTIC_NM,
+        "C-17: I = a + b cos 의 인쇄 에지는 acos((t - a) / (b g1))의 자리다. t = 임계값 / 도즈, g1은 확산의 감쇠",
+    ));
     assert!(worst <= CONTOUR_ANALYTIC_NM, "{worst:.2e} nm");
 }
 
@@ -536,6 +549,14 @@ fn contour_three_beam_matches_the_closed_form_c17() {
         .map(three_beam_error)
         .into_iter()
         .fold(0.0, f64::max);
+    summary::record(Entry::at_most(
+        "resist_contour_three_beam_nm",
+        REQ,
+        "max |contour x - closed form| over three-beam images with diffusion, nm",
+        worst,
+        CONTOUR_ANALYTIC_NM,
+        "C-17: I = |a0 + 2 a1 cos u|^2 의 인쇄 에지는 cos u의 2차 방정식의 근이다. 확산은 1차와 2차 고조파를 따로 줄인다",
+    ));
     assert!(worst <= CONTOUR_ANALYTIC_NM, "{worst:.2e} nm");
 }
 
@@ -563,6 +584,14 @@ fn lattice_error((sigma, level, polygons, holes): (f64, f64, usize, usize)) -> f
 #[test]
 fn contour_lattice_points_are_on_the_closed_form_c17() {
     let worst = LATTICE.map(lattice_error).into_iter().fold(0.0, f64::max);
+    summary::record(Entry::at_most(
+        "resist_contour_2d_nm",
+        REQ,
+        "max |I - level| / |grad I| over two-dimensional lattice contours, nm",
+        worst,
+        CONTOUR_ANALYTIC_NM,
+        "C-17: I = a + b (cos ux + cos uy) 의 컨투어 점에서 닫힌 식의 세기 차를 기울기로 나눈 거리",
+    ));
     assert!(worst <= CONTOUR_ANALYTIC_NM, "{worst:.2e} nm");
 }
 
@@ -607,6 +636,14 @@ fn worst_residual() -> f64 {
 #[test]
 fn contour_points_are_at_the_level_by_an_independent_sum_c17() {
     let worst = worst_residual();
+    summary::record(Entry::at_most(
+        "resist_contour_residual",
+        REQ,
+        "max |I - level| over contour points by an independent f64 sum, clear field = 1",
+        worst,
+        CONTOUR_RESIDUAL_ABS,
+        "C-17: 컨투어의 모든 점은 확산한 대역 제한 영상에서 임계선 위에 있다. 시험 파일의 f64 푸리에 합으로 다시 읽는다",
+    ));
     assert!(worst <= CONTOUR_RESIDUAL_ABS, "{worst:.2e}");
 }
 
@@ -626,7 +663,8 @@ fn contour_value_equal_to_the_level_is_resist_c16() {
 fn contour_grid_is_at_most_the_step_and_the_display_pixel_c17() {
     let image = two_beam(0.35, 0.25, 120.0).band(0.0);
     let window = Window::new(-100.0, 103.0, -50.0, 50.0).expect("a valid window");
-    for (max_step, want) in [(100.0, CONTOUR_STEP_NM), (4.0, 4.0), (1.0, 1.0)] {
+    assert_eq!(CONTOUR_STEP_NM, 4.0);
+    for (max_step, want) in [(100.0, 4.0), (4.0, 4.0), (1.0, 1.0)] {
         let got = extract(&image, TILE, TILE, window, 0.3131, max_step).expect("valid");
         assert!(
             got.step_nm <= want + 1e-12 && got.step_nm > 0.9 * want,
@@ -635,4 +673,319 @@ fn contour_grid_is_at_most_the_step_and_the_display_pixel_c17() {
         );
         assert_eq!(got.window, window);
     }
+}
+
+/// An image with a period of 120 nm in each axis and nothing symmetric about it.
+fn crooked(x: f64, y: f64) -> f64 {
+    let u = TAU / 120.0;
+    0.4 + 0.12 * (u * x).cos() + 0.08 * (u * y + 0.7).cos() + 0.05 * (u * (x + y) - 1.1).cos()
+}
+
+/// `|I - level| / |grad I|` of [`crooked`] shifted by `shift`.
+fn distance_to_crooked([x, y]: [f64; 2], shift: [f64; 2], level: f64) -> f64 {
+    let (x, y) = (x - shift[0], y - shift[1]);
+    let u = TAU / 120.0;
+    let gx = -u * (0.12 * (u * x).sin() + 0.05 * (u * (x + y) - 1.1).sin());
+    let gy = -u * (0.08 * (u * y + 0.7).sin() + 0.05 * (u * (x + y) - 1.1).sin());
+    (crooked(x, y) - level).abs() / gx.hypot(gy)
+}
+
+#[test]
+fn property_translation_moves_the_contour_with_the_image() {
+    let level = RESIST_THRESHOLD;
+    // Not a multiple of the grid step, of the sample pitch or of the period.
+    let shift = [13.7, -8.3];
+    let still = Synthetic::new(64, 64, crooked);
+    let moved = Synthetic::new(64, 64, |x, y| crooked(x - shift[0], y - shift[1]));
+    let window = square_window(300.0);
+    let along = Window::new(
+        window.x0 + shift[0],
+        window.x1 + shift[0],
+        window.y0 + shift[1],
+        window.y1 + shift[1],
+    )
+    .expect("a valid window");
+
+    // The window moves with the image: the same contour, point for point.
+    let a = still.contours(0.0, window, level);
+    let b = moved.contours(0.0, along, level);
+    assert!(!a.lines.is_empty());
+    assert_eq!(a.lines.len(), b.lines.len());
+    for (p, q) in a.lines.iter().zip(&b.lines) {
+        assert_eq!(p.len(), q.len());
+        for (p, q) in p.iter().zip(q) {
+            let off = (q[0] - p[0] - shift[0]).hypot(q[1] - p[1] - shift[1]);
+            assert!(off <= CONTOUR_ANALYTIC_NM, "{p:?} -> {q:?}");
+        }
+    }
+
+    // The window stays: the grid falls elsewhere on the shape, the contour does not.
+    for point in moved.contours(0.0, window, level).lines.iter().flatten() {
+        let off = distance_to_crooked(*point, shift, level);
+        assert!(off <= CONTOUR_ANALYTIC_NM, "{point:?}: {off}");
+    }
+}
+
+#[test]
+fn property_symmetric_image_gives_a_symmetric_contour() {
+    let u = TAU / 120.0;
+    let image = Synthetic::new(64, 64, |x, y| {
+        0.4 + 0.12 * (u * x).cos()
+            + 0.08 * (2.0 * u * y).cos()
+            + 0.05 * (u * x).cos() * (u * y).cos()
+    });
+    let got = image.contours(0.0, square_window(300.0), RESIST_THRESHOLD);
+    let points: Vec<[f64; 2]> = got.lines.iter().flatten().copied().collect();
+    assert!(!points.is_empty());
+    for &[x, y] in &points {
+        for mirror in [[-x, y], [x, -y]] {
+            let nearest = points
+                .iter()
+                .map(|q| (q[0] - mirror[0]).hypot(q[1] - mirror[1]))
+                .fold(f64::INFINITY, f64::min);
+            assert!(
+                nearest <= CONTOUR_ANALYTIC_NM,
+                "({x}, {y}) has no mirror at {mirror:?}: {nearest}"
+            );
+        }
+    }
+}
+
+/// One dark line, `1 - cos^400`, of the width of two grid steps at the level that cuts it
+/// there. It must be found wherever it falls between the grid nodes.
+#[test]
+fn property_thin_line_of_two_grid_steps_is_kept_c17() {
+    // Literal, not the constant: a coarser grid has to fail here.
+    let half = 4.0;
+    let dip = |d: f64| (PI * d / TILE).cos().powi(400);
+    let level = 1.0 - dip(half);
+    for centre in [0.0, 0.7, 1.3, 2.0, 3.99] {
+        let image = Synthetic::new(512, 4, |x, _| 1.0 - dip(x - centre));
+        let window = square_window(600.0);
+        let got = image.contours(0.0, window, level);
+        assert_eq!(got.state, ResistState::Patterned, "at {centre}");
+        assert_eq!(got.polygons.len(), 1, "at {centre}");
+        let edges = [centre - half, centre + half];
+        let worst = straight_edge_error(&got, &edges, |x| 1.0 - dip(x - centre) <= level);
+        assert!(worst <= CONTOUR_ANALYTIC_NM, "at {centre}: {worst}");
+    }
+}
+
+#[test]
+fn property_states_of_a_uniform_window_c17() {
+    let window = Window::new(-550.0, 610.0, -100.0, 90.0).expect("a valid window");
+    let size = (window.x1 - window.x0) * (window.y1 - window.y0);
+    for image in [two_beam(0.35, 0.25, 120.0), lattice()] {
+        let all = image.contours(0.0, window, 0.7);
+        assert_eq!(all.state, ResistState::AllResist);
+        assert!(all.lines.is_empty());
+        assert_eq!(all.polygons.len(), 1);
+        assert!(all.polygons[0].holes.is_empty());
+        assert!((area(&all.polygons[0].outer) - size).abs() < 1e-6 * size);
+        assert!(all.value_range.1 <= 0.7);
+
+        let none = image.contours(0.0, window, 0.01);
+        assert_eq!(none.state, ResistState::AllRemoved);
+        assert!(none.lines.is_empty() && none.polygons.is_empty());
+        assert!(none.value_range.0 > 0.01);
+    }
+}
+
+#[test]
+fn property_lines_never_run_along_the_window_edge_c17() {
+    let checkerboard = Synthetic::new(64, 64, |x, y| {
+        0.35 + 0.15 * (TAU * x / 120.0).cos() * (TAU * y / 120.0).cos()
+    });
+    let crooked = Synthetic::new(64, 64, crooked);
+    // Sides that cut through resist, one of them through a row of saddles.
+    let window = Window::new(-550.0, 610.0, -90.0, 90.0).expect("a valid window");
+    let sides = [
+        (0, window.x0),
+        (0, window.x1),
+        (1, window.y0),
+        (1, window.y1),
+    ];
+    let along = |a: [f64; 2], b: [f64; 2]| {
+        sides
+            .iter()
+            .any(|&(axis, side)| a[axis] == side && b[axis] == side)
+    };
+    for (image, level) in [
+        (two_beam(0.35, 0.25, 120.0), 0.3131),
+        (three_beam(0.5, 0.3, 120.0), 0.3131),
+        (lattice(), 0.4),
+        (checkerboard, 0.3505),
+        (crooked, 0.45),
+    ] {
+        let got = image.contours(0.0, window, level);
+        assert!(!got.lines.is_empty());
+        for line in &got.lines {
+            for pair in line.windows(2) {
+                assert!(!along(pair[0], pair[1]), "{pair:?} runs along the edge");
+            }
+        }
+        // The check is about something: the closed polygons do use the window edge.
+        assert!(got.polygons.iter().any(|p| {
+            (0..p.outer.len()).any(|i| along(p.outer[i], p.outer[(i + 1) % p.outer.len()]))
+        }));
+    }
+}
+
+#[test]
+fn property_rings_repeat_no_point_and_keep_the_area_c17() {
+    let window = Window::new(-550.0, 610.0, -100.0, 90.0).expect("a valid window");
+    let distinct = |contours: &Contours| {
+        for polygon in &contours.polygons {
+            for ring in std::iter::once(&polygon.outer).chain(&polygon.holes) {
+                for (i, a) in ring.iter().enumerate() {
+                    let b = ring[(i + 1) % ring.len()];
+                    assert!(
+                        (a[0] - b[0]).hypot(a[1] - b[1]) > 1e-9,
+                        "{a:?} is there twice"
+                    );
+                }
+            }
+        }
+    };
+    // All nodes exactly at the level: the zero-width cells meet the corners twice.
+    let flat = Synthetic::new(8, 8, |_, _| 0.5).contours(0.0, window, 0.5);
+    distinct(&flat);
+
+    for (a, b, level) in [(0.35, 0.25, 0.3131), (0.35, 0.25, 0.45), (0.3, 0.2, 0.3131)] {
+        let period = 120.0;
+        let got = two_beam(a, b, period).contours(0.0, window, level);
+        distinct(&got);
+        // Resist is where cos ux <= c, that is [x*, period - x*] in every period.
+        let start = period / TAU * ((level - a) / b).acos();
+        let width: f64 = (-10..=10)
+            .map(|n| {
+                let from = f64::from(n) * period + start;
+                let to = f64::from(n + 1) * period - start;
+                (to.min(window.x1) - from.max(window.x0)).max(0.0)
+            })
+            .sum();
+        let expected = width * (window.y1 - window.y0);
+        let measured: f64 = got.polygons.iter().map(|p| area(&p.outer)).sum();
+        let length: f64 = got
+            .lines
+            .iter()
+            .flat_map(|line| line.windows(2))
+            .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
+            .sum();
+        assert!(
+            (measured - expected).abs() <= CONTOUR_ANALYTIC_NM * length,
+            "area {measured} against {expected}"
+        );
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(256))]
+
+    /// Any two-beam image against the closed form. `b` is at least 0.1, so that the slope at
+    /// the narrowest feature of one grid step is above 1.6e-4 per nm and the 1e-7 rounding
+    /// of f32 samples stays below the position tolerance.
+    #[test]
+    fn property_any_two_beam_matches_the_closed_form(
+        a in 0.25f64..0.5,
+        b in 0.1f64..0.25,
+        sigma in 0.0f64..30.0,
+        dose in 0.5f64..1.5,
+    ) {
+        let period = 120.0;
+        let level = RESIST_THRESHOLD / dose;
+        let amplitude = b * gain(sigma, period, 1.0);
+        let window = Window::new(-180.0, 180.0, -20.0, 20.0).expect("a valid window");
+        let got = two_beam(a, b, period).contours(sigma, window, level);
+        let value = |x: f64| a + amplitude * (TAU * x / period).cos();
+        let c = (level - a) / amplitude;
+        // Widths of the resist and of the opening in one period.
+        let opening = period * c.clamp(-1.0, 1.0).acos() / PI;
+        if (level - a).abs() >= amplitude + CONTOUR_RESIDUAL_ABS {
+            let state = if c > 0.0 {
+                ResistState::AllResist
+            } else {
+                ResistState::AllRemoved
+            };
+            prop_assert_eq!(got.state, state);
+        } else if opening >= CONTOUR_STEP_NM && period - opening >= CONTOUR_STEP_NM {
+            let expected = crossings(&[c], period, window);
+            let worst = straight_edge_error(&got, &expected, |x| value(x) <= level);
+            prop_assert!(worst <= CONTOUR_ANALYTIC_NM, "{worst:.2e} nm");
+        } else {
+            // Thinner than a grid step: it may be missed, but no point is off the level.
+            for point in got.lines.iter().flatten() {
+                prop_assert!((value(point[0]) - level).abs() <= CONTOUR_RESIDUAL_ABS);
+            }
+        }
+    }
+}
+
+#[test]
+fn property_invalid_requests_are_errors_and_do_not_panic() {
+    let image = two_beam(0.35, 0.25, 120.0).band(0.0);
+    let (nan, inf) = (f64::NAN, f64::INFINITY);
+    for [x0, x1, y0, y1] in [
+        [1.0, -1.0, 0.0, 1.0],
+        [0.0, 1.0, 1.0, -1.0],
+        [0.0, 0.0, 0.0, 1.0],
+        [0.0, 1.0, 2.0, 2.0],
+        [nan, 1.0, 0.0, 1.0],
+        [0.0, inf, 0.0, 1.0],
+        [0.0, 1.0, -inf, 1.0],
+        [-f64::MAX, f64::MAX, 0.0, 1.0],
+    ] {
+        assert!(matches!(
+            Window::new(x0, x1, y0, y1),
+            Err(LithoError::InvalidWindow { .. })
+        ));
+        // The fields are public: a window that skipped the constructor is refused too.
+        assert!(matches!(
+            extract(&image, TILE, TILE, Window { x0, x1, y0, y1 }, 0.3, 4.0),
+            Err(LithoError::InvalidWindow { .. })
+        ));
+    }
+    let window = square_window(10.0);
+    let run = |level, step| extract(&image, TILE, TILE, window, level, step);
+    for step in [0.0, -1.0, nan, inf, -inf] {
+        assert!(matches!(
+            run(0.3, step),
+            Err(LithoError::InvalidContourStep { .. })
+        ));
+    }
+    for level in [nan, inf, -inf] {
+        assert!(matches!(
+            run(level, 4.0),
+            Err(LithoError::NotFinite {
+                field: ParamField::Dose
+            })
+        ));
+    }
+    for tile in [0.0, -1.0, nan, inf] {
+        assert!(extract(&image, tile, TILE, window, 0.3, 4.0).is_err());
+        assert!(extract(&image, TILE, tile, window, 0.3, 4.0).is_err());
+    }
+
+    // 4096 cells of 4 nm are the last window that fits, on either axis.
+    let limit = CONTOUR_MAX_NODES_PER_AXIS;
+    let longest = 4.0 * (limit - 1) as f64;
+    for (width, height) in [(longest, 8.0), (8.0, longest)] {
+        let fits = Window::new(0.0, width, 0.0, height).expect("a valid window");
+        assert!(extract(&image, TILE, TILE, fits, 0.3, 4.0).is_ok());
+    }
+    for (width, height) in [(longest + 4.0, 8.0), (8.0, longest + 4.0)] {
+        let over = Window::new(0.0, width, 0.0, height).expect("a valid window");
+        assert_eq!(
+            extract(&image, TILE, TILE, over, 0.3, 4.0).err(),
+            Some(LithoError::GridTooLarge {
+                n: limit + 1,
+                max_n: limit
+            })
+        );
+    }
+    // A count that fits in no integer.
+    assert!(matches!(
+        run(0.3, 1e-300),
+        Err(LithoError::GridTooLarge { .. })
+    ));
 }

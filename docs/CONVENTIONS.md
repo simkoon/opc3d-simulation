@@ -135,8 +135,8 @@
 | `STATS_EXTREMA_ABS` | 1e-5 | 오라클 대비 최대 1.12e-6(접점 배열 피치 622, CD 522, `stats_extrema.oracle_error_max`), 전수 다듬기 대비 거친 스캔점 164개 모두 0(`preset_scan.pruned_vs_exhaustive_max`) | 보고한 `stats.min`/`stats.max` 대 조밀 재표본 오라클의 절대 차, clear field = 1, 오라클 시나리오 15개(C-13). 같은 값이 거친 스캔점에서 운영 경로 대 전수 다듬기 비교의 허용이기도 하다. 화면에 보이는 소수 넷째 자리 단위 1e-4의 10분의 1이고 f32 대 f64 상한 1e-5와 같다. 상수는 바꾸지 않았고, 지금은 두 실측 가운데 큰 쪽의 약 9배다 |
 | `THRESHOLD_ANCHOR_ABS` | 1e-4 | 영상 평균 0.313144와 임계값의 차 4.4e-5, `(최대+최소)/2`와 평균의 차 4.0e-9 | D-34: 상수를 소수 4자리로 적어서 생기는 차이(4.4e-5 안팎)를 덮는다. 기본 광학의 밀집 L/S 120/60에서 잰다(`resist_threshold_anchor_*`, C-14). 실측의 약 2.3배이고, 넘으면 넓히지 않는다 |
 | `DIFFUSION_ATTENUATION_REL` | 1e-6 | 최대 1.7e-7(`resist_diffusion_attenuation_rel`) | 확산 뒤 2광속 진폭 대 `b·exp(−2π²σ²/Λ²)`의 상대 차. 계수마다 곱하는 인자를 f32로 내리는 것이 약 6e-8이다(C-16) |
-| `CONTOUR_RESIDUAL_ABS` | 1e-5 | 잰 값은 `resist_contour_residual` | 같은 대역 제한 영상을 다른 방법으로 읽은 값의 차(clear field = 1): 접은 급수와 격자 값 대 `BandLimited::sample`, 컨투어 점 대 독립 f64 푸리에 합. f32 대 f64 상한 1e-5와 같다(C-16, C-17) |
-| `CONTOUR_ANALYTIC_NM` | 1e-3 | 조사 프로토타입의 실측 2e-6 nm | 컨투어 위치 대 해석해(nm): 곧은 에지는 x의 차, 굽은 에지는 `\|I − level\| / \|∇I\|`. 선형 보간만 쓰면 0.05~0.45 nm 틀린다(C-17) |
+| `CONTOUR_RESIDUAL_ABS` | 1e-5 | 컨투어 점 최대 4.1e-8(`resist_contour_residual`) | 같은 대역 제한 영상을 다른 방법으로 읽은 값의 차(clear field = 1): 접은 급수와 격자 값 대 `BandLimited::sample`, 컨투어 점 대 독립 f64 푸리에 합. f32 대 f64 상한 1e-5와 같다(C-16, C-17) |
+| `CONTOUR_ANALYTIC_NM` | 1e-3 | 2광속 3.6e-6, 3광속 1.3e-5, 2차원 2.2e-5 nm(`resist_contour_*_nm`). 조사 프로토타입은 2e-6 nm | 컨투어 위치 대 해석해(nm): 곧은 에지는 x의 차, 굽은 에지는 `\|I − level\| / \|∇I\|`. 선형 보간만 쓰면 0.05~0.45 nm 틀린다(C-17) |
 
 #### 구적 시험점
 
@@ -218,7 +218,7 @@
 - **상태:** 폴리곤이 없으면 `all_removed`, 선이 없이 폴리곤이 창 전체면 `all_resist`, 그 밖은 `patterned`다.
 - **한계:** 격자 간격보다 가는 부분(남는 쪽이든 없어지는 쪽이든)은 빠질 수 있다.
 - 코드 위치: `resist/mod.rs`(`Window`, `Contours`), `resist/contour.rs`(`extract`).
-- 테스트(`tests/resist.rs`): `contour_two_beam_matches_the_closed_form_c17`, `contour_three_beam_matches_the_closed_form_c17`, `contour_lattice_points_are_on_the_closed_form_c17`, `contour_saddle_cells_follow_the_value_at_their_centre`, `contour_points_are_at_the_level_by_an_independent_sum_c17`, `contour_value_equal_to_the_level_is_resist_c16`, `contour_grid_is_at_most_the_step_and_the_display_pixel_c17`.
+- 테스트(`tests/resist.rs`): `contour_two_beam_matches_the_closed_form_c17`, `contour_three_beam_matches_the_closed_form_c17`, `contour_lattice_points_are_on_the_closed_form_c17`, `contour_saddle_cells_follow_the_value_at_their_centre`, `contour_points_are_at_the_level_by_an_independent_sum_c17`, `contour_value_equal_to_the_level_is_resist_c16`, `contour_grid_is_at_most_the_step_and_the_display_pixel_c17`, `property_translation_moves_the_contour_with_the_image`, `property_symmetric_image_gives_a_symmetric_contour`, `property_thin_line_of_two_grid_steps_is_kept_c17`, `property_states_of_a_uniform_window_c17`, `property_lines_never_run_along_the_window_edge_c17`, `property_rings_repeat_no_point_and_keep_the_area_c17`, `property_any_two_beam_matches_the_closed_form`, `property_invalid_requests_are_errors_and_do_not_panic`.
 
 ## 불일치 처리 순서
 
