@@ -6,6 +6,7 @@
 //! [`Simulator::resist`](crate::Simulator::resist)가 맡는다.
 
 pub mod contour;
+pub mod target;
 
 use crate::LithoError;
 use crate::presets::RESIST_THRESHOLD;
@@ -139,6 +140,8 @@ pub struct ResistRead {
     pub diffusion_nm: f64,
     /// 이 창에 모양이 생기고 없어지는 도즈.
     pub limit: DoseLimit,
+    /// 이 창의 타깃 윤곽([`target::target_outlines`]).
+    pub target: Vec<Vec<[f64; 2]>>,
 }
 
 #[cfg(test)]

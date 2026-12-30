@@ -9,7 +9,7 @@ use crate::presets::{
     Boundary, CUT_POINTS, CutOrientation, ImageSampler, OpticsInput, PresetId, Quality, Scenario,
     SimOutput, diffusion_of, dose_of, simulate_with_sampler, validate,
 };
-use crate::resist::{DoseLimit, ResistLine, ResistRead, Window, contour};
+use crate::resist::{DoseLimit, ResistLine, ResistRead, Window, contour, target};
 
 /// 영상을 정하는 입력: 도즈와 확산 길이를 뺀 시나리오 전부다. 수는 비트로 견주므로, 그 형태가 읽지 않는
 /// 값에 NaN이 남아 있어도 같은 입력으로 안다.
@@ -54,6 +54,8 @@ impl ImageKey {
 
 struct Held {
     key: ImageKey,
+    /// 영상을 푼 시나리오. 키가 같은 동안 도형은 같다.
+    scenario: Scenario,
     out: SimOutput,
     sampler: ImageSampler,
     /// 마지막으로 성공한 `compute`의 확산 길이(nm). `out.meta`는 영상을 푼 때의 것이다.
@@ -111,6 +113,7 @@ impl Simulator {
                     }
                     Held {
                         key,
+                        scenario: *s,
                         diffusion_nm: out.meta.diffusion_nm,
                         level: out.meta.threshold_over_dose,
                         blurred: None,
@@ -184,12 +187,12 @@ impl Simulator {
             Boundary::Periodic => window,
         };
         let contours = contour::extract(blurred, lx, ly, window, held.level, max_step_nm)?;
-        let contours_range = contours.value_range;
         Ok(Some(ResistRead {
+            limit: DoseLimit::of(contours.value_range),
             contours,
             level: held.level,
             diffusion_nm: held.diffusion_nm,
-            limit: DoseLimit::of(contours_range),
+            target: target::target_outlines(&held.scenario, window),
         }))
     }
 

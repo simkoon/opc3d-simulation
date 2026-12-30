@@ -132,5 +132,8 @@ pub const CONTOUR_ANALYTIC_NM: f64 = 1e-3;
 pub const ANCHOR_WIDTH_NM: f64 = 0.05;
 
 /// Area inside the target outline of the L shape against the chrome of its mask raster
-/// (`SimOutput.mask`, the display grid), relative. Not yet measured; C-12.
-pub const TARGET_VS_RASTER_REL: f64 = 0.0;
+/// (`SimOutput.mask`, the display grid), relative. The pixel is 128/15 nm, so a CD in whole or
+/// tenth nanometres gives coverages that f32 holds exactly (measured up to 3.6e-15, at CD 10);
+/// a CD in hundredths does not, and the largest measured difference is 3.5e-9 (CD 61.37). The
+/// value is the smallest power of ten that is at least 10 times that; C-12.
+pub const TARGET_VS_RASTER_REL: f64 = 1e-7;

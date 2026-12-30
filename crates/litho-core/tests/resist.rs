@@ -1738,7 +1738,9 @@ fn target_of_the_l_shape_is_one_hexagon() {
 #[test]
 fn target_area_of_the_l_shape_is_the_chrome_of_the_raster_c11() {
     let mut worst = 0.0f64;
-    for cd in [10.0, 60.0, 61.0, 133.0, 200.0] {
+    // The display pixel is 128/15 nm, so whole and tenth nanometres give coverages that f32
+    // holds exactly. The hundredths do not, which is the general case.
+    for cd in [10.0, 33.71, 60.0, 61.0, 61.37, 133.0, 200.0] {
         let s = l_shape(cd);
         let out = simulate(&s).expect("valid");
         let [lx, ly] = out.meta.tile_nm;

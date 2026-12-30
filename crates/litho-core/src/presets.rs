@@ -642,7 +642,7 @@ fn controls_of(id: PresetId) -> Vec<ControlSpec> {
 }
 
 /// Whether the preset repeats a unit cell (and so has a pitch).
-fn is_periodic(id: PresetId) -> bool {
+pub(crate) fn is_periodic(id: PresetId) -> bool {
     matches!(id, PresetId::DenseLs | PresetId::ContactArray)
 }
 
