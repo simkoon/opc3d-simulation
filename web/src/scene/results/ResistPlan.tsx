@@ -5,7 +5,7 @@
 import { useEffect, useMemo } from "react";
 import { PlaneGeometry, ShapeGeometry } from "three";
 import { computeView } from "../../render/view";
-import { LAYER, UNIT_NM } from "../coords";
+import { LAYER_STEP, UNIT_NM } from "../coords";
 import { patternSize } from "../pattern";
 import { polygonsToShapes } from "../shapes";
 import { NOT_COMPUTED_OPACITY, type SceneColors } from "../tokens";
@@ -50,7 +50,7 @@ export function ResistPlan({
       {remains && (
         <mesh
           geometry={remains}
-          position-y={LAYER.target / UNIT_NM.pattern}
+          position-y={LAYER_STEP / UNIT_NM.pattern}
           rotation-x={-Math.PI / 2}
         >
           <meshBasicMaterial {...fade} color={colors["scene-resist"]} />

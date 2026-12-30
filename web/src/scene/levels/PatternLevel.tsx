@@ -7,7 +7,7 @@ import { scaleBarLength } from "../../render/ticks";
 import { computeView, type ViewMeta } from "../../render/view";
 import { useSimStore } from "../../store/simStore";
 import { LEVEL_VIEW } from "../controls";
-import { LAYER, waferToScene } from "../coords";
+import { LAYER_STEP, waferToScene } from "../coords";
 import { type Dimension, DimLine } from "../DimLine";
 import type { Anchor } from "../LabelProjector";
 import { patternSize } from "../pattern";
@@ -107,7 +107,7 @@ export function PatternLevel({
       {/* XY에 만든 평면을 눕힌다(coords.ts). 결과 면(y = 0)과 겹치지 않게 조금 아래다. 레지스트 표시는
           기판이 두께를 가진 입체라 `Resist`가 그린다. */}
       {light && (
-        <mesh rotation-x={-Math.PI / 2} position-y={-LAYER.target / unitNm}>
+        <mesh rotation-x={-Math.PI / 2} position-y={-LAYER_STEP / unitNm}>
           <planeGeometry args={[side, side]} />
           <meshBasicMaterial
             color={colors["scene-substrate"]}

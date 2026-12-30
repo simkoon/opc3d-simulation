@@ -5,13 +5,13 @@
 // 늘 마운트하고 `visible`만 바꾼다. 상태가 바뀔 때 GPU 자원을 만들거나 버리지 않는다.
 
 import { useMemo } from "react";
-import { LAYER, UNIT_NM } from "../coords";
+import { LAYER_TOP, UNIT_NM } from "../coords";
 import type { SceneColors } from "../tokens";
 import { OverlayLines } from "./OverlayLines";
 
-/** 테두리는 무늬보다 바깥이고 컨투어보다 조금 위다. */
+/** 테두리는 무늬보다 바깥이고 맨 위의 층보다 조금 위다. */
 const OUTSET = 1.08;
-const HEIGHT = (2 * LAYER.contour) / UNIT_NM.pattern;
+const HEIGHT = (2 * LAYER_TOP) / UNIT_NM.pattern;
 /** 한 변의 점선 칸 수. 칸의 반이 선이다. */
 const DASHES_PER_SIDE = 16;
 const WIDTH = { core: 1.5, halo: 4 };

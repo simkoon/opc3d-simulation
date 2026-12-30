@@ -4,8 +4,7 @@
 
 import { useMemo } from "react";
 import { computeView } from "../../render/view";
-import { OVERLAY_WIDTHS } from "../../ui/PlotInteraction";
-import { LAYER, UNIT_NM } from "../coords";
+import { LAYER, OVERLAY_3D, UNIT_NM } from "../coords";
 import { contourSegments, patternSize } from "../pattern";
 import { aerialBytes } from "../textures";
 import { NOT_COMPUTED_OPACITY, type SceneColors } from "../tokens";
@@ -81,9 +80,9 @@ export function LightMap({
           segments={target}
           color={colors["overlay-line"]}
           haloColor={colors["overlay-halo"]}
-          width={OVERLAY_WIDTHS.target}
+          width={OVERLAY_3D.target}
           dash={{ size: dash, gap: dash }}
-          order={1}
+          order={OVERLAY_3D.order.target}
         />
       )}
       {contour &&
@@ -95,8 +94,8 @@ export function LightMap({
             segments={contour}
             color={colors["overlay-before"]}
             haloColor={colors["overlay-halo"]}
-            width={OVERLAY_WIDTHS.contour}
-            order={3}
+            width={OVERLAY_3D.contour}
+            order={OVERLAY_3D.order.contour}
           />
         ))}
     </group>

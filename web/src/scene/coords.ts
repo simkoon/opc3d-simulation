@@ -49,8 +49,29 @@ export function uvToScene(
   return waferToScene((u - 0.5) * side, (v - 0.5) * side, 0, unitNm);
 }
 
-/** 겹쳐 그리는 층의 높이 오프셋(nm). 위에 있는 것이 아래를 가린다. */
-export const LAYER = { map: 0, target: 1, contour: 2 } as const;
+/**
+ * 결과 면 위에 겹치는 층의 높이(nm). 위에 있는 것이 아래를 가린다. 타깃이 컨투어 위라 같은 자리여도
+ * 가는 타깃의 점선 칸 옆과 틈으로 컨투어가 보인다(D-42 L9).
+ */
+export const LAYER = { map: 0, contour: 1, target: 2 } as const;
+
+const LEVELS = Object.values(LAYER).sort((a, b) => a - b);
+/** 층 사이의 가장 작은 차(nm). 판을 지도 아래로 내리거나 면을 바로 위로 올리는 거리다. */
+export const LAYER_STEP = Math.min(
+  ...LEVELS.slice(1).map((level, i) => level - LEVELS[i]),
+);
+/** 가장 높은 층(nm) */
+export const LAYER_TOP = Math.max(...LEVELS);
+
+/**
+ * 3D 지도와 레지스트 위의 선 굵기(화면 px)와 그리는 차례(후광이 그 수, 심이 그 다음). 컨투어는 2D와 같고
+ * 타깃은 가늘게 그 뒤에 그린다. 2D의 `OVERLAY_WIDTHS`는 바꾸지 않는다.
+ */
+export const OVERLAY_3D = {
+  contour: { core: 2, halo: 5 },
+  target: { core: 1, halo: 3 },
+  order: { contour: 1, target: 3 },
+} as const;
 
 /** 축척마다 장면 단위 1에 해당하는 길이(nm). 마스크 좌표는 4배다. */
 export const UNIT_NM = { pattern: 100, mask: 100 } as const;

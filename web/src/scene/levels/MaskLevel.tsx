@@ -8,7 +8,7 @@ import { BoxGeometry, EdgesGeometry } from "three";
 import { computeView } from "../../render/view";
 import { useSimStore } from "../../store/simStore";
 import { LEVEL_VIEW } from "../controls";
-import { LAYER, waferToScene } from "../coords";
+import { LAYER_STEP, waferToScene } from "../coords";
 import { DimLine } from "../DimLine";
 import { patternSize } from "../pattern";
 import type { ResultState } from "../resultState";
@@ -37,7 +37,7 @@ function Plate({ halfNm, colors }: { halfNm: number; colors: SceneColors }) {
   return (
     // 윗면이 마스크 무늬(y = 0)와 겹치지 않게 조금 아래다.
     <group
-      position={[0, -THICKNESS / 2 - LAYER.target / LEVEL_VIEW.mask.unitNm, 0]}
+      position={[0, -THICKNESS / 2 - LAYER_STEP / LEVEL_VIEW.mask.unitNm, 0]}
     >
       <mesh geometry={plate}>
         <meshStandardMaterial color={colors["scene-body-dim"]} />

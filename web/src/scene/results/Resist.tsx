@@ -8,8 +8,7 @@
 import { useEffect, useMemo } from "react";
 import { BoxGeometry, type Plane } from "three";
 import { computeView, type ViewMeta } from "../../render/view";
-import { OVERLAY_WIDTHS } from "../../ui/PlotInteraction";
-import { LAYER, UNIT_NM, waferToScene } from "../coords";
+import { LAYER, OVERLAY_3D, UNIT_NM, waferToScene } from "../coords";
 import type { Dimension } from "../DimLine";
 import type { Anchor } from "../LabelProjector";
 import { contourSegments, patternSize } from "../pattern";
@@ -171,18 +170,18 @@ export function Resist({
           segments={target}
           color={colors["overlay-line"]}
           haloColor={colors["overlay-halo"]}
-          width={OVERLAY_WIDTHS.target}
+          width={OVERLAY_3D.target}
           dash={{ size: dash, gap: dash }}
-          order={1}
+          order={OVERLAY_3D.order.target}
           clip={clip}
         />
       )}
-      {/* 타깃의 후광보다 뒤에 그려야 윗모서리가 후광에 덮이지 않는다. */}
+      {/* 타깃보다 먼저 그린다. 같은 자리에서는 타깃의 점선이 위에 서고 윗모서리는 그 틈으로 보인다. */}
       {rim && rim.length > 0 && (
         <Hairlines
           segments={rim}
           color={colors["overlay-before"]}
-          order={3}
+          order={OVERLAY_3D.order.contour}
           clip={clip}
         />
       )}
