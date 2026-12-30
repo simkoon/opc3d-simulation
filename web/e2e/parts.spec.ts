@@ -344,6 +344,11 @@ test("(9) 레이저와 후드는 라벨에 남고 고정된 값을 말한다", a
     await at(page, "stage");
     await expect(secondNote(page)).toHaveText(plain);
   }
+  // 기본 조건의 주석에는 방향 주석이 어디에도 없다.
+  await open(page);
+  await expect(page.getByTestId("scene-notes")).not.toContainText(
+    ko["note.orientation"],
+  );
 });
 
 test("(10) 렌즈의 형상을 눌러도 NA로 간다", async ({ page }) => {
