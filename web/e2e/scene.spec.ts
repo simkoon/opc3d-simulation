@@ -244,6 +244,221 @@ test("(7) 3D에서는 컨트롤의 포커스가 보는 곳과 지금 단계를 �
   );
 });
 
+const view = (page: Page) => page.getByTestId("scene-view");
+
+/** 그때까지 그린 프레임 수(시험용 속성) */
+const frames = async (page: Page) =>
+  Number(await scene(page).getAttribute("data-frames"));
+
+const distance = async (page: Page) =>
+  Number(await scene(page).getAttribute("data-distance"));
+
+/** 누르기 전에 걸어, 장면 상자의 `data-camera`와 캔버스를 감싼 요소의 opacity를 차례로 적는다. */
+async function record(page: Page) {
+  await page.evaluate(() => {
+    const log = { camera: [] as string[], opacity: [] as string[] };
+    Object.assign(window, { sceneLog: log });
+    const box = document.querySelector('[data-testid="scene"]');
+    const wrapper = document.querySelector<HTMLElement>(
+      '[data-testid="scene-view"]',
+    );
+    if (!box || !wrapper) throw new Error("장면이 없다");
+    new MutationObserver(() => {
+      log.camera.push(box.getAttribute("data-camera") ?? "");
+    }).observe(box, { attributeFilter: ["data-camera"] });
+    new MutationObserver(() => {
+      log.opacity.push(wrapper.style.opacity);
+    }).observe(wrapper, { attributeFilter: ["style"] });
+  });
+}
+
+const recorded = (page: Page) =>
+  page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          sceneLog: { camera: string[]; opacity: string[] };
+        }
+      ).sceneLog,
+  );
+
+test("(9) 단계를 누르면 카메라가 여러 프레임에 걸쳐 그 정거장으로 간다", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await idle(page);
+  await expect(scene(page)).toHaveAttribute("data-azimuth", "-20.0");
+  await expect(scene(page)).toHaveAttribute("data-polar", "62.0");
+  const overview = await distance(page);
+  expect(overview).toBeCloseTo(3.3, 3);
+
+  await record(page);
+  const before = await frames(page);
+  await page.getByTestId("rail-mask").click();
+  await expect(scene(page)).toHaveAttribute("data-at", "reticle");
+  await idle(page);
+
+  expect((await recorded(page)).camera).toContain("moving");
+  expect(await distance(page)).toBeLessThan(overview);
+  expect(await distance(page)).toBeCloseTo(1.5, 3);
+  // 순간 이동이면 두세 프레임으로 끝난다.
+  expect((await frames(page)) - before).toBeGreaterThan(5);
+});
+
+test("(10) 축척 단계가 바뀌면 장면을 바꾸고 새 장면의 정거장에 선다", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await idle(page);
+  await record(page);
+
+  await page.getByTestId("rail-wafer").click();
+  await idle(page);
+  await expect(scene(page)).toHaveAttribute("data-level", "wafer");
+  await expect(view(page)).toHaveCSS("opacity", "1");
+  expect(await distance(page)).toBeCloseTo(52, 2);
+  // 장면을 바꾸는 순간은 가린다.
+  expect((await recorded(page)).opacity).toContain("0");
+  expect((await readPixels(page, sceneCanvas(page))).painted).toBeGreaterThan(
+    0.05,
+  );
+
+  await page.getByTestId("rail-aerial").click();
+  await idle(page);
+  await expect(scene(page)).toHaveAttribute("data-level", "pattern");
+  await expect(view(page)).toHaveCSS("opacity", "1");
+  expect(await distance(page)).toBeCloseTo(23.79, 1);
+  expect((await readPixels(page, sceneCanvas(page))).painted).toBeGreaterThan(
+    0.05,
+  );
+
+  await page.getByTestId("rail-source").click();
+  await idle(page);
+  await expect(scene(page)).toHaveAttribute("data-level", "machine");
+  await expect(view(page)).toHaveCSS("opacity", "1");
+  expect(await distance(page)).toBeCloseTo(1.4, 3);
+});
+
+test("(11) 이동 중에 다른 곳을 누르면 새 목표로 간다", async ({ page }) => {
+  await page.goto("./");
+  await idle(page);
+
+  await page.getByTestId("rail-wafer").click();
+  await page.getByTestId("rail-mask").click();
+  await idle(page);
+  await expect(scene(page)).toHaveAttribute("data-at", "reticle");
+  await expect(scene(page)).toHaveAttribute("data-level", "machine");
+  await expect(view(page)).toHaveCSS("opacity", "1");
+  expect(await distance(page)).toBeCloseTo(1.5, 3);
+
+  // 장면을 바꿀 즈음에 눌러도 같다. 어느 순간에 걸리든 끝은 새 목표다.
+  await page.getByTestId("rail-wafer").click();
+  await page.waitForTimeout(420);
+  await page.getByTestId("rail-mask").click();
+  await idle(page);
+  await expect(scene(page)).toHaveAttribute("data-level", "machine");
+  await expect(view(page)).toHaveCSS("opacity", "1");
+  expect(await distance(page)).toBeCloseTo(1.5, 3);
+});
+
+test.describe("움직임 줄이기", () => {
+  test.use({ contextOptions: { reducedMotion: "reduce" } });
+
+  test("(12) 전환 없이 바로 옮겨 간다", async ({ page }) => {
+    await page.goto("./");
+    await idle(page);
+    await record(page);
+    const before = await frames(page);
+
+    await page.getByTestId("rail-wafer").click();
+    await expect(scene(page)).toHaveAttribute("data-camera", "idle", {
+      timeout: 1000,
+    });
+    await expect(scene(page)).toHaveAttribute("data-level", "wafer");
+    expect(await distance(page)).toBeCloseTo(52, 2);
+    const log = await recorded(page);
+    expect(log.opacity.filter((o) => o !== "" && o !== "1")).toEqual([]);
+    expect((await frames(page)) - before).toBeLessThan(8);
+  });
+});
+
+test("(13) at이 있는 링크는 장비를 거치지 않고 그 단계에 선다", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const levels: string[] = [];
+    Object.assign(window, { sceneLevels: levels });
+    new MutationObserver(() => {
+      const level = document
+        .querySelector('[data-testid="scene"]')
+        ?.getAttribute("data-level");
+      if (level && levels.at(-1) !== level) levels.push(level);
+    }).observe(document, {
+      subtree: true,
+      childList: true,
+      attributeFilter: ["data-level"],
+    });
+  });
+  await page.goto("./?at=pattern");
+  await idle(page);
+  await expect(page.getByTestId("rail-aerial")).toContainText(/\d\.\d{4}/);
+  await idle(page);
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { sceneLevels: string[] }).sceneLevels,
+    ),
+  ).toEqual(["pattern"]);
+  expect(await distance(page)).toBeCloseTo(23.79, 1);
+});
+
+test("(14) 도착한 뒤에는 프레임을 그리지 않는다", async ({ page }) => {
+  await page.goto("./");
+  await idle(page);
+  await expect(page.getByTestId("rail-aerial")).toContainText(/\d\.\d{4}/);
+  await page.getByTestId("rail-mask").click();
+  await idle(page);
+
+  /** 화면이 `ms` 동안 새로 그려지는 것을 기다린 뒤 장면의 프레임 수를 읽는다. */
+  const after = (ms: number) =>
+    page.evaluate(
+      (ms) =>
+        new Promise<number>((done) => {
+          const end = performance.now() + ms;
+          const tick = () => {
+            if (performance.now() < end) return requestAnimationFrame(tick);
+            done(
+              Number(
+                document
+                  .querySelector('[data-testid="scene"]')
+                  ?.getAttribute("data-frames"),
+              ),
+            );
+          };
+          requestAnimationFrame(tick);
+        }),
+      ms,
+    );
+  // 도착을 알린 뒤의 마무리 프레임이 지나가게 한다.
+  const settled = await after(100);
+  expect(settled).toBeGreaterThan(0);
+  expect(await after(500)).toBe(settled);
+});
+
+test("(15) 2D에 갔다가 돌아오면 카메라는 마지막 곳에 선다", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await idle(page);
+  await page.getByTestId("rail-mask").click();
+  await idle(page);
+  await page.getByTestId("screen-2d").click();
+  await expect(scene(page)).toHaveCount(0);
+  await page.getByTestId("screen-3d").click();
+  await idle(page);
+  await expect(scene(page)).toHaveAttribute("data-at", "reticle");
+  expect(await distance(page)).toBeCloseTo(1.5, 3);
+});
+
 test.describe("엔진 없음", () => {
   // 막은 요청이 콘솔 오류를 낸다.
   test.afterEach(() => {
