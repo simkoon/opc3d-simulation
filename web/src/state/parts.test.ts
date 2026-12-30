@@ -5,7 +5,9 @@ import {
   onHoverPart,
   onSelectPart,
   PART_IDS,
+  PART_TARGETS,
   partOfStation,
+  STEP_HIGHLIGHT,
   selectPart,
   setFocusPart,
   setHoverPart,
@@ -78,5 +80,55 @@ describe("호버, 포커스, 선택의 알림", () => {
     off();
     selectPart("laser");
     expect(listener).toHaveBeenCalledTimes(2);
+  });
+});
+
+const row = (field: string) => `[data-region="${field}"]`;
+
+describe("부품과 단계가 가는 컨트롤", () => {
+  it("여섯 부품의 표다. 레이저와 후드는 바꿀 값이 없다", () => {
+    expect(Object.keys(PART_TARGETS)).toEqual([...PART_IDS]);
+    for (const id of ["laser", "hood"] as const) {
+      expect(PART_TARGETS[id]).toEqual({
+        scroll: null,
+        focus: null,
+        highlight: [],
+      });
+    }
+  });
+
+  it("조명계와 레티클 스테이지는 고른 칸으로 간다", () => {
+    expect(PART_TARGETS.illuminator.focus).toBe(
+      '#illumination-group [data-testid^="illum-"][aria-checked="true"]',
+    );
+    expect(PART_TARGETS.illuminator.highlight).toEqual(["#illumination-group"]);
+    expect(PART_TARGETS.reticle.focus).toBe(
+      '#preset-group [role="radio"][aria-checked="true"]',
+    );
+    expect(PART_TARGETS.reticle.highlight).toEqual([
+      "#preset-group",
+      "#dims-group",
+    ]);
+  });
+
+  it("투영 렌즈는 NA, 웨이퍼 스테이지는 디포커스 슬라이더다", () => {
+    expect(PART_TARGETS.lens.focus).toBe(
+      '[data-testid="control-na-slider"] [role="slider"]',
+    );
+    expect(PART_TARGETS.lens.highlight).toEqual([row("na"), row("defocus")]);
+    expect(PART_TARGETS.stage.focus).toBe(
+      '[data-testid="control-defocus-slider"] [role="slider"]',
+    );
+    expect(PART_TARGETS.stage.highlight).toEqual([row("defocus"), row("dose")]);
+  });
+
+  it("다섯 단계의 테두리다", () => {
+    expect(STEP_HIGHLIGHT).toEqual({
+      source: ["#illumination-group"],
+      mask: ["#preset-group"],
+      pupil: [row("na"), row("defocus")],
+      aerial: [row("dose")],
+      wafer: ["#resist-group"],
+    });
   });
 });

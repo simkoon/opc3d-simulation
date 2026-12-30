@@ -238,3 +238,173 @@ test("(6) 형상 위에 포인터를 올리면 라벨과 포인터 모양이 알
   await expect(label(page, "lens")).not.toHaveAttribute("data-hover");
   await expect(canvas(page)).not.toHaveCSS("cursor", "pointer");
 });
+
+/**
+ * 지금부터 `data-flash`가 켜진 요소를 모은다. 테두리는 1.2초 뒤에 꺼지므로 그때그때 읽지 않고 켜진
+ * 것을 적어 둔다. 정한 것 말고 켜진 것이 없는지도 본다.
+ */
+async function watchFlash(page: Page) {
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    Object.assign(window, { flashed: seen });
+    new MutationObserver((records) => {
+      for (const { target } of records) {
+        const element = target as HTMLElement;
+        if (element.hasAttribute("data-flash")) {
+          seen.push(element.id || (element.dataset.region ?? element.tagName));
+        }
+      }
+    }).observe(document.body, {
+      subtree: true,
+      attributeFilter: ["data-flash"],
+    });
+  });
+}
+
+/** 앞에서 읽은 뒤에 켜진 것. 읽으면 비운다. */
+const flashed = (page: Page) =>
+  page.evaluate(() =>
+    (window as unknown as { flashed: string[] }).flashed.splice(0).sort(),
+  );
+
+const flashOff = (page: Page) =>
+  expect(page.locator("[data-flash]")).toHaveCount(0);
+
+const slider = (page: Page, field: string) =>
+  page.getByTestId(`control-${field}-slider`).getByRole("slider");
+
+const secondNote = (page: Page) =>
+  page.getByTestId("scene-notes").locator("p").nth(1);
+
+test("(7) 조명계를 누르면 고른 조명 형태로 가고 테두리가 켜졌다 꺼진다", async ({
+  page,
+}) => {
+  await open(page);
+  await watchFlash(page);
+  await label(page, "illuminator").click();
+  await expect(page.getByTestId("illum-annular")).toBeFocused();
+  expect(await flashed(page)).toEqual(["illumination-group"]);
+  await flashOff(page);
+});
+
+test("(8) 레티클, 렌즈, 웨이퍼 스테이지는 그 컨트롤로 간다", async ({
+  page,
+}) => {
+  await open(page);
+  await watchFlash(page);
+  const cases = [
+    {
+      id: "reticle",
+      focus: page.getByTestId("preset-radio-dense_ls"),
+      lit: ["dims-group", "preset-group"],
+    },
+    { id: "lens", focus: slider(page, "na"), lit: ["defocus", "na"] },
+    { id: "stage", focus: slider(page, "defocus"), lit: ["defocus", "dose"] },
+  ];
+  for (const { id, focus, lit } of cases) {
+    await label(page, id).click();
+    await expect(focus, id).toBeFocused();
+    expect(await flashed(page), id).toEqual(lit);
+    await flashOff(page);
+    await at(page, id);
+  }
+});
+
+test("(9) 레이저와 후드는 라벨에 남고 고정된 값을 말한다", async ({ page }) => {
+  await open(page);
+  await watchFlash(page);
+  await expect(secondNote(page)).toHaveText(ko["note.orientation"]);
+  const cases = [
+    ["laser", ko["part.laser.desc"]({ lambda: "193" })],
+    ["hood", ko["part.hood.desc"]({ n: "1.44" })],
+  ];
+  for (const [id, text] of cases) {
+    await label(page, id).click();
+    await at(page, id);
+    await expect(label(page, id)).toBeFocused();
+    await expect(secondNote(page)).toHaveText(text);
+    expect(await flashed(page)).toEqual([]);
+  }
+  await label(page, "stage").click();
+  await at(page, "stage");
+  await expect(secondNote(page)).toHaveText(ko["note.orientation"]);
+});
+
+test("(10) 렌즈의 형상을 눌러도 NA로 간다", async ({ page }) => {
+  await open(page);
+  await watchFlash(page);
+  const lens = await anchorOf(page, "lens");
+  await page.mouse.click(lens.x, lens.y);
+  await expect(slider(page, "na")).toBeFocused();
+  expect(await flashed(page)).toEqual(["defocus", "na"]);
+  await at(page, "lens");
+});
+
+test("(11) 3D에서 단계를 누르면 포커스는 버튼에 남고 묶음의 테두리만 켜진다", async ({
+  page,
+}) => {
+  await open(page);
+  await watchFlash(page);
+  const cases = [
+    ["source", "source", ["illumination-group"]],
+    ["mask", "reticle", ["preset-group"]],
+    ["pupil", "lens", ["defocus", "na"]],
+    ["aerial", "pattern", ["dose"]],
+    ["wafer", "wafer", ["resist-group"]],
+  ] as const;
+  for (const [step, station, lit] of cases) {
+    const button = page.getByTestId(`rail-${step}`);
+    await button.click();
+    await expect(button, step).toBeFocused();
+    expect(await flashed(page), step).toEqual(lit);
+    await at(page, station);
+    await expect(button, step).toBeFocused();
+    await flashOff(page);
+  }
+});
+
+for (const [motion, behavior] of [
+  ["no-preference", "smooth"],
+  ["reduce", "auto"],
+] as const) {
+  test(`(12) 움직임 ${motion}에서 컨트롤로의 스크롤은 ${behavior}다`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: motion });
+    await open(page);
+    await watchFlash(page);
+    await page.evaluate(() => {
+      const seen: unknown[] = [];
+      Object.assign(window, { scrolled: seen });
+      const original = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = function (options) {
+        seen.push(options);
+        original.call(this, options);
+      };
+    });
+    await label(page, "lens").click();
+    await expect(slider(page, "na")).toBeFocused();
+    expect(await flashed(page)).toEqual(["defocus", "na"]);
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { scrolled: unknown[] }).scrolled,
+      ),
+    ).toEqual([{ block: "nearest", behavior }]);
+  });
+}
+
+test("(13) 컨트롤에 포커스가 가도 카메라는 그 부품에 있다", async ({
+  page,
+}) => {
+  await open(page);
+  await label(page, "illuminator").click();
+  await at(page, "source");
+  await expect(page.getByTestId("illum-annular")).toBeFocused();
+  // 다른 컨트롤로 옮겨 가도 마찬가지다.
+  await page.getByTestId("control-dose-input").focus();
+  await expect(scene(page)).toHaveAttribute("data-at", "source");
+  await expect(page.getByTestId("rail-source")).toHaveAttribute(
+    "aria-current",
+    "step",
+  );
+});
