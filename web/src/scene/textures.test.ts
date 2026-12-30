@@ -20,6 +20,7 @@ import {
   aerialBytes,
   coverageBytes,
   edgeMix,
+  glslColor,
   MASK_EDGE,
   makeCoverageTexture,
   makeDataTexture,
@@ -319,5 +320,17 @@ describe("spectrumBytes", () => {
         [0, 0, 0],
       ),
     ).toThrow();
+  });
+});
+
+describe("glslColor", () => {
+  it("토큰의 값 그대로 0 ~ 1의 세 성분이다", () => {
+    expect(glslColor("#0c0f14")).toBe("0.0471, 0.0588, 0.0784");
+    expect(glslColor("#ffffff")).toBe("1.0000, 1.0000, 1.0000");
+  });
+
+  it("빌드가 세 자리로 줄인 값도 같은 색이다", () => {
+    expect(glslColor("#111")).toBe(glslColor("#111111"));
+    expect(glslColor("#f80")).toBe("1.0000, 0.5333, 0.0000");
   });
 });

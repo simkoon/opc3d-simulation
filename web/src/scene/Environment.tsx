@@ -20,6 +20,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { HorizontalBlurShader } from "three/examples/jsm/shaders/HorizontalBlurShader.js";
 import { VerticalBlurShader } from "three/examples/jsm/shaders/VerticalBlurShader.js";
 import { FLOOR_SIZE_M, FLOOR_X_M } from "./dimensions";
+import { glslColor } from "./textures";
 import type { SceneColors } from "./tokens";
 
 /** 하이라이트가 흰색으로 날아가지 않는 세기 */
@@ -67,7 +68,7 @@ function createShadow(color: string) {
     // 가까울수록 진하고 토큰의 색으로 칠한다.
     shader.fragmentShader = shader.fragmentShader.replace(
       "vec4( vec3( 1.0 - fragCoordZ ), opacity );",
-      `vec4( vec3( ${glsl(color)} ) * fragCoordZ * 2.0, 1.0 - fragCoordZ );`,
+      `vec4( vec3( ${glslColor(color)} ) * fragCoordZ * 2.0, 1.0 - fragCoordZ );`,
     );
   };
   const blurMaterial = (
@@ -123,12 +124,6 @@ function createShadow(color: string) {
     },
   };
 }
-
-/** `#rrggbb`를 셰이더의 vec3 값으로. 색 변환을 거치지 않고 토큰의 값 그대로 칠한다. */
-const glsl = (hex: string) =>
-  [1, 3, 5]
-    .map((i) => (Number.parseInt(hex.slice(i, i + 2), 16) / 255).toFixed(4))
-    .join(", ");
 
 function ContactShadow({ color }: { color: string }) {
   const resources = useMemo(() => createShadow(color), [color]);

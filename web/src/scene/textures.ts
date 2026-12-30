@@ -242,3 +242,14 @@ export function maskMaterial(
     toneMapped: false,
   });
 }
+
+/**
+ * CSS의 색 글자를 셰이더의 vec3 값으로. 색 변환을 거치지 않고 토큰의 값 그대로 칠한다. 빌드가 값을 세
+ * 자리로 줄일 수 있어(tokens.ts) 글자를 직접 자르지 않는다.
+ */
+export function glslColor(color: string): string {
+  const hex = new Color(color).getHex(SRGBColorSpace);
+  return [hex >> 16, (hex >> 8) & 255, hex & 255]
+    .map((value) => (value / 255).toFixed(4))
+    .join(", ");
+}
