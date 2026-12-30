@@ -244,8 +244,13 @@ test("(10) 표시 토글은 장비와 인쇄 패턴 단계에만 있다", async 
 test("(11) 뒤집힘을 그리지 않았다는 주석은 장비와 마스크 무늬 단계에 있다", async ({
   page,
 }) => {
-  await open(page);
   const notes = page.getByTestId("scene-notes");
+  // 기본 조건의 장비 단계에서는 안내가 방향 주석의 자리를 대신한다(D-42 L11).
+  await open(page);
+  await expect(notes).toContainText(ko["note.isofocal"]);
+  await expect(notes).not.toContainText(ko["note.orientation"]);
+  // 조건이 깨진 주소의 장비 단계에는 방향 주석이 있다.
+  await open(page, "./?dose=1.05");
   await expect(notes).toContainText(ko["note.orientation"]);
   await page.getByTestId("ladder-mask").click();
   await expect(scene(page)).toHaveAttribute("data-level", "mask");

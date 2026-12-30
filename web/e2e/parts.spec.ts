@@ -321,23 +321,29 @@ test("(8) 레티클, 렌즈, 웨이퍼 스테이지는 그 컨트롤로 간다",
 });
 
 test("(9) 레이저와 후드는 라벨에 남고 고정된 값을 말한다", async ({ page }) => {
-  await open(page);
-  await watchFlash(page);
-  await expect(secondNote(page)).toHaveText(ko["note.orientation"]);
   const cases = [
     ["laser", ko["part.laser.desc"]({ lambda: "193" })],
     ["hood", ko["part.hood.desc"]({ n: "1.44" })],
   ];
-  for (const [id, text] of cases) {
-    await label(page, id).click();
-    await at(page, id);
-    await expect(label(page, id)).toBeFocused();
-    await expect(secondNote(page)).toHaveText(text);
-    expect(await flashed(page)).toEqual([]);
+  // 기본 조건에서는 방향 주석의 자리에 안내가 서고, 조건이 깨진 주소에서는 방향 주석이다(D-42 L11).
+  for (const [address, plain] of [
+    ["./", ko["note.isofocal"]],
+    ["./?dose=1.05", ko["note.orientation"]],
+  ] as const) {
+    await open(page, address);
+    await watchFlash(page);
+    await expect(secondNote(page)).toHaveText(plain);
+    for (const [id, text] of cases) {
+      await label(page, id).click();
+      await at(page, id);
+      await expect(label(page, id)).toBeFocused();
+      await expect(secondNote(page)).toHaveText(text);
+      expect(await flashed(page)).toEqual([]);
+    }
+    await label(page, "stage").click();
+    await at(page, "stage");
+    await expect(secondNote(page)).toHaveText(plain);
   }
-  await label(page, "stage").click();
-  await at(page, "stage");
-  await expect(secondNote(page)).toHaveText(ko["note.orientation"]);
 });
 
 test("(10) 렌즈의 형상을 눌러도 NA로 간다", async ({ page }) => {

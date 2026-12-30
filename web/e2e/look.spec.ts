@@ -1,6 +1,8 @@
 import { expect, type Page, test } from "@playwright/test";
+import { ko } from "../src/i18n/ko";
 import { ORIGIN, PX_PER_UNIT } from "../src/render/pupil";
 import { MAX_ORDERS, ORDER_LIMIT } from "../src/scene/orders";
+import { openAnalysis } from "./open";
 import { pretendHardwareGpu } from "./renderer";
 
 // 모양 손질(D-42)을 DOM 속성으로 본다. WebGL의 픽셀은 읽지 않는다. 장면 상자(`data-testid="scene"`)의
@@ -400,4 +402,222 @@ test("(19) high에서도 같은 바탕이다", async ({ page }) => {
   await open(page, "./?p=iso_line");
   await expect(scene(page)).toHaveAttribute("data-tier", "high");
   await expectSpectrumBacking(page);
+});
+
+// 캔버스 아래의 주석(D-42 L11). 둘째 줄은 많아야 하나이고, 기본 조건에서는 안내가 선다.
+
+const notes = (page: Page) => page.getByTestId("scene-notes");
+const noteLines = (page: Page) => notes(page).locator("p");
+const secondNote = (page: Page) => noteLines(page).nth(1);
+const orientation = (page: Page) =>
+  notes(page).getByText(ko["note.orientation"]);
+const isofocal = (page: Page) => notes(page).getByText(ko["note.isofocal"]);
+
+/** 인쇄 패턴처럼 부품 라벨이 없는 단계도 연다. */
+async function openLevel(page: Page, address: string) {
+  await page.goto(address);
+  await idle(page);
+  await expect(scene(page)).toHaveAttribute("data-result-version", /\d/);
+}
+
+/** 한 줄(`text-label`, 16px)의 안내가 둘째 줄이다. */
+async function expectIsofocalLine(page: Page) {
+  await expect(secondNote(page)).toHaveText(ko["note.isofocal"]);
+  await expect(orientation(page)).toHaveCount(0);
+  await expect
+    .poll(async () => (await secondNote(page).boundingBox())?.height)
+    .toBe(16);
+}
+
+/** 주석은 두 줄(32px) 이하이고 720 안에서 끝나며 페이지가 스크롤되지 않는다. */
+async function expectTwoLines(page: Page, state: string) {
+  await expect(noteLines(page).first()).toContainText(ko["note.conceptual"]);
+  expect(await noteLines(page).count(), state).toBeLessThanOrEqual(2);
+  const box = await notes(page).boundingBox();
+  if (!box) throw new Error("주석의 상자가 없다");
+  expect(box.height, state).toBeLessThanOrEqual(32);
+  expect(box.y + box.height, state).toBeLessThanOrEqual(720);
+  const scroll = await page.evaluate(
+    () =>
+      document.documentElement.scrollHeight -
+      document.documentElement.clientHeight,
+  );
+  expect(scroll, state).toBeLessThanOrEqual(0);
+}
+
+test("(20) 1280×720의 어느 단계와 표시에서도 주석은 두 줄 이하이고 스크롤이 없다", async ({
+  page,
+}) => {
+  test.slow();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  for (const address of [
+    "./",
+    "./?dose=1.05",
+    "./?show=resist",
+    "./?show=resist&dose=1.05",
+    "./?v=1&at=lens&show=light",
+    "./?v=1&at=lens&show=resist",
+    "./?at=pattern&show=light",
+    "./?at=pattern&show=light&dose=1.05",
+    "./?at=pattern&show=resist",
+    "./?at=pattern&show=resist&dose=1.05",
+  ]) {
+    await openLevel(page, address);
+    await expectTwoLines(page, address);
+  }
+  // 렌즈의 주석은 퓨필에 그린 것을 말한다.
+  await openLevel(page, "./?v=1&at=lens");
+  await expect(secondNote(page)).toHaveText(ko["note.orders"]);
+  // 레지스트 표시에서 레이저를 골라도 둘째 줄은 레지스트의 두 문장이다. 설명은 라벨에 남는다.
+  await open(page, "./?show=resist");
+  await label(page, "laser").click();
+  await at(page, "laser");
+  await expectTwoLines(page, "resist laser");
+  await expect(secondNote(page)).toContainText(ko["note.wall"]);
+  await expect(label(page, "laser")).toHaveAccessibleDescription(
+    ko["part.laser.desc"]({ lambda: "193" }),
+  );
+});
+
+/** 조건을 깨는 값 여섯과 다른 프리셋 */
+const NOT_ISOFOCAL = [
+  "dose=1.05",
+  "pitch=130",
+  "cd=50",
+  "na=1.2",
+  "sout=0.8",
+  "src=dipole_x",
+  "p=iso_line",
+];
+
+test("(21) 장비의 빛의 세기 표시에서는 기본 조건일 때만 안내가 방향 주석을 대신한다", async ({
+  page,
+}) => {
+  test.slow();
+  for (const address of ["./", "./?z=150", "./?diff=20"]) {
+    await openLevel(page, address);
+    await expectIsofocalLine(page);
+  }
+  for (const query of NOT_ISOFOCAL) {
+    await openLevel(page, `./?${query}`);
+    await expect(secondNote(page), query).toHaveText(ko["note.orientation"]);
+    await expect(isofocal(page), query).toHaveCount(0);
+  }
+  // 마스크 무늬 단계는 방향 주석이다.
+  await openLevel(page, "./");
+  await page.getByTestId("ladder-mask").click();
+  await expect(scene(page)).toHaveAttribute("data-level", "mask");
+  await expect(secondNote(page)).toHaveText(ko["note.orientation"]);
+  await expect(isofocal(page)).toHaveCount(0);
+});
+
+test("(22) 레지스트 표시의 둘째 줄은 레지스트의 두 문장이다", async ({
+  page,
+}) => {
+  test.slow();
+  await openLevel(page, "./?show=resist");
+  await expect(secondNote(page)).toContainText(ko["note.resist"]);
+  await expect(secondNote(page)).toContainText(ko["note.wall"]);
+  await expect(orientation(page)).toHaveCount(0);
+  await expect(isofocal(page)).toHaveCount(0);
+  for (const address of [
+    "./?at=pattern&show=resist",
+    "./?at=pattern&show=resist&dose=1.05",
+  ]) {
+    await openLevel(page, address);
+    for (const key of [
+      "note.conceptual",
+      "note.beam",
+      "note.resist",
+      "note.wall",
+    ] as const) {
+      await expect(notes(page), address).toContainText(ko[key]);
+    }
+    await expect(isofocal(page), address).toHaveCount(0);
+  }
+});
+
+test("(23) 인쇄 패턴의 빛의 세기 표시에서는 기본 조건일 때만 안내가 둘째 줄이다", async ({
+  page,
+}) => {
+  test.slow();
+  for (const query of ["", "&z=150", "&diff=20"]) {
+    await openLevel(page, `./?at=pattern&show=light${query}`);
+    await expectIsofocalLine(page);
+  }
+  for (const query of NOT_ISOFOCAL) {
+    await openLevel(page, `./?at=pattern&show=light&${query}`);
+    await expect(noteLines(page), query).toHaveCount(1);
+  }
+});
+
+// 안내의 문장이 참인지는 같은 앱의 2D 화면에서 본다(T-02.1-77).
+
+/** 2D 화면을 열고 최종 결과를 알릴 때까지 기다린다. */
+async function openFinal(page: Page, query: string) {
+  await openAnalysis(page, `./?v=1${query}`);
+  await expect(page.locator('p[aria-live="polite"].sr-only')).toHaveText(
+    ko["status.done_sr"],
+  );
+}
+
+/** 인쇄 컨투어의 path에 적힌 좌표(px) */
+async function contour(page: Page, query: string) {
+  await openFinal(page, query);
+  const d = (await page.getByTestId("contour-aerial").getAttribute("d")) ?? "";
+  const numbers = (d.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
+  expect(numbers.length, query).toBeGreaterThan(0);
+  return numbers;
+}
+
+/** 두 좌표 목록이 가장 크게 다른 곳(px). 점의 수가 다르면 무한대다. */
+const apart = (a: number[], b: number[]) =>
+  a.length === b.length
+    ? Math.max(...a.map((v, i) => Math.abs(v - b[i])))
+    : Number.POSITIVE_INFINITY;
+
+test("(24) 기본 조건에서 디포커스와 확산 길이는 컨투어의 자리를 옮기지 않는다", async ({
+  page,
+}) => {
+  test.slow();
+  const focused = await contour(page, "");
+  for (const query of ["&z=100", "&z=-100", "&z=150", "&z=-150", "&diff=20"]) {
+    expect(
+      apart(await contour(page, query), focused),
+      query,
+    ).toBeLessThanOrEqual(0.5);
+  }
+  // 조건 밖(도즈 1.10)에서는 옮긴다.
+  const dosed = await contour(page, "&dose=1.1");
+  expect(apart(await contour(page, "&dose=1.1&z=150"), dosed)).toBeGreaterThan(
+    1,
+  );
+});
+
+/**
+ * 대비가 뒤집히는 디포커스(nm). 2D 화면에서 150부터 10씩 옮겨 선의 가운데가 가장 밝아지는 첫 값을
+ * 잰 것이다. `note.isofocal`의 문장에 적힌 수다.
+ */
+const REVERSAL_NM = 190;
+
+test("(25) 문장에 적힌 디포커스에서 + 쪽과 − 쪽 모두 대비가 뒤집힌다", async ({
+  page,
+}) => {
+  test.slow();
+  expect(ko["note.isofocal"]).toContain(`±${REVERSAL_NM} nm`);
+  const inside = REVERSAL_NM - 10;
+  for (const [z, extreme] of [
+    [0, "stat-min"],
+    [inside, "stat-min"],
+    [-inside, "stat-min"],
+    [REVERSAL_NM, "stat-max"],
+    [-REVERSAL_NM, "stat-max"],
+  ] as const) {
+    await openFinal(page, `&z=${z}`);
+    const center = page.getByTestId("stat-center");
+    await expect(center).toHaveText(/\d\.\d{4}/);
+    await expect(page.getByTestId(extreme), `z=${z}`).toHaveText(
+      await center.innerText(),
+    );
+  }
 });
