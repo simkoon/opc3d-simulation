@@ -248,3 +248,85 @@ for (const [width, height] of [
     ).toBe(0);
   });
 }
+
+/** 라벨이 보이고 장면 상자의 테두리 안에 있다. */
+async function insideScene(page: Page, testId: string) {
+  const label = page.getByTestId(testId);
+  await expect(label).toBeVisible();
+  const [inner, outer] = await Promise.all([
+    label.boundingBox(),
+    scene(page).boundingBox(),
+  ]);
+  if (!inner || !outer) throw new Error("상자가 없다");
+  expect(inner.x).toBeGreaterThanOrEqual(outer.x);
+  expect(inner.y).toBeGreaterThanOrEqual(outer.y);
+  expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
+  expect(inner.y + inner.height).toBeLessThanOrEqual(outer.y + outer.height);
+}
+
+test("(7) 웨이퍼에는 노광 필드 격자와 지름 치수선이 있다", async ({ page }) => {
+  await open(page);
+  await expect(scene(page)).not.toHaveAttribute("data-fields");
+  await ladder(page, "wafer").click();
+  await arrived(page, "wafer");
+  await expect(scene(page)).toHaveAttribute("data-fields", /^[1-9]\d*$/);
+  await expect(page.getByTestId("dim-wafer")).toHaveText("웨이퍼 지름 300 mm");
+  await insideScene(page, "dim-wafer");
+  await expect(page.getByTestId("dim-field")).toHaveCount(0);
+});
+
+test("(8) 노광 필드에는 필드 치수선이 있고 장비에는 둘 다 없다", async ({
+  page,
+}) => {
+  await open(page, "./?v=1&at=field");
+  await expect(page.getByTestId("dim-field")).toHaveText(
+    "노광 필드 26 × 33 mm",
+  );
+  await insideScene(page, "dim-field");
+  await expect(page.getByTestId("dim-wafer")).toHaveCount(0);
+  await ladder(page, "machine").click();
+  await arrived(page, "machine");
+  await expect(page.getByTestId("dim-field")).toHaveCount(0);
+  await expect(page.getByTestId("dim-wafer")).toHaveCount(0);
+  await expect(scene(page)).not.toHaveAttribute("data-fields");
+});
+
+test("(9) 치수 라벨은 물체를 따라가고 포인터를 가로채지 않는다", async ({
+  page,
+}) => {
+  await open(page, "./?v=1&at=wafer");
+  const label = page.getByTestId("dim-wafer");
+  await expect(label).toBeVisible();
+  await expect(label).toHaveCSS("pointer-events", "none");
+  const before = await label.boundingBox();
+  await page.getByTestId("rotate-right").click();
+  await expect
+    .poll(async () => (await label.boundingBox())?.x)
+    .not.toBe(before?.x);
+});
+
+test("(10) 강조된 필드와 무늬 자리를 누르면 내려가고, 끌면 옮기지 않는다", async ({
+  page,
+}) => {
+  await open(page, "./?v=1&at=wafer");
+  await expect(scene(page)).toHaveAttribute("data-azimuth", "0.0");
+  const box = await scene(page).boundingBox();
+  if (!box) throw new Error("상자가 없다");
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 20, y, { steps: 4 });
+  await page.mouse.up();
+  await expect(scene(page)).not.toHaveAttribute("data-azimuth", "0.0");
+  await arrived(page, "wafer");
+  await at(page, "wafer");
+
+  await page.mouse.click(x, y);
+  await at(page, "field");
+  await arrived(page, "field");
+  await page.mouse.click(x, y);
+  await at(page, "pattern");
+  await arrived(page, "pattern");
+});
