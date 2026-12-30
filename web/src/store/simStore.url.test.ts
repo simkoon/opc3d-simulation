@@ -426,6 +426,11 @@ describe("보기 상태", () => {
     expect(state().view).toEqual({ ...DEFAULT_VIEW, screen: "2d" });
   });
 
+  it("at도 엔진이 준비되기 전에 읽는다. 첫 프레임부터 그 단계를 그린다", () => {
+    start("?at=pattern");
+    expect(state().view).toEqual({ ...DEFAULT_VIEW, at: "pattern" });
+  });
+
   it.each([`${LINK}${VIEW_KEYS}`, `${LINK}${VIEW_KEYS}&foo=1`])(
     "%s: ok·ignored 링크는 view 전체를 받는다",
     (search) => {

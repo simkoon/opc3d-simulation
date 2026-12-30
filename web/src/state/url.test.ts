@@ -12,6 +12,7 @@ import {
 } from "../wasm-pkg/litho_wasm.js";
 import {
   readNumber,
+  readStation,
   readUrl,
   URL_MAX_LENGTH,
   URL_VERSION,
@@ -489,6 +490,21 @@ describe("속성", () => {
       }),
       { numRuns: 1000 },
     );
+  });
+});
+
+describe("readStation", () => {
+  it("카탈로그 없이 고정 목록의 at만 읽는다", () => {
+    expect(readStation("?at=pattern")).toBe("pattern");
+    expect(readStation("?v=1&p=l_shape&at=wafer")).toBe("wafer");
+    expect(readStation("")).toBeNull();
+    expect(readStation("?at=moon")).toBeNull();
+  });
+
+  it("새 형식이거나 읽을 수 없는 버전, 너무 긴 링크는 읽지 않는다", () => {
+    expect(readStation("?v=99&at=pattern")).toBeNull();
+    expect(readStation("?v=x&at=pattern")).toBeNull();
+    expect(readStation(`?at=pattern&x=${"a".repeat(3000)}`)).toBeNull();
   });
 });
 

@@ -4,7 +4,7 @@
 import { lazy, Suspense, useRef, useState } from "react";
 import { t } from "../i18n/t";
 import { flushUrl } from "../state/urlSync";
-import { levelOf } from "../state/viewState";
+import { levelOf, type Station } from "../state/viewState";
 import { useSimStore } from "../store/simStore";
 import { SceneBoundary, SceneError, SceneLoading } from "./SceneFallback";
 
@@ -18,11 +18,20 @@ export function SceneScreen() {
   // lazy는 실패를 기억한다. 다시 시도할 때 새로 만들고 경계도 새로 둔다.
   const [Scene, setScene] = useState(() => lazy(load));
   const [attempt, setAttempt] = useState(0);
+  // 카메라가 도착한 곳. 목표가 바뀌면 렌더에서 바로 지워, 누른 직후부터 `moving`이다. 떠난 곳으로
+  // 곧바로 되돌아와도 지난 도착을 다시 쓰지 않는다.
+  const [arrived, setArrived] = useState<Station | null>(null);
+  const [target, setTarget] = useState(view.at);
+  if (target !== view.at) {
+    setTarget(view.at);
+    setArrived(null);
+  }
 
   const retry = () => {
     load().then(
       () => {
         setScene(() => lazy(load));
+        setArrived(null);
         setAttempt((n) => n + 1);
       },
       () => {
@@ -45,6 +54,7 @@ export function SceneScreen() {
         aria-label={t("scene.aria")}
         data-level={levelOf(view.at)}
         data-at={view.at}
+        data-camera={arrived === view.at ? "idle" : "moving"}
         data-show={view.show}
         data-section={view.section ? "1" : "0"}
         className="h-[clamp(260px,48dvh,480px)] w-full overflow-hidden rounded-lg border border-line bg-page xl:h-[clamp(360px,calc(100dvh-176px),820px)]"
@@ -56,7 +66,7 @@ export function SceneScreen() {
           }
         >
           <Suspense fallback={<SceneLoading />}>
-            <Scene box={box} />
+            <Scene box={box} onArrive={setArrived} />
           </Suspense>
         </SceneBoundary>
       </div>

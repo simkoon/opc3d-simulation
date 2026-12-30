@@ -290,7 +290,7 @@ test("(9) 단계를 누르면 카메라가 여러 프레임에 걸쳐 그 정거
   await expect(scene(page)).toHaveAttribute("data-azimuth", "-20.0");
   await expect(scene(page)).toHaveAttribute("data-polar", "62.0");
   const overview = await distance(page);
-  expect(overview).toBeCloseTo(3.3, 3);
+  expect(overview).toBeCloseTo(3.4, 3);
 
   await record(page);
   const before = await frames(page);
@@ -457,6 +457,22 @@ test("(15) 2D에 갔다가 돌아오면 카메라는 마지막 곳에 선다", a
   await idle(page);
   await expect(scene(page)).toHaveAttribute("data-at", "reticle");
   expect(await distance(page)).toBeCloseTo(1.5, 3);
+});
+
+test("(16) 결과의 창이 커지면 인쇄 패턴 단계는 그만큼 물러선다", async ({
+  page,
+}) => {
+  await page.goto("./?at=pattern");
+  await idle(page);
+  await expect(page.getByTestId("rail-aerial")).toContainText(/\d\.\d{4}/);
+  expect(await distance(page)).toBeCloseTo(23.79, 1);
+
+  // 피치 400 nm의 관심 영역 반폭은 600 nm에서 1000 nm(계산 타일의 반)가 된다. 거리는 창에 비례한다.
+  const pitch = page.getByTestId("control-pitch-input");
+  await pitch.fill("400");
+  await pitch.press("Enter");
+  await expect.poll(() => distance(page)).toBeCloseTo(39.64, 1);
+  await idle(page);
 });
 
 test.describe("엔진 없음", () => {

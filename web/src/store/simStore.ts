@@ -31,7 +31,7 @@ import type {
 import { clampCut, cutRange } from "../render/cutline";
 import { type Cursor, cursorInView } from "../render/sample";
 import { computeView, type View, type ViewMode } from "../render/view";
-import { type LinkRead, readScreen, readUrl } from "../state/url";
+import { type LinkRead, readScreen, readStation, readUrl } from "../state/url";
 import {
   DEFAULT_VIEW,
   type Screen,
@@ -722,6 +722,8 @@ let unsubscribeStore: (() => void) | null = null;
 let started = false;
 // startEngine이 받은 주소의 쿼리. 첫 ready에서 한 번만 읽는다.
 let linkSearch = "";
+// startEngine이 주소에서 먼저 읽어 적용한 at. 읽을 수 없는 링크면 첫 ready에서 되돌린다.
+let linkStation: Station | null = null;
 // 주소에 아는 키와 함께 온 모르는 키와 값(LinkRead.extra). 주소를 다시 쓸 때만 쓰고 화면에는 넘기지
 // 않는다(T-02-18).
 let linkExtra: [string, string][] = [];
@@ -756,9 +758,13 @@ function start(
   const viewMode = restored ? link.state.viewMode : before.viewMode;
   // screen은 startEngine이 주소에서 이미 읽었고, 그 뒤에는 사용자만 바꾼다. 그래서 링크가 되돌리지
   // 않는다. 읽을 수 없었던 링크에서 나머지 보기 상태는 지금 것(기본값)이 남는다.
-  const view = restored
-    ? { ...link.state.view, screen: before.view.screen }
-    : before.view;
+  let view = before.view;
+  if (restored) {
+    view = { ...link.state.view, screen: before.view.screen };
+  } else if (link.status !== "none" && view.at === linkStation) {
+    // 미리 읽은 at이 읽을 수 없는 링크의 것이었다. 사용자가 옮기지 않았으면 기본값으로 둔다.
+    view = { ...view, at: DEFAULT_VIEW.at };
+  }
   // 사용자나 링크가 정한 컷라인
   const chosen = restored ? link.state.cutline : before.cutline;
   const cutline = chosen ?? firstCut(catalog, scenario.preset);
@@ -898,6 +904,9 @@ export function startEngine(
   // 화면은 카탈로그를 기다리지 않는다. 2D 링크가 3D 코드를 받지 않게 지금 정한다.
   const screen = readScreen(search);
   if (screen) useSimStore.getState().setScreen(screen);
+  // 보는 곳도 미리 정한다. 3D 장면은 카탈로그보다 먼저 그려질 수 있다.
+  linkStation = readStation(search);
+  if (linkStation) useSimStore.getState().goTo(linkStation);
   const c = new ComputeClient(factory);
   client = c;
   c.subscribe(onClientEvent);

@@ -44,6 +44,7 @@ import {
   type Screen,
   SHOWS,
   STATIONS,
+  type Station,
   type ViewState,
 } from "./viewState";
 
@@ -161,6 +162,20 @@ const listed = <T extends string>(
 export function readScreen(search: string): Screen | null {
   if (search.length > URL_MAX_LENGTH) return null;
   return listed(SCREENS, new URLSearchParams(search).get("screen")) ?? null;
+}
+
+/**
+ * 카탈로그 없이 읽는 `at`. 첫 프레임부터 링크가 가리키는 단계를 그리려고 엔진이 준비되기 전에 읽는다.
+ * 읽을 수 없는 길이나 버전의 링크, 모르는 값이면 null이다.
+ */
+export function readStation(search: string): Station | null {
+  if (search.length > URL_MAX_LENGTH) return null;
+  const params = new URLSearchParams(search);
+  const version = readNumber(params.get("v") ?? String(URL_VERSION));
+  if (!Number.isInteger(version) || version < 1 || version > URL_VERSION) {
+    return null;
+  }
+  return listed(STATIONS, params.get("at")) ?? null;
 }
 
 function readCut(text: string): CutPosition | null {

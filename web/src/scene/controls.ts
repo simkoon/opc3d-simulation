@@ -100,10 +100,10 @@ export function stationPose(at: Station, window: WindowNm): Pose {
   switch (at) {
     case "overview":
       return {
-        target: [-0.2, 0.78, 0],
+        target: [-0.2, 0.7, 0],
         azimuthDeg: -20,
         lookDownDeg: 28,
-        distance: 3.3,
+        distance: 3.4,
       };
     case "laser":
       return partPose("laser", -30, 20, 1.9);
