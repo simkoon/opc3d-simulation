@@ -1,12 +1,17 @@
 #!/usr/bin/env node
 // 새 패키지의 자동 게이트(D-39). 하나라도 어긋나면 0이 아닌 코드로 끝나고, 그때는 설치하지 않는다.
+// 게시 14일, integrity, 설치 스크립트는 직접 의존성과 전이 의존성 모두에 건다. 저장소 주소는 고정
+// 목록(PINNED)에만 견준다.
 //
 // 사용:
 //   node scripts/package-gate.mjs --self-test   네트워크 없이 검사 함수를 지어낸 메타데이터로 확인한다.
 //   node scripts/package-gate.mjs --pre         설치 전. 레지스트리의 버전, 게시일, integrity,
 //                                               설치 스크립트, 저장소 주소를 확인한다.
 //   node scripts/package-gate.mjs --post        설치 뒤. package.json의 버전 글자와 잠금 파일의
-//                                               integrity를 확인하고 HEAD 대비 새 항목을 찍는다.
+//                                               integrity를 확인한다. HEAD 대비 새 잠금 항목은
+//                                               모두 레지스트리를 조회해 게시일, integrity, 설치
+//                                               스크립트를 보고, PINNED에 없는 새 직접 의존성은
+//                                               떨어뜨린다.
 //
 // 레지스트리에는 패키지 이름과 버전만 넘긴다. Node 내장 모듈만 쓴다.
 
@@ -33,6 +38,12 @@ const PINNED = [
 const MIN_AGE_DAYS = 14;
 const DAY_MS = 86_400_000;
 const INSTALL_SCRIPTS = ["preinstall", "install", "postinstall"];
+const DEPENDENCY_FIELDS = [
+  "dependencies",
+  "devDependencies",
+  "optionalDependencies",
+  "peerDependencies",
+];
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const packagePath = resolve(root, "web/package.json");
@@ -49,8 +60,9 @@ function isRepository(repository, expected) {
   return match !== null && match[1].toLowerCase() === expected.toLowerCase();
 }
 
-// `npm view <이름>@<버전> --json`의 결과를 검사한다. 어긋난 것의 목록을 돌려준다.
-function checkMetadata(pin, meta, now) {
+// `npm view <이름>@<버전> --json`의 결과에서 어느 패키지에나 거는 것(버전, 게시일, integrity, 설치
+// 스크립트)을 검사한다. 어긋난 것의 목록을 돌려준다.
+function checkRelease(pin, meta, now) {
   const failures = [];
   if (meta?.version !== pin.version) {
     failures.push(`version: ${meta?.version} (고정 ${pin.version})`);
@@ -69,6 +81,12 @@ function checkMetadata(pin, meta, now) {
   if (scripts.length > 0) {
     failures.push(`install-script: ${scripts.join(", ")}`);
   }
+  return failures;
+}
+
+// 고정 목록의 패키지는 저장소 주소까지 본다.
+function checkMetadata(pin, meta, now) {
+  const failures = checkRelease(pin, meta, now);
   if (!isRepository(meta?.repository, pin.repository)) {
     failures.push(
       `repository: ${JSON.stringify(meta?.repository ?? null)} (고정 ${pin.repository})`,
@@ -112,37 +130,97 @@ function lockName(key) {
   return key.slice(key.lastIndexOf("node_modules/") + "node_modules/".length);
 }
 
-function post() {
-  const manifest = JSON.parse(readFileSync(packagePath, "utf8"));
-  const lock = JSON.parse(readFileSync(lockPath, "utf8"));
-  let failed = false;
-  const fail = (message) => {
-    failed = true;
-    console.log(`FAIL ${message}`);
-  };
+function directNames(manifest) {
+  return new Set(
+    DEPENDENCY_FIELDS.flatMap((field) => Object.keys(manifest?.[field] ?? {})),
+  );
+}
 
-  for (const pin of PINNED) {
+// 설치 뒤의 검사. 파일, git, 레지스트리에 직접 손대지 않고 받은 값만 본다. --self-test가 지어낸
+// 값을 넣는다.
+function checkLock({ pins, manifest, lock, before, view, now }) {
+  const failures = [];
+  const passes = [];
+  const seen = new Map();
+  // 같은 이름과 버전은 한 번만 조회한다. 조회하지 못하면 실패로 적고 null을 돌려준다.
+  const lookup = (pin) => {
+    const spec = `${pin.name}@${pin.version}`;
+    if (!seen.has(spec)) {
+      try {
+        seen.set(spec, view(pin));
+      } catch (error) {
+        failures.push(
+          `${spec}: 레지스트리를 조회하지 못했다 (${error.message})`,
+        );
+        seen.set(spec, null);
+      }
+    }
+    return seen.get(spec);
+  };
+  for (const pin of pins) {
     const spec = `${pin.name}@${pin.version}`;
     const declared =
-      manifest.dependencies?.[pin.name] ??
-      manifest.devDependencies?.[pin.name];
+      manifest.dependencies?.[pin.name] ?? manifest.devDependencies?.[pin.name];
     if (declared !== pin.version) {
-      fail(`${spec}: package.json의 글자가 "${declared}"이다`);
+      failures.push(`${spec}: package.json의 글자가 "${declared}"이다`);
       continue;
     }
     const entry = lock.packages?.[`node_modules/${pin.name}`];
-    const registry = view(pin).dist?.integrity;
+    const meta = lookup(pin);
+    if (meta === null) continue;
+    const registry = meta.dist?.integrity;
     if (entry?.version !== pin.version) {
-      fail(`${spec}: 잠금 파일의 버전이 ${entry?.version}이다`);
+      failures.push(`${spec}: 잠금 파일의 버전이 ${entry?.version}이다`);
     } else if (!registry || entry.integrity !== registry) {
-      fail(
+      failures.push(
         `${spec}: 잠금 파일 integrity ${entry.integrity} != 레지스트리 ${registry}`,
       );
     } else {
-      console.log(`PASS ${spec}: ${entry.integrity} (레지스트리와 같음)`);
+      passes.push(`${spec}: ${entry.integrity} (레지스트리와 같음)`);
     }
   }
 
+  const added = Object.entries(lock.packages)
+    .filter(
+      ([key, entry]) =>
+        key !== "" && before.packages?.[key]?.version !== entry.version,
+    )
+    .sort(([a], [b]) => a.localeCompare(b));
+  for (const [key, entry] of added) {
+    const pin = { name: lockName(key), version: entry.version };
+    const spec = `${pin.name}@${pin.version}`;
+    if (entry.hasInstallScript) {
+      failures.push(`${spec}: 설치 스크립트가 있다`);
+    }
+    // `link` 항목처럼 버전이 없으면 조회할 것이 없다.
+    if (!pin.version) {
+      failures.push(`${spec}: 레지스트리 항목이 아니다`);
+      continue;
+    }
+    const meta = lookup(pin);
+    if (meta === null) continue;
+    for (const f of checkRelease(pin, meta, now)) {
+      failures.push(`${spec}: ${f}`);
+    }
+    if (!entry.integrity || entry.integrity !== meta.dist?.integrity) {
+      failures.push(
+        `${spec}: 잠금 파일 integrity ${entry.integrity} != 레지스트리 ${meta.dist?.integrity}`,
+      );
+    }
+  }
+
+  const known = directNames(before.packages?.[""]);
+  for (const name of directNames(manifest)) {
+    if (!known.has(name) && !pins.some((pin) => pin.name === name)) {
+      failures.push(`${name}: PINNED에 없는 새 직접 의존성이다`);
+    }
+  }
+  return { failures, passes, added };
+}
+
+function post() {
+  const manifest = JSON.parse(readFileSync(packagePath, "utf8"));
+  const lock = JSON.parse(readFileSync(lockPath, "utf8"));
   const before = JSON.parse(
     execFileSync("git", ["show", "HEAD:web/package-lock.json"], {
       cwd: root,
@@ -150,23 +228,21 @@ function post() {
       maxBuffer: 64 * 1024 * 1024,
     }),
   );
-  const added = Object.entries(lock.packages)
-    .filter(
-      ([key, entry]) =>
-        key !== "" && before.packages?.[key]?.version !== entry.version,
-    )
-    .sort(([a], [b]) => a.localeCompare(b));
+  const { failures, passes, added } = checkLock({
+    pins: PINNED,
+    manifest,
+    lock,
+    before,
+    view,
+    now: Date.now(),
+  });
+  for (const line of passes) console.log(`PASS ${line}`);
   console.log(`HEAD 대비 새 잠금 항목 ${added.length}개`);
   for (const [key, entry] of added) {
     console.log(`  ${lockName(key)}@${entry.version}`);
-    if (entry.hasInstallScript) {
-      fail(`${lockName(key)}@${entry.version}: 설치 스크립트가 있다`);
-    }
-    if (!entry.integrity) {
-      fail(`${lockName(key)}@${entry.version}: integrity가 없다`);
-    }
   }
-  return !failed;
+  for (const line of failures) console.log(`FAIL ${line}`);
+  return failures.length === 0;
 }
 
 function selfTest() {
@@ -232,6 +308,119 @@ function selfTest() {
       expected === null
         ? failures.length === 0
         : failures.length === 1 && failures[0].startsWith(expected);
+    if (!ok) failed = true;
+    console.log(
+      `${ok ? "ok" : "NOT OK"} ${label}: ${failures.join("; ") || "통과"}`,
+    );
+  }
+  return selfTestLock(now, good) && !failed;
+}
+
+// --post의 검사를 지어낸 잠금 파일과 레지스트리로 확인한다. 직접 의존성 example 하나가 전이
+// 의존성 dep 하나를 끌고 들어온 설치다.
+function selfTestLock(now, good) {
+  const pins = [
+    { name: "example", version: "1.2.3", repository: "owner/repo" },
+  ];
+  const daysAgo = (days) => new Date(now - days * DAY_MS).toISOString();
+  const release = {
+    version: "2.0.0",
+    time: { "2.0.0": daysAgo(60) },
+    dist: { integrity: "sha512-DEP" },
+  };
+  const tarball = (name, version) =>
+    `https://registry.npmjs.org/${name}/-/${name}-${version}.tgz`;
+  const example = {
+    version: "1.2.3",
+    resolved: tarball("example", "1.2.3"),
+    integrity: "sha512-AAAA",
+  };
+  const dep = {
+    version: "2.0.0",
+    resolved: tarball("dep", "2.0.0"),
+    integrity: "sha512-DEP",
+  };
+  const manifest = { dependencies: { example: "1.2.3" } };
+  const lock = {
+    packages: {
+      "": manifest,
+      "node_modules/example": example,
+      "node_modules/dep": dep,
+    },
+  };
+  const before = { packages: { "": { dependencies: {} } } };
+  const withDep = (changes) => ({
+    packages: {
+      ...lock.packages,
+      "node_modules/dep": { ...dep, ...changes },
+    },
+  });
+  const extra = { ...manifest.dependencies, extra: "2.0.0" };
+
+  // [이름, 바꾼 입력, 하나뿐이어야 하는 실패에 든 글. null이면 통과해야 한다]
+  const cases = [
+    ["잠금: 정상", {}, null],
+    [
+      "잠금: 게시 1일 전의 전이 의존성",
+      { dep: { ...release, time: { "2.0.0": daysAgo(1) } } },
+      "dep@2.0.0: age:",
+    ],
+    [
+      "잠금: 전이 의존성의 integrity가 레지스트리와 다름",
+      { lock: withDep({ integrity: "sha512-EVIL" }) },
+      "dep@2.0.0: 잠금 파일 integrity",
+    ],
+    [
+      "잠금: 레지스트리에만 보이는 전이 의존성의 postinstall",
+      { dep: { ...release, scripts: { postinstall: "node x.js" } } },
+      "dep@2.0.0: install-script:",
+    ],
+    [
+      "잠금: 조회되지 않는 전이 의존성",
+      { dep: undefined },
+      "dep@2.0.0: 레지스트리를 조회하지 못했다",
+    ],
+    [
+      "잠금: PINNED에 없는 새 직접 의존성",
+      {
+        manifest: { dependencies: extra },
+        lock: {
+          packages: {
+            "": { dependencies: extra },
+            "node_modules/example": example,
+            "node_modules/extra": dep,
+          },
+        },
+        extra: release,
+      },
+      "extra: PINNED에 없는 새 직접 의존성",
+    ],
+  ];
+
+  let failed = false;
+  for (const [label, changes, expected] of cases) {
+    const registry = {
+      "example@1.2.3": good,
+      "dep@2.0.0": "dep" in changes ? changes.dep : release,
+      "extra@2.0.0": changes.extra,
+    };
+    const fake = (pin) => {
+      const meta = registry[`${pin.name}@${pin.version}`];
+      if (meta === undefined) throw new Error("E404");
+      return meta;
+    };
+    const { failures } = checkLock({
+      pins,
+      manifest: changes.manifest ?? manifest,
+      lock: changes.lock ?? lock,
+      before,
+      view: fake,
+      now,
+    });
+    const ok =
+      expected === null
+        ? failures.length === 0
+        : failures.length === 1 && failures[0].includes(expected);
     if (!ok) failed = true;
     console.log(
       `${ok ? "ok" : "NOT OK"} ${label}: ${failures.join("; ") || "통과"}`,
