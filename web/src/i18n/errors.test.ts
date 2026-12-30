@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ControlSpec, LithoError, Violation } from "../compute/types";
 import { errorKey, violationMessage } from "./errors";
+import { fieldKey } from "./fields";
 import { ko } from "./ko";
 
 // 코어의 카탈로그가 주는 모양. 문장은 단위와 자릿수를 여기서 찾는다.
@@ -166,6 +167,23 @@ describe("violationMessage", () => {
   it("cd_not_less_than_pitch 문장은 두 값과 고치는 방법을 담는다", () => {
     expect(violationMessage(samples[0], specs)).toBe(
       "CD 120 nm, 피치 120 nm: CD는 피치보다 작아야 합니다. CD를 줄이거나 피치를 늘리세요.",
+    );
+  });
+
+  it("확산 길이의 범위 위반도 같은 문장이고 단위는 nm다", () => {
+    const text = violationMessage(
+      {
+        field: "diffusion",
+        error: {
+          code: "out_of_range",
+          params: { field: "diffusion", value: 999, min: 0, max: 50 },
+        },
+      },
+      specs,
+    );
+    expect(fieldKey("diffusion")).toBe("field.diffusion");
+    expect(text).toBe(
+      "확산 길이 999 nm: 허용 범위(0~50 nm) 밖입니다. 범위 안의 값으로 바꾸세요.",
     );
   });
 

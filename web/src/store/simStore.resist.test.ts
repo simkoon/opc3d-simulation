@@ -6,6 +6,7 @@ import type {
   Meta,
   OpticsInfo,
   PresetInfo,
+  ResistInfo,
   ResistResult,
   WorkerRequest,
   WorkerResponse,
@@ -13,6 +14,9 @@ import type {
 import {
   getResist,
   resetSimStore,
+  scenarioDiffusion,
+  selectControlSpecs,
+  selectDoneAnnounced,
   startEngine,
   stopEngine,
   useSimStore,
@@ -42,6 +46,21 @@ const meta = {
   boundary: "periodic",
   dims: { pitch_nm: 120, cd_nm: 60, gap_nm: null },
 } as unknown as Meta;
+
+const resist: ResistInfo = {
+  thickness_nm: 100,
+  controls: [
+    {
+      field: "diffusion",
+      default: 5,
+      min: 0,
+      max: 50,
+      step: 1,
+      unit: "nm",
+      digits: null,
+    },
+  ],
+};
 
 const optics: OpticsInfo = {
   default_shape: "annular",
@@ -84,11 +103,77 @@ function boot(cut = true) {
       ...(cut && { cut: { orientation: "horizontal", position_nm: 0 } }),
     },
   ] as unknown as PresetInfo[];
-  w.emit({ type: "ready", version: "t", catalog, optics });
+  w.emit({ type: "ready", version: "t", catalog, optics, resist });
   const first = resistOf(1);
   w.emit({ type: "result", seq: computes(w)[0].seq, result: ok(first) });
   return { w, first };
 }
+
+describe("simStore 확산 길이", () => {
+  it("첫 ready가 레지스트 카탈로그를 채우고 reset이 비운다", () => {
+    expect(state().resistInfo).toBeNull();
+    boot();
+    expect(state().resistInfo).toEqual(resist);
+    stopEngine();
+    resetSimStore();
+    expect(state().resistInfo).toBeNull();
+  });
+
+  it("setDiffusion은 값을 넣고 등급을 그대로 둔 채 다시 청한다", () => {
+    const { w } = boot();
+    state().setDiffusion(6, "live");
+    expect(state().scenario.diffusion_nm).toBe(6);
+    expect(scenarioDiffusion(state().scenario)).toBe(6);
+    expect(state().quality).toBe("final");
+    expect(state().status).toBe("recomputing");
+    // 영상의 열쇠에 들어가지 않아 완료를 다시 알리지 않는다.
+    expect(selectDoneAnnounced(state())).toBe(true);
+    expect(computes(w).at(-1)).toMatchObject({
+      quality: "final",
+      scenario: { diffusion_nm: 6 },
+    });
+  });
+
+  it("확산 길이는 프리셋, 치수와 광학의 되돌리기와 조명 형태에 남는다", () => {
+    boot();
+    state().setDiffusion(20);
+    state().setPreset("iso_line");
+    expect(state().scenario.diffusion_nm).toBe(20);
+    state().setDim("cd", 70);
+    state().resetDims();
+    expect(state().scenario).toEqual({
+      preset: "iso_line",
+      diffusion_nm: 20,
+    });
+    state().setOptic("na", 1.1);
+    state().setShape("quasar");
+    expect(state().scenario.diffusion_nm).toBe(20);
+    state().resetOptics();
+    expect(state().scenario).toEqual({
+      preset: "iso_line",
+      diffusion_nm: 20,
+    });
+  });
+
+  it("resetResist는 확산 길이만 지운다", () => {
+    const { w } = boot();
+    state().setOptic("na", 1.1);
+    state().setDiffusion(20);
+    state().resetResist();
+    expect(state().scenario).toEqual({
+      preset: "dense_ls",
+      optics: { na: 1.1 },
+    });
+    expect(computes(w)[0].scenario).not.toHaveProperty("diffusion_nm");
+  });
+
+  it("지금 화면의 컨트롤 끝에 확산 길이가 있다", () => {
+    boot();
+    expect(selectControlSpecs(state()).map((c) => c.field)).toEqual([
+      "diffusion",
+    ]);
+  });
+});
 
 describe("simStore 컨투어", () => {
   it("result가 오면 getResist()가 새 값을 주고 resistVersion이 오른다", () => {

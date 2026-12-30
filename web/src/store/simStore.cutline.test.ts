@@ -81,6 +81,7 @@ function ok(cut: CutData, meta = metaFor(120)): ComputeResult {
   };
 }
 
+const resist = { controls: [], thickness_nm: 100 };
 const optics: OpticsInfo = {
   default_shape: "annular",
   shapes: [{ id: "annular", group: "annular", controls: [] }],
@@ -102,7 +103,7 @@ function boot() {
     return w;
   });
   const w = workers[0];
-  w.emit({ type: "ready", version: "t", catalog, optics });
+  w.emit({ type: "ready", version: "t", catalog, optics, resist });
   const [{ seq }] = computes(w);
   w.emit({ type: "result", seq, result: ok(cutData(at(0))) });
   const sent = () => w.posted.slice(1);
@@ -128,7 +129,7 @@ describe("simStore 컷라인", () => {
       return w;
     });
     state().setViewMode("full");
-    workers[0].emit({ type: "ready", version: "t", catalog, optics });
+    workers[0].emit({ type: "ready", version: "t", catalog, optics, resist });
     expect(workers[0].posted).toEqual([
       {
         type: "compute",

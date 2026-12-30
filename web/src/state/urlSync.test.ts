@@ -148,6 +148,7 @@ const catalog = [
   },
 ] as unknown as PresetInfo[];
 
+const resist = { controls: [], thickness_nm: 100 };
 const optics = {
   default_shape: "annular",
   shapes: [
@@ -202,7 +203,7 @@ function boot(search = "") {
       }
     }
   };
-  worker.emit({ type: "ready", version: "t", catalog, optics });
+  worker.emit({ type: "ready", version: "t", catalog, optics, resist });
   const params = () => new URLSearchParams(written.at(-1));
   /** 간격을 다 보내 기다리는 쓰기를 끝낸다. */
   const flush = () => vi.advanceTimersByTime(URL_WRITE_INTERVAL_MS * 2);
@@ -283,7 +284,7 @@ describe("startUrlSync", () => {
   it("끄는 중에 엔진이 죽었다 돌아와도 주소가 다시 상태를 따라간다", () => {
     const ctx = drawn();
     const ready = () =>
-      ctx.worker.emit({ type: "ready", version: "t", catalog, optics });
+      ctx.worker.emit({ type: "ready", version: "t", catalog, optics, resist });
     state().beginSlide();
     state().setOptic("na", 1.1, "live");
     for (let i = 0; i < 2; i += 1) {
@@ -360,7 +361,7 @@ describe("startUrlSync", () => {
     startUrlSync(() => {
       throw new Error("SecurityError");
     }, now);
-    worker.emit({ type: "ready", version: "t", catalog, optics });
+    worker.emit({ type: "ready", version: "t", catalog, optics, resist });
     expect(() =>
       worker.emit({ type: "result", seq: 1, result: ok() }),
     ).not.toThrow();

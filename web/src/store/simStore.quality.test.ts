@@ -94,6 +94,7 @@ const catalog = (["dense_ls", "l_shape", "line_end"] as const).map((id) => ({
   controls: [],
   cut: { orientation: "horizontal", position_nm: 0 },
 })) as unknown as PresetInfo[];
+const resist = { controls: [], thickness_nm: 100 };
 const optics: OpticsInfo = {
   default_shape: "annular",
   shapes: [{ id: "annular", group: "annular", controls: [] }],
@@ -103,6 +104,7 @@ const ready: WorkerResponse = {
   version: "t",
   catalog,
   optics,
+  resist,
 };
 
 const state = () => useSimStore.getState();

@@ -9,6 +9,7 @@ import type {
   OpticsInfo,
   PresetId,
   PresetInfo,
+  ResistInfo,
   WorkerRequest,
   WorkerResponse,
 } from "../compute/types";
@@ -72,12 +73,27 @@ const na: ControlSpec<OpticsField> = {
   digits: 2,
 };
 
+const resist: ResistInfo = {
+  thickness_nm: 100,
+  controls: [
+    {
+      field: "diffusion",
+      default: 5,
+      min: 0,
+      max: 50,
+      step: 1,
+      unit: "nm",
+      digits: null,
+    },
+  ],
+};
+
 const optics: OpticsInfo = {
   default_shape: "annular",
   shapes: [{ id: "annular", group: "annular", controls: [na] }],
 };
 
-const ready: WorkerResponse = { type: "ready", version: "t", catalog, optics };
+const ready: WorkerResponse = { type: "ready", version: "t", catalog, optics, resist };
 
 const ok = (id: PresetId = "dense_ls"): ComputeResult => ({
   ok: true,
@@ -133,6 +149,7 @@ function start(search = "") {
   return { workers, current, emit, answer };
 }
 
+const DIFF_LINK = "?v=1&p=l_shape&diff=20";
 const LINK = "?v=1&p=l_shape&cd=70&na=1.1&cut=v:42&view=full";
 const restored = {
   scenario: { preset: "l_shape", cd_nm: 70, optics: { na: 1.1 } },
@@ -374,5 +391,21 @@ describe("주소를 다시 쓰지 않는 동안", () => {
   it("읽은 링크는 붙잡지 않는다", () => {
     start(LINK).emit(ready);
     expect(state().linkHeld).toBe(false);
+  });
+});
+
+describe("링크의 확산 길이", () => {
+  it("첫 ready에서 diff를 읽어 요청에 싣는다", () => {
+    const { current, emit } = start(DIFF_LINK);
+    emit(ready);
+    expect(state().scenario).toEqual({ preset: "l_shape", diffusion_nm: 20 });
+    expect(current().computes()[0].scenario).toEqual(state().scenario);
+    expect(state().linkNotice).toBeNull();
+  });
+
+  it("diff가 없으면 시나리오에 두지 않는다", () => {
+    const { emit } = start(LINK);
+    emit(ready);
+    expect(state().scenario).not.toHaveProperty("diffusion_nm");
   });
 });

@@ -8,6 +8,7 @@ import {
   initSync,
   optics_catalog,
   preset_catalog,
+  resist_catalog,
 } from "../wasm-pkg/litho_wasm.js";
 import {
   readNumber,
@@ -28,7 +29,11 @@ let catalog: UrlCatalog;
 
 beforeAll(() => {
   initSync({ module: readFileSync(wasmPath) });
-  catalog = { presets: preset_catalog(), optics: optics_catalog() };
+  catalog = {
+    presets: preset_catalog(),
+    optics: optics_catalog(),
+    resist: resist_catalog().controls,
+  };
 });
 
 const PRESETS = [
@@ -98,8 +103,12 @@ function anyState(): fc.Arbitrary<UrlState> {
           position_nm: within(-2048, 2048),
         }),
       );
+      const resist = Object.fromEntries(
+        catalog.resist.map((c) => [`${c.field}_nm`, within(c.min, c.max)]),
+      );
       return fc
         .record({
+          resist: fc.record(resist),
           dims: fc.record(dims),
           optics: fc.record(optics),
           cutline,
@@ -109,6 +118,7 @@ function anyState(): fc.Arbitrary<UrlState> {
           scenario: {
             preset: preset.id,
             ...r.dims,
+            ...r.resist,
             optics: { shape: shape.id, ...r.optics },
           } as Scenario,
           cutline: r.cutline,
@@ -154,7 +164,7 @@ describe("readNumber", () => {
 describe("writeUrl", () => {
   it("기본값도 모두 적고 키의 순서가 정해져 있다", () => {
     expect(writeUrl(defaults(), catalog, [])).toBe(
-      "?v=1&p=dense_ls&pitch=120&cd=60&src=annular&sin=0.7&sout=0.9&na=1.35&z=0&dose=1&view=roi",
+      "?v=1&p=dense_ls&pitch=120&cd=60&src=annular&sin=0.7&sout=0.9&na=1.35&z=0&dose=1&diff=5&view=roi",
     );
     expect(
       writeUrl(
@@ -165,7 +175,7 @@ describe("writeUrl", () => {
         catalog,
         [],
       ),
-    ).toContain("&dose=1&cut=h:0&view=roi");
+    ).toContain("&dose=1&diff=5&cut=h:0&view=roi");
     expect(URL_VERSION).toBe(1);
   });
 
@@ -186,7 +196,7 @@ describe("writeUrl", () => {
       [],
     );
     expect(query).toBe(
-      "?v=1&p=iso_line&cd=70&src=conventional&sout=0.9&na=1.35&z=0&dose=1&cut=v:-12.5&view=full",
+      "?v=1&p=iso_line&cd=70&src=conventional&sout=0.9&na=1.35&z=0&dose=1&diff=5&cut=v:-12.5&view=full",
     );
   });
 
@@ -194,6 +204,31 @@ describe("writeUrl", () => {
     const query = writeUrl(defaults(), catalog, [["x", "a".repeat(2040)]]);
     expect(query.length).toBeLessThanOrEqual(URL_MAX_LENGTH);
     expect(read(query).status).toBe("ok");
+  });
+});
+
+describe("확산 길이(diff)", () => {
+  it("없으면 시나리오에 두지 않고, 있으면 그 숫자를 읽는다", () => {
+    expect(read("?cd=70").state.scenario).not.toHaveProperty("diffusion_nm");
+    const link = read("?diff=20");
+    expect(link.status).toBe("ok");
+    expect(link.state.scenario.diffusion_nm).toBe(20);
+  });
+
+  it("범위 밖의 값과 숫자가 아닌 값은 그대로 넘겨 코어가 거른다", () => {
+    expect(read("?diff=999").state.scenario.diffusion_nm).toBe(999);
+    expect(read("?diff=abc").state.scenario.diffusion_nm).toBeNaN();
+  });
+
+  it("광학 키 뒤, cut 앞에 쓰고 값이 없으면 코어의 기본값을 적는다", () => {
+    const state: UrlState = {
+      ...defaults(),
+      scenario: { preset: "dense_ls", diffusion_nm: 20 },
+      cutline: { orientation: "horizontal", position_nm: 0 },
+    };
+    expect(writeUrl(state, catalog, [])).toContain(
+      "&dose=1&diff=20&cut=h:0&view=roi",
+    );
   });
 });
 
@@ -371,6 +406,7 @@ describe("속성", () => {
     "na",
     "z",
     "dose",
+    "diff",
     "cut",
     "view",
     "foo",

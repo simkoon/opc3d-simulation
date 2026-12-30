@@ -173,3 +173,113 @@ test("(6) 계산할 수 없는 값에서는 옛 컨투어를 지금 결과처럼
   await commit(page, "na", "1.2");
   await expect.poll(() => dOf(page, "contour-aerial")).toMatch(/^M /);
 });
+
+// 확산 길이(D-32, D-35). 기본 밀집 L/S 120/60은 임계선이 영상 평균과 같아(D-34) 가장자리가 확산
+// 길이에 거의 움직이지 않는다. 컨투어가 따라가는지는 고립 라인에서 본다.
+
+const diffusion = (page: Page) => page.getByTestId("control-diffusion-input");
+
+const diffusionUp = (page: Page) =>
+  page
+    .getByTestId("control-diffusion-slider")
+    .getByRole("slider")
+    .press("ArrowRight");
+
+const urlParam = (page: Page, key: string) =>
+  new URL(page.url()).searchParams.get(key);
+
+/** 지금부터 "계산 중…"이 한 번이라도 그려졌는지를 적는다. */
+const watchComputing = (page: Page) =>
+  page.evaluate(() => {
+    const t = window as unknown as { sawComputing: boolean };
+    t.sawComputing = false;
+    new MutationObserver(() => {
+      if (document.querySelector('[data-testid="status-computing"]')) {
+        t.sawComputing = true;
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+
+const sawComputing = (page: Page) =>
+  page.evaluate(
+    () => (window as unknown as { sawComputing: boolean }).sawComputing,
+  );
+
+test("(7) 확산 길이를 한 칸 바꾸면 컨투어만 바뀐다. 영상과 상태 칩은 그대로다", async ({
+  page,
+}) => {
+  await open(page, "?p=iso_line");
+  const group = page.locator("#resist-group");
+  await expect(group.getByTestId("control-diffusion-slider")).toBeVisible();
+  await expect(group.getByTestId("control-diffusion-input")).toHaveValue("5");
+  const status = page.getByTestId("result-status");
+  await expect(status).toHaveText(ko["status.final"]);
+  const before = await dOf(page, "contour-aerial");
+  const image = await pixels(page);
+
+  await watchComputing(page);
+  await diffusionUp(page);
+  await expect(diffusion(page)).toHaveValue("6");
+  await changesFrom(page, "contour-aerial", before);
+  expect(await pixels(page)).toBe(image);
+  await expect(status).toHaveText(ko["status.final"]);
+  expect(await sawComputing(page)).toBe(false);
+});
+
+test("(8) 확산 길이는 주소의 diff에 실리고, 다시 열면 그대로다", async ({
+  page,
+}) => {
+  await open(page);
+  await diffusionUp(page);
+  await expect.poll(() => urlParam(page, "diff")).toBe("6");
+  await page.reload();
+  await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
+  await expect(diffusion(page)).toHaveValue("6");
+
+  await open(page, "?diff=20");
+  await expect(diffusion(page)).toHaveValue("20");
+});
+
+test("(9) 범위 밖의 확산 길이 링크는 알리고 계산하지 않는다", async ({
+  page,
+}) => {
+  await page.goto("./?diff=999");
+  await expect(page.getByTestId("link-notice")).toContainText(
+    ko["link.invalid"],
+  );
+  await expect(page.getByTestId("control-diffusion-error")).toBeVisible();
+  await expect(diffusion(page)).toHaveValue("999");
+  await expect(page.getByTestId("contour-aerial")).toHaveCount(0);
+});
+
+test("(10) 확산 길이는 프리셋, 치수와 광학의 되돌리기에 남고 레지스트 되돌리기만 되돌린다", async ({
+  page,
+}) => {
+  await open(page);
+  const reset = page.getByTestId("resist-reset");
+  await expect(reset).toHaveAccessibleName(ko["resist.reset"]);
+  await expect(reset).toHaveAttribute("aria-disabled", "true");
+  await commit(page, "diffusion", "20");
+  await expect(reset).not.toHaveAttribute("aria-disabled", "true");
+
+  await page.getByTestId("preset-radio-iso_line").click();
+  await expect(page.getByTestId("preset-radio-iso_line")).toBeChecked();
+  await expect(diffusion(page)).toHaveValue("20");
+
+  await commit(page, "cd", "80");
+  await page.getByTestId("controls-reset").click();
+  await expect(page.getByTestId("controls-reset")).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  await expect(diffusion(page)).toHaveValue("20");
+
+  await commit(page, "na", "1.2");
+  await page.getByTestId("optics-reset").click();
+  await expect(page.getByTestId("control-na-input")).toHaveValue("1.35");
+  await expect(diffusion(page)).toHaveValue("20");
+
+  await reset.click();
+  await expect(diffusion(page)).toHaveValue("5");
+  await expect(reset).toHaveAttribute("aria-disabled", "true");
+});

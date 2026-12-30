@@ -9,6 +9,7 @@ const wasm = vi.hoisted(() => ({
   engine_version: vi.fn<() => string>(),
   preset_catalog: vi.fn<() => unknown>(),
   optics_catalog: vi.fn<() => unknown>(),
+  resist_catalog: vi.fn<() => unknown>(),
   sample_aerial: vi.fn<(x: number, y: number) => number | undefined>(),
   cutline: vi.fn<(...args: unknown[]) => Float32Array | undefined>(),
   resist: vi.fn<(...args: number[]) => unknown>(),
@@ -20,6 +21,7 @@ vi.mock("../wasm-pkg/litho_wasm.js", () => ({
   engine_version: wasm.engine_version,
   preset_catalog: wasm.preset_catalog,
   optics_catalog: wasm.optics_catalog,
+  resist_catalog: wasm.resist_catalog,
   sample_aerial: wasm.sample_aerial,
   cutline: wasm.cutline,
   resist: wasm.resist,
@@ -29,6 +31,7 @@ const catalog = [
   { id: "dense_ls", cut: { orientation: "horizontal", position_nm: 0 } },
 ];
 const optics = { shapes: [{ id: "annular" }], default_shape: "annular" };
+const resist = { controls: [{ field: "diffusion" }], thickness_nm: 100 };
 
 interface FakeScope {
   posted: WorkerResponse[];
@@ -62,6 +65,7 @@ beforeEach(() => {
   wasm.engine_version.mockReset().mockReturnValue("9.9.9");
   wasm.preset_catalog.mockReset().mockReturnValue(catalog);
   wasm.optics_catalog.mockReset().mockReturnValue(optics);
+  wasm.resist_catalog.mockReset().mockReturnValue(resist);
   wasm.sample_aerial.mockReset();
   wasm.cutline.mockReset();
   wasm.resist.mockReset().mockReturnValue(null);
@@ -96,10 +100,10 @@ describe("worker 초기화", () => {
     ]);
   });
 
-  it("정상이면 버전과 두 카탈로그가 든 ready 하나를 보낸다", async () => {
+  it("정상이면 버전과 세 카탈로그가 든 ready 하나를 보낸다", async () => {
     const scope = await loadWorker();
     expect(scope.posted).toEqual([
-      { type: "ready", version: "9.9.9", catalog, optics },
+      { type: "ready", version: "9.9.9", catalog, optics, resist },
     ]);
   });
 

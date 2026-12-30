@@ -111,6 +111,7 @@ const poleAngle = optic("pole_angle", 40, "degree");
 const ring = [sigmaOut, sigmaIn, na];
 const poles = [sigmaOut, sigmaIn, poleAngle, na];
 
+const resist = { controls: [], thickness_nm: 100 };
 const optics: OpticsInfo = {
   default_shape: "annular",
   shapes: [
@@ -145,7 +146,7 @@ function boot() {
     return w;
   });
   const w = workers[0];
-  w.emit({ type: "ready", version: "t", catalog, optics });
+  w.emit({ type: "ready", version: "t", catalog, optics, resist });
   const { seq } = computeOf(w.posted.at(-1));
   w.emit({ type: "result", seq, result: ok(0.1) });
   return w;
@@ -554,7 +555,7 @@ describe("simStore 컷라인", () => {
       return w;
     });
     expect(state().cutline).toBeNull();
-    workers[0].emit({ type: "ready", version: "t", catalog, optics });
+    workers[0].emit({ type: "ready", version: "t", catalog, optics, resist });
     expect(state().cutline).toEqual(first);
     // 첫 ready에 계산이 하나 나간다. 컷라인 자리는 비워 보내고 워커가 처음 자리를 쓴다.
     expect(workers[0].posted).toHaveLength(1);
