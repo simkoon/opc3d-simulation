@@ -75,11 +75,11 @@ export const PARTS: Readonly<Record<PartId, Part>> = {
     radius: 0.24,
     length: 0.49,
   },
-  /** 액침 후드. 앞을 잘라 낸 고리와 물. */
+  /** 액침 후드. 앞을 잘라 낸 고리와 물. 고리는 웨이퍼에서 떠 있고 물의 윤곽이 웨이퍼까지 내려온다. */
   hood: {
     id: "hood",
-    center: [0, 0.23, 0],
-    size: [0.26, 0.1, 0.26],
+    center: [0, 0.235, 0],
+    size: [0.26, 0.11, 0.26],
     radius: 0.13,
     length: 0.06,
   },

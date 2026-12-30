@@ -18,6 +18,7 @@ import {
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
+  CORE_GAP_RETICLE_M,
   PARTS,
   type PartId,
   RETICLE_PATTERN_SIDE_MM,
@@ -96,7 +97,12 @@ export const HEIGHTS = {
   beam: 1.045,
 };
 
-const HOOD_Y = { bottom: 0.19, top: 0.245 };
+/**
+ * 후드 고리의 높이. 웨이퍼 윗면에서 5.5 cm 띄운다. 고리의 안쪽 반지름, 물의 반지름과 함께 정한 값이고,
+ * 기본 시점과 웨이퍼 스테이지 정거장의 시선이 고리 밑과 안으로 무늬의 가운데와 두 축에 닿는다
+ * (composition.test.ts).
+ */
+const HOOD_Y = { bottom: 0.235, top: 0.275 };
 /** 물의 윗면. 끝 렌즈 알의 아랫면에 닿는다. */
 const WATER_TOP = 0.282;
 /** 곧은 경통 안의 자리. 0이 아래 끝, 1이 위 끝이다. */
@@ -111,7 +117,9 @@ const RAIL_Y = HEIGHTS.plateTop - 0.04;
 const LENS_RADIUS = PARTS.lens.radius ?? 0.24;
 const NOSE_RADIUS = 0.075;
 const HOOD_RADIUS = PARTS.hood.radius ?? 0.1;
-const WATER_RADIUS = 0.058;
+const WATER_RADIUS = 0.045;
+/** 고리의 안쪽 반지름. 물보다 넓고, 그 사이는 꼭대기의 평판이 덮는다. */
+const HOOD_BORE = 0.09;
 const WAFER_RADIUS = metres(WAFER_DIAMETER_MM) / 2;
 const PLATE = metres(RETICLE_SIDE_MM);
 const PLATE_THICKNESS = 0.014;
@@ -168,6 +176,18 @@ export const beamPoints = {
 } satisfies Record<string, Point3>;
 /** 빛의 길의 꼭짓점을 빛의 순서로 */
 export const beamPath: readonly Point3[] = Object.values(beamPoints);
+
+/**
+ * 심선을 그리는 구간. 레티클 무늬의 바로 위에서 끊어 판 아래(렌즈의 꼭대기)에서 다시 잇고, 렌즈의 끝에서
+ * 끝낸다. 웨이퍼 무늬의 위에는 심선이 없다(D-42 L5). 원뿔은 끊지 않아 빛의 부피는 웨이퍼까지 이어진다.
+ */
+export function coreRuns(): readonly (readonly Point3[])[] {
+  const { laser, elbow, fold, reticle, pupil, nose } = beamPoints;
+  return [
+    [laser, elbow, fold, [0, reticle[1] + CORE_GAP_RETICLE_M, 0]],
+    [[0, HEIGHTS.lensTop, 0], pupil, nose],
+  ];
+}
 
 interface Arc {
   start: number;
@@ -299,6 +319,16 @@ function element(
   return new SphereGeometry(radius, segments, Math.max(8, segments / 4))
     .scale(1, thickness / (2 * radius), 1)
     .translate(0, y, 0);
+}
+
+/** 점 둘마다 선분 하나 */
+function segments3(points: readonly Point3[]): BufferGeometry {
+  const geometry = new BufferGeometry();
+  geometry.setAttribute(
+    "position",
+    new Float32BufferAttribute(points.flat(), 3),
+  );
+  return geometry;
 }
 
 /** 높이 `y`의 원을 선분으로 */
@@ -705,8 +735,8 @@ function lens(segments: number): PartGeometry {
 function hood(segments: number): PartGeometry {
   const { bottom, top } = HOOD_Y;
   const outer = HOOD_RADIUS;
-  const inner = WATER_RADIUS + 0.004;
-  const step = outer * 0.8;
+  const inner = HOOD_BORE;
+  const step = outer * 0.86;
   const mid = bottom + (top - bottom) * 0.55;
   const half = segments / 2;
   // 뒤쪽 절반만 남긴다. 축을 지나는 단면이 보인다. 넓은 테와 그 위의 목, 두 단이다.
@@ -715,6 +745,10 @@ function hood(segments: number): PartGeometry {
     annulus(step, outer, mid, BACK, half),
     shell(step, step, mid, top, BACK, half),
     annulus(inner, step, top, BACK, half),
+    // 물을 잡는 꼭대기의 평판. 이 높이에서는 시선이 광축 뒤를 지나지 않아 무늬를 가리지 않는다.
+    annulus(WATER_RADIUS + 0.001, inner, top, BACK, half),
+  ];
+  const cut = [
     ...cuts({ y: mid, inner, outer }, { y: bottom, inner, outer }, BACK),
     ...cuts(
       { y: top, inner, outer: step },
@@ -723,23 +757,32 @@ function hood(segments: number): PartGeometry {
     ),
   ];
   const liner = [shell(inner, inner, bottom, top, BACK, half, true)];
-  // 물: 웨이퍼와 끝 렌즈 사이. 잘린 면은 축의 평면이다.
+  // 물: 고리가 잡고 있는 몸통만 면이다. 그 아래와 잘린 단면은 선으로만 그려, 웨이퍼 무늬 위에 반투명한
+  // 면이 서지 않는다(D-42 L5).
   const r = WATER_RADIUS;
   const water = merge([
-    shell(r, r, HEIGHTS.wafer + 0.001, WATER_TOP, BACK, half),
+    // 열린 앞에서 뒤쪽 벽의 안을 본다.
+    shell(r, r, bottom, WATER_TOP, BACK, half, true),
     annulus(0.001, r, WATER_TOP, BACK, half),
-    quad(
-      [-r, HEIGHTS.wafer + 0.001, 0],
-      [r, HEIGHTS.wafer + 0.001, 0],
+  ]);
+  // 웨이퍼에 닿는 뒤쪽 반원, 단면의 두 옆선과 윗선. 바닥선은 무늬의 가운데를 가로지르므로 긋지 않는다.
+  const floor = HEIGHTS.wafer + 0.001;
+  const outline = [
+    circle(r, floor, BACK, half),
+    segments3([
+      [-r, floor, 0],
+      [-r, WATER_TOP, 0],
+      [r, floor, 0],
       [r, WATER_TOP, 0],
       [-r, WATER_TOP, 0],
-    ),
-  ]);
+      [r, WATER_TOP, 0],
+    ]),
+  ];
   return assemble(
     "hood",
-    { body, "body-dim": liner },
+    { body, "body-dim": liner, cut },
     [{ role: "water", geometry: water }],
-    [new EdgesGeometry(water, EDGE_ANGLE_DEG)],
+    [new EdgesGeometry(water, EDGE_ANGLE_DEG), ...outline],
   );
 }
 
@@ -804,7 +847,7 @@ export const labelAnchors: Readonly<Record<PartId, Point3>> = {
   ],
   reticle: [PARTS.reticle.size[0] / 2, RAIL_Y, PARTS.reticle.size[2] / 4],
   lens: [LENS_RADIUS * 0.85, PARTS.lens.center[1], 0],
-  hood: [HOOD_RADIUS * 0.7, HOOD_Y.bottom + 0.02, 0],
+  hood: [HOOD_RADIUS * 0.7, (HOOD_Y.bottom + HOOD_Y.top) / 2, 0],
   stage: [PARTS.stage.size[0] * 0.45, 0.09, PARTS.stage.size[2] / 4],
 };
 

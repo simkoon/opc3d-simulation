@@ -518,3 +518,23 @@ describe("띄운 후드와 끊긴 심선", () => {
     }
   });
 });
+
+describe("물의 몸통", () => {
+  it("옆면이 열린 앞에서 보이게 안쪽을 본다", () => {
+    let walls = 0;
+    for (const face of faces("hood", "water")) {
+      const at = vertices(face);
+      const index = face.geometry.getIndex();
+      if (!index) throw new Error("index가 없다");
+      for (let i = 0; i < index.count; i += 3) {
+        const [a, b, c] = [0, 1, 2].map((k) => at[index.getX(i + k)]);
+        const normal = b.clone().sub(a).cross(c.clone().sub(a)).normalize();
+        // 윗면은 뺀다.
+        if (Math.abs(normal.y) > 0.5) continue;
+        expect(normal.z).toBeGreaterThanOrEqual(0);
+        walls += 1;
+      }
+    }
+    expect(walls).toBeGreaterThan(0);
+  });
+});

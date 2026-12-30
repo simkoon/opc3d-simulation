@@ -1,5 +1,5 @@
-// 빛의 길(D-28, SCN-02). 레이저에서 조명계, 레티클, 투영 렌즈, 액침 후드를 지나 웨이퍼까지의 심선과 원뿔,
-// 그리고 퓨필의 조리개다. 조리개와 렌즈 아래 원뿔은 NA를 따라 입력 즉시 바뀐다. 결과를 기다리지 않는다.
+// 빛의 길(D-28, SCN-02). 레이저에서 조명계, 레티클, 투영 렌즈, 액침 후드를 지나 웨이퍼까지의 원뿔과
+// 심선, 그리고 퓨필의 조리개다. 심선은 두 무늬의 위를 비우고 렌즈의 끝에서 끝난다(parts.ts coreRuns). 조리개와 렌즈 아래 원뿔은 NA를 따라 입력 즉시 바뀐다. 결과를 기다리지 않는다.
 //
 // 양식화한 그림이다. 모두 조명 없는 고정 색이고 색과 밝기는 세기를 말하지 않는다. 시간에 따라 움직이는
 // 것이 없고, 값이 바뀔 때만 다시 그린다. 회절 차수 선은 결과에 묶이며 여기에 없다.
@@ -19,6 +19,7 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { scenarioOptic, selectShape, useSimStore } from "../store/simStore";
 import { apertureRatio, coneHalfAngleDeg } from "./beam";
+import { CORE_RADIUS } from "./dimensions";
 import {
   apertureCenter,
   apertureMaxRadius,
@@ -26,6 +27,7 @@ import {
   barrelInnerRadius,
   beamPath,
   beamPoints,
+  coreRuns,
   type Point3,
   reticlePatternRect,
   sourceCenter,
@@ -33,8 +35,7 @@ import {
 } from "./parts";
 import { CONE_OPACITY, type SceneColors } from "./tokens";
 
-/** 심선의 반지름과 원둘레 분할 수 */
-const CORE_RADIUS = 0.008;
+/** 심선과 원뿔의 원둘레 분할 수 */
 const SEGMENTS = 48;
 /** 조리개 고리의 굵기와 조리개 날의 불투명도 */
 const RING_TUBE = 0.008;
@@ -74,17 +75,19 @@ function merge(geometries: BufferGeometry[]): BufferGeometry {
   return merged;
 }
 
-const { laser, elbow, fold, reticle, pupil, nose, wafer } = beamPoints;
+const { reticle, nose, wafer } = beamPoints;
 
 /** NA와 상관없는 심선과 조명의 원뿔 */
 function fixed() {
   return {
-    core: merge([
-      between(laser, elbow, CORE_RADIUS, CORE_RADIUS),
-      between(elbow, fold, CORE_RADIUS, CORE_RADIUS),
-      between(fold, reticle, CORE_RADIUS, CORE_RADIUS),
-      between(reticle, pupil, CORE_RADIUS, CORE_RADIUS),
-    ]),
+    // 무늬의 위에서 끊긴 구간만 그린다.
+    core: merge(
+      coreRuns().flatMap((run) =>
+        run
+          .slice(1)
+          .map((to, i) => between(run[i], to, CORE_RADIUS, CORE_RADIUS)),
+      ),
+    ),
     cone: between(
       sourceCenter,
       reticle,
@@ -94,7 +97,7 @@ function fixed() {
   };
 }
 
-/** NA를 따르는 것: 조리개 고리와 날, 퓨필에서 웨이퍼까지의 심선과 원뿔 */
+/** NA를 따르는 것: 조리개 고리와 날, 퓨필에서 웨이퍼까지의 원뿔 */
 function bound(ratio: number) {
   const radius = apertureMaxRadius * ratio;
   // 끝 렌즈에서 원뿔의 반지름. 웨이퍼의 한 점에서 반각만큼 벌어진다.
@@ -116,9 +119,8 @@ function bound(ratio: number) {
     )
       .rotateX(-Math.PI / 2)
       .translate(0, y, 0),
-    core: between(pupil, wafer, CORE_RADIUS, CORE_RADIUS),
     cone: merge([
-      between(pupil, nose, radius, atNose),
+      between(apertureCenter, nose, radius, atNose),
       between(nose, wafer, atNose, 0.001),
     ]),
   };
@@ -190,11 +192,13 @@ export function BeamPath({
     if (!element) return;
     element.dataset.beam = ratio === null ? "0" : "1";
     element.dataset.beamPoints = String(beamPath.length);
+    element.dataset.coreRuns = String(coreRuns().length);
     if (ratio !== null) element.dataset.aperture = ratio.toFixed(3);
     invalidate();
     return () => {
       delete element.dataset.beam;
       delete element.dataset.beamPoints;
+      delete element.dataset.coreRuns;
       delete element.dataset.aperture;
     };
   }, [box, ratio, invalidate]);
@@ -206,7 +210,6 @@ export function BeamPath({
         [
           [still.core, material.core],
           [still.cone, material.cone],
-          [moving.core, material.core],
           [moving.cone, material.cone],
           [moving.ring, material.ring],
           [moving.iris, material.iris],
