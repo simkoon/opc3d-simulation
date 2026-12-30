@@ -12,7 +12,12 @@ import { clampCenter, clearOf, projectPoint } from "./project";
 export interface Anchor {
   id: string;
   position: [number, number, number];
+  /** 라벨의 왼쪽 끝을 점의 오른쪽에 둔다. 없으면 라벨의 가운데가 점이다. */
+  align?: "start";
 }
+
+/** 점의 오른쪽에 두는 라벨과 점 사이 */
+const START_GAP_PX = 6;
 
 export function LabelProjector({ anchors }: { anchors: readonly Anchor[] }) {
   const invalidate = useThree((s) => s.invalidate);
@@ -50,7 +55,9 @@ export function LabelProjector({ anchors }: { anchors: readonly Anchor[] }) {
         continue;
       }
       // 좁은 상자에서 글자가 옆으로 잘리지 않게 한다.
-      const x = clampCenter(at.x, element.offsetWidth, size.width);
+      const shift =
+        anchor?.align === "start" ? element.offsetWidth / 2 + START_GAP_PX : 0;
+      const x = clampCenter(at.x + shift, element.offsetWidth, size.width);
       const size2d = {
         width: element.offsetWidth,
         height: element.offsetHeight,

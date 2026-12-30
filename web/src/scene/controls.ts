@@ -128,9 +128,14 @@ function flatPose(lookDownDeg: number, distance: number): Pose {
 /** 장비 전체가 가로로 다 드는 가장 좁은 화면 비(가로 / 세로). 이보다 좁으면 그 비만큼 물러선다. */
 const OVERVIEW_ASPECT = 1;
 
+/** 납작한 단계의 창이 가로로 다 드는 거리. 가로가 세로보다 좁은 상자에서는 그 비만큼 물러선다. */
+function narrowFit(window: WindowNm, unitNm: number, aspect: number): number {
+  return fitDistance(window, unitNm) * Math.max(1, 1 / aspect);
+}
+
 /**
  * 정거장의 기본 자세. `window`는 `mask`와 `pattern`의 거리만 정하고, `aspect`(장면 상자의 가로 /
- * 세로)는 좁은 화면에서 `overview`의 거리만 늘린다.
+ * 세로)는 좁은 화면에서 `overview`, `mask`, `pattern`의 거리만 늘린다.
  */
 export function stationPose(
   at: Station,
@@ -164,9 +169,9 @@ export function stationPose(
       // 2.6 x 3.3 단위의 필드 하나와 둘레
       return flatPose(65, 12);
     case "mask":
-      return flatPose(60, fitDistance(window, LEVEL_VIEW.mask.unitNm));
+      return flatPose(60, narrowFit(window, LEVEL_VIEW.mask.unitNm, aspect));
     case "pattern":
-      return flatPose(45, fitDistance(window, LEVEL_VIEW.pattern.unitNm));
+      return flatPose(45, narrowFit(window, LEVEL_VIEW.pattern.unitNm, aspect));
   }
 }
 

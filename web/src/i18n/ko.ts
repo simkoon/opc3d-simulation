@@ -41,6 +41,7 @@ export const ko = {
   "dim.wafer": (p: { d: string }) => `웨이퍼 지름 ${p.d} mm`,
   "dim.field": (p: { w: string; h: string }) => `노광 필드 ${p.w} × ${p.h} mm`,
   "dim.reticle": (p: { d: string }) => `레티클 ${p.d} mm`,
+  "dim.mask_bar": (p: { len: string }) => `레티클 위 ${p.len} nm`,
   "note.conceptual":
     "공개 자료에 바탕한 개념 모델이며 특정 장비의 설계가 아닙니다.",
   "note.beam": "193 nm 빛은 눈에 보이지 않아 보라색으로 그렸습니다.",

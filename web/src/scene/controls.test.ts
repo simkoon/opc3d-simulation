@@ -335,3 +335,15 @@ describe("휠과 터치의 규칙 (D-40)", () => {
     expect(touchPolarSpeed(2)).toBeGreaterThan(0);
   });
 });
+
+describe("좁은 장면 상자의 납작한 단계", () => {
+  const window = { halfWidthNm: 600, halfHeightNm: 600 };
+
+  it("가로가 세로보다 좁으면 그 비만큼 물러서고, 넓으면 그대로다", () => {
+    for (const at of ["mask", "pattern"] as const) {
+      const base = stationPose(at, window).distance;
+      expect(stationPose(at, window, 0.8).distance).toBeCloseTo(base / 0.8, 9);
+      expect(stationPose(at, window, 1.7).distance).toBeCloseTo(base, 9);
+    }
+  });
+});

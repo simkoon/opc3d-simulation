@@ -20,7 +20,9 @@ test.afterEach(() => {
 });
 
 const scene = (page: Page) => page.getByTestId("scene");
-const sceneCanvas = (page: Page) => scene(page).locator("canvas");
+// 장면 상자에는 범례의 색 막대 canvas도 있다. 3D를 그리는 것은 `scene-view` 안의 하나다.
+const sceneCanvas = (page: Page) =>
+  scene(page).getByTestId("scene-view").locator("canvas");
 
 /** 첫 프레임이 그려질 때까지 기다린다. */
 async function idle(page: Page) {

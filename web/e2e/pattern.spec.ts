@@ -89,6 +89,9 @@ test("(1) 인쇄 패턴 단계에 컨투어, 타깃, 상태 칩 아래의 범례
     bar.x + bar.width <= buttons.x || bar.y + bar.height <= buttons.y,
   ).toBe(true);
   expect(max.x + max.width).toBeLessThanOrEqual(frame.x + frame.width);
+  // 낮은 막대에서도 "이상"이 1.0 눈금의 숫자와 겹치지 않는다.
+  const one = await box(legend.getByText("1.0", { exact: true }));
+  expect(max.y + max.height <= one.y || one.x + one.width <= max.x).toBe(true);
 });
 
 test("(2) 바닥 치수선의 글자가 2D aerial의 스케일 바와 같다", async ({
@@ -201,11 +204,17 @@ test("(9) 두 nm 단계를 열 번 오가도 텍스처와 형상의 수가 늘�
   const first = await memory();
   expect(Number(first[0])).toBeGreaterThan(0);
   expect(Number(first[1])).toBeGreaterThan(0);
-  for (let i = 0; i < 10; i++) {
+  const roundTrip = async () => {
     await goTo(page, "mask");
     await goTo(page, "pattern");
-  }
-  await expect.poll(memory).toEqual(first);
+  };
+  await roundTrip();
+  // 마스크 판은 조명을 받는 재질이라, 처음 그릴 때 three가 내부 조명 표(dfgLUT) 텍스처 하나를 올리고
+  // 계속 든다. 그 하나를 뺀 나머지는 처음 도착했을 때의 값이다.
+  const warm = [String(Number(first[0]) + 1), first[1]];
+  await expect.poll(memory).toEqual(warm);
+  for (let i = 0; i < 9; i++) await roundTrip();
+  await expect.poll(memory).toEqual(warm);
 });
 
 test("(10) 콘택 홀은 기본 도즈에서 컨투어 없이 그 사실을 말하고 도즈를 올리면 열린다", async ({
@@ -237,3 +246,29 @@ test("(11) 1280×720에서 두 nm 단계에 페이지 세로 스크롤이 없다
     ).toBe(0);
   }
 });
+
+for (const [width, height, place] of [
+  [800, 500, "below"],
+  [390, 844, "below"],
+  [800, 900, "over"],
+] as const) {
+  test(`(12) ${width}×${height}에서 범례는 다른 겹침을 덮지 않는다(${place})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, "./?at=pattern");
+    const legend = page.getByTestId("legend-aerial");
+    await expect(legend).toBeVisible();
+    await expect(legend).toHaveCount(1);
+    const frame = await box(scene(page));
+    const bar = await box(legend);
+    if (place === "below") {
+      // 장면 상자가 낮거나 좁으면 상자 아래에 둔다(02.1-UI-SPEC "다른 폭").
+      expect(bar.y).toBeGreaterThanOrEqual(frame.y + frame.height);
+    } else {
+      const buttons = await box(inScene(page, "view-buttons"));
+      expect(bar.y + bar.height).toBeLessThanOrEqual(buttons.y);
+      expect(bar.y + bar.height).toBeLessThan(frame.y + frame.height);
+    }
+  });
+}

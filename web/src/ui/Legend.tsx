@@ -22,6 +22,8 @@ const CLEAR_FIELD_VALUE = 1;
 const AERIAL_MID_TICK = 0.5;
 /** 눈금 글자(16px)의 절반. 상한 숫자 바로 아래가 여기서 시작한다. */
 const HALF_LINE_PX = 8;
+/** 상한 숫자의 너비와 그 뒤의 틈. 낮은 범례에서 "이상"이 숫자 옆에 선다. */
+const INLINE_OVER_PX = 24;
 
 interface LegendTick {
   value: number;
@@ -137,7 +139,7 @@ function TickLabel({ tick, top }: { tick: LegendTick; top: string }) {
  * 상한 숫자 바로 아래의 "이상": 맨 위 색은 상한 이상을 모두 뜻한다. 그려진 결과가 상한을 넘으면
  * 굵게 쓰고 위쪽 삼각형을 붙인다. 색만으로 알리지 않는다. 포커스를 받지 않는다.
  */
-function OverLabel() {
+function OverLabel({ inline }: { inline: boolean }) {
   const over = useSimStore(
     (s) => s.stats !== null && overDisplayRange(s.stats.max),
   );
@@ -149,8 +151,12 @@ function OverLabel() {
         data-over={over}
         // 삼각형이 붙으면 눈금선 자리부터 써서 범례 열 안에 둔다.
         style={{
-          top: HALF_LINE_PX,
-          left: over ? BAR_WIDTH_PX : BAR_WIDTH_PX + TICK_LENGTH_PX + 2,
+          top: inline ? -HALF_LINE_PX : HALF_LINE_PX,
+          left: inline
+            ? BAR_WIDTH_PX + TICK_LENGTH_PX + 2 + INLINE_OVER_PX
+            : over
+              ? BAR_WIDTH_PX
+              : BAR_WIDTH_PX + TICK_LENGTH_PX + 2,
         }}
         className={`absolute flex items-center text-label whitespace-nowrap ${
           over ? "font-semibold text-ink" : "text-ink-secondary"
@@ -178,10 +184,15 @@ function OverLabel() {
 
 interface LegendProps {
   kind: "aerial" | "mask";
+  /**
+   * 막대가 낮은 곳(3D 장면). "이상"을 상한 숫자 아래가 아니라 옆에 적어 1.0 눈금과 겹치지 않게 한다.
+   * 범례 열보다 넓어진다.
+   */
+  overInline?: boolean;
 }
 
 /** 플롯 오른쪽의 고정 범위 범례. 높이는 플롯과 같고 제목은 플롯 위쪽의 빈 줄에 둔다. */
-export function Legend({ kind }: LegendProps) {
+export function Legend({ kind, overInline = false }: LegendProps) {
   const { max, ticks } = kind === "aerial" ? aerialTicks() : maskTicks();
   const lut = kind === "aerial" ? aerialLut : maskLut;
   return (
@@ -199,7 +210,7 @@ export function Legend({ kind }: LegendProps) {
           />
         ))}
       </Tooltip.Provider>
-      {kind === "aerial" && <OverLabel />}
+      {kind === "aerial" && <OverLabel inline={overInline} />}
     </div>
   );
 }

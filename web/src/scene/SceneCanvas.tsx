@@ -21,7 +21,7 @@ import { FIELD_MM, RETICLE_SIDE_MM, WAFER_DIAMETER_MM } from "./dimensions";
 import { type Anchor, LabelProjector } from "./LabelProjector";
 import { MACHINE_ANCHORS, MachineLevel } from "./levels/MachineLevel";
 import { MaskLevel } from "./levels/MaskLevel";
-import { PatternLevel } from "./levels/PatternLevel";
+import { floorBar, PatternLevel } from "./levels/PatternLevel";
 import { WAFER_ANCHORS, WaferLevel } from "./levels/WaferLevel";
 import { selectOrders } from "./orders";
 import { type ResultState, resultState } from "./resultState";
@@ -46,14 +46,25 @@ const LEVEL_COMPONENTS: Record<
   pattern: PatternLevel,
 };
 
-/** 장면마다 DOM 라벨이 서는 곳 */
+/** 장면마다 DOM 라벨이 서는 곳. nm 단계의 자리는 결과의 창에서 온다(`useAnchors`). */
 const ANCHORS: Partial<Record<SceneKey, readonly Anchor[]>> = {
   machine: MACHINE_ANCHORS,
   wafer: WAFER_ANCHORS,
 };
 const NO_ANCHORS: readonly Anchor[] = [];
 
-/** 지금 보는 곳의 치수 라벨. 숫자는 dimensions.ts의 것이다. */
+/** 그려진 장면의 라벨 자리. 같은 창에서는 같은 목록이다. */
+function useAnchors(scene: SceneKey): readonly Anchor[] {
+  const meta = useSimStore((s) => s.meta);
+  return useMemo(() => {
+    if (scene === "pattern" || scene === "mask") {
+      return meta ? [floorBar(`dim-${scene}-bar`, meta).anchor] : NO_ANCHORS;
+    }
+    return ANCHORS[scene] ?? NO_ANCHORS;
+  }, [scene, meta]);
+}
+
+/** 지금 보는 곳의 치수 라벨(장비와 웨이퍼). 숫자는 dimensions.ts의 것이다. nm 단계의 것은 DimLabels가 짓는다. */
 function dimLabels(at: Station): DimLabel[] {
   const wafer = {
     id: "dim-wafer",
@@ -110,6 +121,8 @@ function FrameProbe({ box }: { box: RefObject<HTMLDivElement | null> }) {
 interface Drawn {
   version: number;
   contourLines: number;
+  /** 그린 타깃 윤곽의 수. 타깃을 그리지 않는 장면에서는 null */
+  targetLines: number | null;
   resistPolygons: number;
   /** 컨투어를 읽은 창(nm) `왼쪽,오른쪽,아래,위`. 컨투어가 없으면 null */
   window: string | null;
@@ -130,6 +143,7 @@ const DRAWN_ATTRIBUTES = [
   "data-result-state",
   "data-result-version",
   "data-contour-lines",
+  "data-target-lines",
   "data-resist-polygons",
   "data-resist-window",
   "data-orders",
@@ -151,6 +165,7 @@ function writeDrawn(
       ? [
           drawn.version,
           drawn.contourLines,
+          drawn.targetLines,
           drawn.resistPolygons,
           drawn.window,
           drawn.orders,
@@ -215,30 +230,42 @@ function useResultState(): ResultState {
   return resultState({ status, resultQuality, showComputing });
 }
 
-/** 지금 결과와 표시에서 무엇이 그려지는가 */
-function useDrawn(result: SceneResult | null, visible: boolean): Drawn | null {
+/**
+ * 지금 장면, 결과, 표시에서 무엇이 그려지는가. 그 장면이 그리지 않는 종류(마스크 무늬의 차수와 타깃)는
+ * null이라 속성이 없다. "그리지 않는 곳"과 "0개"를 섞지 않는다.
+ */
+function useDrawn(result: SceneResult | null, scene: SceneKey): Drawn | null {
   const show = useSimStore((s) => s.view.show);
   return useMemo(() => {
-    if (!result || !visible) return null;
+    if (!result || scene === "wafer") return null;
     const { version, resist, pupil } = result;
-    const content = pupil?.content;
+    // 마스크 무늬에는 컨투어도 레지스트도 없다.
+    const printed = scene === "mask" ? null : resist;
+    const optics = scene === "machine" ? pupil : null;
+    const content = optics?.content;
     return {
       version,
       contourLines:
-        resist?.state === "patterned" ? resist.lineOffsets.length - 1 : 0,
+        printed?.state === "patterned" ? printed.lineOffsets.length - 1 : 0,
+      targetLines:
+        scene === "pattern"
+          ? show === "light" && resist
+            ? resist.targetOffsets.length - 1
+            : 0
+          : null,
       resistPolygons:
-        show === "resist" && resist ? resist.polygonRings.length - 1 : 0,
-      window: resist?.windowNm.join(",") ?? null,
+        show === "resist" && printed ? printed.polygonRings.length - 1 : 0,
+      window: printed?.windowNm.join(",") ?? null,
       orders:
         content?.kind === "orders"
           ? selectOrders(content.orders).length
           : content
             ? 0
             : null,
-      sourceArcs: pupil?.source.length ?? null,
+      sourceArcs: optics?.source.length ?? null,
       spectrum: content ? Number(content.kind === "continuous") : null,
     };
-  }, [result, visible, show]);
+  }, [result, scene, show]);
 }
 
 export default function SceneCanvas({
@@ -263,10 +290,11 @@ export default function SceneCanvas({
   const wrapper = useRef<HTMLDivElement>(null);
   const at = useSimStore((s) => s.view.at);
   const Level = LEVEL_COMPONENTS[sceneOf(drawnLevel)];
-  // 결과는 여기에서 한 번만 읽어 내려 준다. 결과를 그리는 단계는 지금은 장비뿐이다.
+  // 결과는 여기에서 한 번만 읽어 내려 준다.
   const result = useSceneResult();
   const state = useResultState();
-  const shown = useDrawn(result, sceneOf(drawnLevel) === "machine");
+  const shown = useDrawn(result, sceneOf(drawnLevel));
+  const anchors = useAnchors(sceneOf(drawnLevel));
   const drawn = useMemo(() => ({ state, result: shown }), [state, shown]);
   return (
     <>
@@ -292,9 +320,7 @@ export default function SceneCanvas({
             onBusy={onBusy}
             onWheelBlocked={onWheelBlocked}
           />
-          <LabelProjector
-            anchors={ANCHORS[sceneOf(drawnLevel)] ?? NO_ANCHORS}
-          />
+          <LabelProjector anchors={anchors} />
           <FrameProbe box={box} />
           <ResultProbe box={box} drawn={drawn} />
         </Canvas>
