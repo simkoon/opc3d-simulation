@@ -80,8 +80,15 @@ async function expectNoOverlap(page: Page) {
     ["dim-reticle", page.getByTestId("dim-reticle")],
     ["dim-wafer", page.getByTestId("dim-wafer")],
     ["scale-badge", page.getByTestId("scale-badge")],
-    ["show-light", page.getByTestId("show-light")],
-    ["rotate-left", page.getByTestId("rotate-left")],
+    ...[
+      "show-light",
+      "show-resist",
+      "rotate-left",
+      "rotate-right",
+      "zoom-in",
+      "zoom-out",
+      "view-reset",
+    ].map((id): [string, Locator] => [id, page.getByTestId(id)]),
   ];
   const boxes: [string, Box][] = [];
   for (const [name, locator] of named) {
@@ -90,7 +97,9 @@ async function expectNoOverlap(page: Page) {
   const hit: string[] = [];
   for (const [i, [a, first]] of boxes.entries()) {
     for (const [b, second] of boxes.slice(i + 1)) {
-      if (overlaps(first, second)) hit.push(`${a}+${b}`);
+      // 버튼끼리는 붙어 있을 수 있다. 라벨이 낀 겹침만 센다.
+      const labelled = PARTS.some(([id]) => id === a || id === b);
+      if (labelled && overlaps(first, second)) hit.push(`${a}+${b}`);
     }
   }
   expect(hit).toEqual([]);
@@ -507,3 +516,29 @@ const changes = (page: Page) =>
   page.evaluate(
     () => (window as unknown as { announcements: string[] }).announcements,
   );
+
+test("(16) 점이 장면 밖인 라벨도 빛의 순서로 가장자리에 선다", async ({
+  page,
+}) => {
+  await open(page);
+  await label(page, "laser").click();
+  await at(page, "laser");
+  await expectAllInside(page);
+  await expectNoOverlap(page);
+  // 레이저를 보면 렌즈, 후드, 웨이퍼 스테이지의 점은 아래로 벗어난다. 라벨의 위아래는 빛의 순서다.
+  const tops = [];
+  for (const id of ["lens", "hood", "stage"]) {
+    tops.push((await boxOf(label(page, id))).y);
+  }
+  expect(tops).toEqual([...tops].sort((a, b) => a - b));
+});
+
+test("(17) 390px에서도 라벨이 컨트롤에 깔리거나 서로 겹치지 않는다", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  await scene(page).scrollIntoViewIfNeeded();
+  await expectAllInside(page);
+  await expectNoOverlap(page);
+});
