@@ -37,7 +37,9 @@ import {
 import { patternSize } from "../pattern";
 import { LightMap } from "../results/LightMap";
 import { MaskMap } from "../results/MaskMap";
+import { Orders } from "../results/Orders";
 import { ResistPlan } from "../results/ResistPlan";
+import { SourceDisc } from "../results/SourceDisc";
 import { GLASS_OPACITY, type SceneColors, WATER_OPACITY } from "../tokens";
 import type { SceneResult } from "../useResult";
 
@@ -119,6 +121,29 @@ export const MACHINE_ANCHORS: readonly Anchor[] = [
 /** 화면에 부품으로 세는 것. 빔 전달관과 받침은 부품이 아니다. */
 const partCount = (parts: readonly PartGeometry[]) =>
   parts.filter((p) => Object.hasOwn(PARTS, p.id)).length;
+
+/** 광원 원판과 회절 차수. 결과의 값이고, 배율의 NA 최댓값만 코어의 컨트롤에서 온다. */
+function Light({
+  result: { meta, pupil },
+  colors,
+}: {
+  result: SceneResult;
+  colors: SceneColors;
+}) {
+  const naMax = useSimStore(
+    (s) =>
+      s.opticsInfo?.shapes
+        .find((shape) => shape.id === meta.optics.shape)
+        ?.controls.find((c) => c.field === "na")?.max,
+  );
+  if (!pupil || naMax === undefined) return null;
+  return (
+    <>
+      <SourceDisc pupil={pupil} colors={colors} />
+      <Orders pupil={pupil} naMax={naMax} colors={colors} />
+    </>
+  );
+}
 
 /** 무늬 단위로 그린 것을 장비의 무늬 자리(판, 원판) 위에 맞춰 놓는다. */
 function OnRect({
@@ -231,6 +256,7 @@ export function MachineLevel({
       <BeamPath colors={colors} box={box} />
       {result && (
         <>
+          <Light result={result} colors={colors} />
           <OnRect rect={reticlePatternRect} result={result}>
             <MaskMap result={result} />
           </OnRect>

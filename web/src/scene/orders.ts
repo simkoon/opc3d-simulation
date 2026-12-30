@@ -9,7 +9,7 @@ import type { Point3 } from "./parts";
 export const MAX_ORDERS = 25;
 export const ORDER_LIMIT = 1.8;
 /** 막힌 차수의 가로 막대의 반 길이(장면 단위) */
-export const BAR_HALF = 0.018;
+export const BAR_HALF = 0.022;
 
 export interface SceneOrder {
   x: number;

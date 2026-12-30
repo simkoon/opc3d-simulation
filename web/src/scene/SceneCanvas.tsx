@@ -23,6 +23,7 @@ import { MACHINE_ANCHORS, MachineLevel } from "./levels/MachineLevel";
 import { MaskLevel } from "./levels/MaskLevel";
 import { PatternLevel } from "./levels/PatternLevel";
 import { WAFER_ANCHORS, WaferLevel } from "./levels/WaferLevel";
+import { selectOrders } from "./orders";
 import { readSceneColors, type SceneColors } from "./tokens";
 import { type SceneResult, useSceneResult } from "./useResult";
 
@@ -110,6 +111,10 @@ interface Drawn {
   resistPolygons: number;
   /** 컨투어를 읽은 창(nm) `왼쪽,오른쪽,아래,위`. 컨투어가 없으면 null */
   window: string | null;
+  /** 그린 회절 차수, 광원 조각의 수와 스펙트럼을 그렸는가(1). 퓨필 데이터가 없으면 null */
+  orders: number | null;
+  sourceArcs: number | null;
+  spectrum: number | null;
 }
 
 /** 그린 결과를 장면 상자에 적는 속성 */
@@ -118,6 +123,9 @@ const DRAWN_ATTRIBUTES = [
   "data-contour-lines",
   "data-resist-polygons",
   "data-resist-window",
+  "data-orders",
+  "data-source-arcs",
+  "data-spectrum",
   "data-gl-textures",
   "data-gl-geometries",
 ] as const;
@@ -132,6 +140,9 @@ function writeDrawn(
     drawn.contourLines,
     drawn.resistPolygons,
     drawn.window,
+    drawn.orders,
+    drawn.sourceArcs,
+    drawn.spectrum,
     memory.textures,
     memory.geometries,
   ];
@@ -186,7 +197,8 @@ function useDrawn(result: SceneResult | null, visible: boolean): Drawn | null {
   const show = useSimStore((s) => s.view.show);
   return useMemo(() => {
     if (!result || !visible) return null;
-    const { version, resist } = result;
+    const { version, resist, pupil } = result;
+    const content = pupil?.content;
     return {
       version,
       contourLines:
@@ -194,6 +206,14 @@ function useDrawn(result: SceneResult | null, visible: boolean): Drawn | null {
       resistPolygons:
         show === "resist" && resist ? resist.polygonRings.length - 1 : 0,
       window: resist?.windowNm.join(",") ?? null,
+      orders:
+        content?.kind === "orders"
+          ? selectOrders(content.orders).length
+          : content
+            ? 0
+            : null,
+      sourceArcs: pupil?.source.length ?? null,
+      spectrum: content ? Number(content.kind === "continuous") : null,
     };
   }, [result, visible, show]);
 }

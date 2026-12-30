@@ -6,9 +6,17 @@ import { levelOf } from "../state/viewState";
 import { useSimStore } from "../store/simStore";
 
 export function SceneNotes() {
-  const level = useSimStore((s) => levelOf(s.view.at));
+  const at = useSimStore((s) => s.view.at);
+  const boundary = useSimStore((s) => s.meta?.boundary);
+  const level = levelOf(at);
+  // 렌즈에서는 퓨필에 그린 것의 주석이 둘째 줄이다. 결과 전에는 어느 쪽인지 모른다.
+  const lens =
+    at === "lens" && boundary
+      ? t(boundary === "periodic" ? "note.orders" : "note.continuous")
+      : null;
   // 두 무늬를 함께 견주는 곳: 장비의 판과 원판, 마스크 무늬.
-  const orientation = level === "machine" || level === "mask";
+  const orientation =
+    at !== "lens" && (level === "machine" || level === "mask");
   return (
     <div
       data-testid="scene-notes"
@@ -19,6 +27,7 @@ export function SceneNotes() {
         <span>{t("note.beam")}</span>
       </p>
       {orientation && <p className="m-0">{t("note.orientation")}</p>}
+      {lens && <p className="m-0">{lens}</p>}
     </div>
   );
 }
