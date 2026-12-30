@@ -2,7 +2,8 @@
 //!
 //! 확산은 영상 쪽([`BandLimited::gaussian_blurred`](crate::BandLimited::gaussian_blurred))이
 //! 맡고, 여기의 [`contour::extract`]는 흐린 영상 하나와 창과 임계선을 받아 컨투어를
-//! 돌려주는 순수 함수다. 시나리오와 캐시는 모른다.
+//! 돌려주는 순수 함수다. 시나리오와 캐시는 모른다. 그것은
+//! [`Simulator::resist`](crate::Simulator::resist)가 맡는다.
 
 pub mod contour;
 
@@ -82,4 +83,15 @@ pub struct Contours {
     pub polygons: Vec<Polygon>,
     /// 격자 노드 값의 `(최솟값, 최댓값)`.
     pub value_range: (f64, f64),
+}
+
+/// 계산기가 들고 있는 영상에서 한 창을 읽은 결과([`Simulator::resist`](crate::Simulator::resist)).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResistRead {
+    /// 컨투어. `contours.window`는 실제로 읽은 창이다(고립 패턴은 타일 안으로 잘린다).
+    pub contours: Contours,
+    /// 컨투어의 임계선 `임계값 ÷ 도즈`(C-14).
+    pub level: f64,
+    /// 영상에 적용한 확산 길이(nm, C-16).
+    pub diffusion_nm: f64,
 }

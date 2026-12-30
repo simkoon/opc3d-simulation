@@ -1085,6 +1085,16 @@ pub struct ImageSampler {
 }
 
 impl ImageSampler {
+    /// 읽는 영상의 계수.
+    pub(crate) fn band(&self) -> &BandLimited {
+        &self.band
+    }
+
+    /// 타일의 두 변(nm). 타일의 중심이 원점이다.
+    pub(crate) fn tile_nm(&self) -> [f64; 2] {
+        self.tile_nm
+    }
+
     /// 타일 중심에서 잰 `(x_nm, y_nm)`의 강도. 타일 밖이거나 유한하지 않으면 `None`이다.
     pub fn sample(&self, x_nm: f64, y_nm: f64) -> Option<f32> {
         let [lx, ly] = self.tile_nm;

@@ -94,7 +94,7 @@ node scripts/update-readme-validation.mjs --check                               
 
 표는 `scripts/update-readme-validation.mjs`가 `target/validation/summary.json`에서 만든다. 손으로 고치지 않는다. 실측값은 유효숫자 2자리이고 기계마다 끝자리가 다를 수 있어서, CI는 항목 id와 허용오차만 요약과 비교한다.
 
-#### 통과 기준 (145개)
+#### 통과 기준 (146개)
 
 | 항목 | 요구사항 | 측정량 | 허용오차 | 실측값 | 근거 |
 |---|---|---|---|---|---|
@@ -135,7 +135,7 @@ node scripts/update-readme-validation.mjs --check                               
 | `invariances_direction_mirror_about_centre` | PHYS-05 | max \|I(c + u, c + v) - I(c - u, c + v)\| and the y analogue, c = (300, 150) | ≤ 1e-5 | 2.4e-7 | O-4(a) about the rectangle's own centre; f32 rounding |
 | `invariances_symmetry_contact` | PHYS-05 | max asymmetry of the contact image (x flip, y flip, transpose) | ≤ 1e-6 | 2.3e-10 | O-4(a): D4-closed source and pixel-centre sampling make the image symmetric |
 | `invariances_symmetry_line` | PHYS-05 | max asymmetry of the line image (x flip, y flip) | ≤ 1e-6 | 1.2e-7 | O-4(a): D4-closed source and pixel-centre sampling make the image symmetric |
-| `invariances_translation` | PHYS-05 | max \|I_shifted(x + d) - I_base(x)\| over 32 random shifts, off-grid d in +-20 nm | ≤ 1e-5 | 3.6e-7 | O-4(b): a spectrum phase moves the image by exactly the shift |
+| `invariances_translation` | PHYS-05 | max \|I_shifted(x + d) - I_base(x)\| over 32 random shifts, off-grid d in +-20 nm | ≤ 1e-5 | 3e-7 | O-4(b): a spectrum phase moves the image by exactly the shift |
 | `invariances_translation_control` | PHYS-05 | max \|I_shifted(x) - I_base(x)\| for a 7.3 nm shift (the image must move) | ≥ 1e-2 | 0.11 | negative control of O-4(b) |
 | `isolation.clear_field` | IMG-01 | max \|I - 1\| without chrome, sigma 0.95, 6 shapes, the solves of the line end and the L. largest at z -200 | ≤ 1e-6 | 1.8e-7 | C-05: the background goes through the unmodified pupil |
 | `isolation.large_tile` | IMG-01 | line end and L shape, display image within +-600 nm against a 16384 nm tile. largest at line end 396/257, dipole x 0.83/0.84 | ≤ 4e-3 | 3.3e-3 | the same patterns on a 16384 nm tile with the unmodified pupil and the same number of source points |
@@ -208,6 +208,7 @@ node scripts/update-readme-validation.mjs --check                               
 | `quadrature_sizes` | IMG-01 | max \|engine - dense\| over 48 conditions of the sizes group; worst at L 90, conventional 0.95, NA 1.35, z 200 nm (S 1140) | ≤ 4e-3 | 3.3e-3 | C-12: display image against the same engine with 49152 (line end, L: 12288) source points |
 | `quadrature_small_sigma` | IMG-01 | max \|engine - dense\| over 6 conditions of the small_sigma group; worst at contact 264/198, conventional 0.30, NA 1.35, z 0 nm (S 12288) | ≤ 4e-3 | 8.7e-4 | C-12: display image against the same engine with 49152 (line end, L: 12288) source points |
 | `raster.subpixel_edge_step` | PHYS-03 | max \|change of boundary-pixel coverage - 0.25\| for a 1 nm edge move on 4 nm pixels | ≤ 1e-6 | 0 | 면적 커버리지 래스터: 4 nm 픽셀에서 에지를 1 nm 옮길 때 경계 픽셀이 정확히 0.25 바뀐다 |
+| `resist_anchor_dense_ls_width_nm` | RES-01 | max \|printed width - 60 nm\| of dense L/S 120/60 over diffusion 0, 5, 10, 20 nm, nm | ≤ 5e-2 | 0.015 | D-34: 기본 광학, 도즈 1.0에서 결상부터 컨투어까지 거친 선폭. 임계값이 영상의 평균이라 선폭은 주기의 절반이고 확산은 평균을 바꾸지 않는다 |
 | `resist_contour_2d_nm` | RES-01 | max \|I - level\| / \|grad I\| over two-dimensional lattice contours, nm | ≤ 1e-3 | 2.2e-5 | C-17: I = a + b (cos ux + cos uy) 의 컨투어 점에서 닫힌 식의 세기 차를 기울기로 나눈 거리 |
 | `resist_contour_residual` | RES-01 | max \|I - level\| over contour points by an independent f64 sum, clear field = 1 | ≤ 1e-5 | 4.1e-8 | C-17: 컨투어의 모든 점은 확산한 대역 제한 영상에서 임계선 위에 있다. 시험 파일의 f64 푸리에 합으로 다시 읽는다 |
 | `resist_contour_three_beam_nm` | RES-01 | max \|contour x - closed form\| over three-beam images with diffusion, nm | ≤ 1e-3 | 1.3e-5 | C-17: I = \|a0 + 2 a1 cos u\|^2 의 인쇄 에지는 cos u의 2차 방정식의 근이다. 확산은 1차와 2차 고조파를 따로 줄인다 |
@@ -297,7 +298,7 @@ node scripts/update-readme-validation.mjs --check                               
 |---|---|---|
 | `dense_ls` | 6120 | 3 |
 | `iso_line` | 6120 | 37 |
-| `line_end` | 1140 | 191 |
+| `line_end` | 1140 | 190 |
 | `contact_array` | 12288 | 3 |
 | `l_shape` | 1140 | 121 |
 <!-- validation:end -->

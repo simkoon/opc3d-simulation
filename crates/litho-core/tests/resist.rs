@@ -1009,7 +1009,7 @@ fn resist_intervals(polygons: &[Polygon], y: f64) -> Vec<[f64; 2]> {
         }
     }
     xs.sort_by(f64::total_cmp);
-    assert!(xs.len().is_multiple_of(2), "an open ring: {xs:?}");
+    assert!(xs.len() % 2 == 0, "an open ring: {xs:?}");
     xs.chunks_exact(2).map(|c| [c[0], c[1]]).collect()
 }
 

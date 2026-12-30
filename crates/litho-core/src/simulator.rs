@@ -1,12 +1,15 @@
-//! 마지막으로 푼 영상을 들고 있다가, 도즈만 다른 요청에는 다시 풀지 않고 메타만 새로 쓴다.
-//! see docs/CONVENTIONS.md C-13, C-14
+//! 마지막으로 푼 영상을 들고 있다가, 도즈나 확산 길이만 다른 요청에는 다시 풀지 않고 메타만
+//! 새로 쓴다. 인쇄 컨투어도 그 영상에서 읽는다.
+//! see docs/CONVENTIONS.md C-13, C-14, C-16, C-17
 
-use crate::error::Violation;
+use crate::BandLimited;
+use crate::error::{LithoError, Violation};
 use crate::optics::SourceShape;
 use crate::presets::{
-    CutOrientation, ImageSampler, OpticsInput, PresetId, Quality, Scenario, SimOutput,
+    Boundary, CutOrientation, ImageSampler, OpticsInput, PresetId, Quality, Scenario, SimOutput,
     diffusion_of, dose_of, simulate_with_sampler, validate,
 };
+use crate::resist::{ResistRead, Window, contour};
 
 /// 영상을 정하는 입력: 도즈와 확산 길이를 뺀 시나리오 전부다. 수는 비트로 견주므로, 그 형태가 읽지 않는
 /// 값에 NaN이 남아 있어도 같은 입력으로 안다.
@@ -53,6 +56,12 @@ struct Held {
     key: ImageKey,
     out: SimOutput,
     sampler: ImageSampler,
+    /// 마지막으로 성공한 `compute`의 확산 길이(nm). `out.meta`는 영상을 푼 때의 것이다.
+    diffusion_nm: f64,
+    /// 마지막으로 성공한 `compute`의 임계선 `임계값 ÷ 도즈`.
+    level: f64,
+    /// 확산을 씌운 계수와 그 길이의 비트. 영상과 함께 버려진다.
+    blurred: Option<(u64, BandLimited)>,
 }
 
 impl Held {
@@ -71,6 +80,9 @@ pub struct Simulator {
     /// 영상을 새로 푼 횟수.
     #[cfg(test)]
     solves: usize,
+    /// 확산을 씌운 계수를 새로 만든 횟수.
+    #[cfg(test)]
+    blurs: usize,
 }
 
 impl Simulator {
@@ -89,7 +101,7 @@ impl Simulator {
             return Err(violations);
         }
         let key = ImageKey::of(s);
-        let held = match self.held.take() {
+        let mut held = match self.held.take() {
             Some(held) if held.answers(key, quality) => held,
             _ => match simulate_with_sampler(s, quality) {
                 Ok((out, sampler)) => {
@@ -97,7 +109,14 @@ impl Simulator {
                     {
                         self.solves += 1;
                     }
-                    Held { key, out, sampler }
+                    Held {
+                        key,
+                        diffusion_nm: out.meta.diffusion_nm,
+                        level: out.meta.threshold_over_dose,
+                        blurred: None,
+                        out,
+                        sampler,
+                    }
                 }
                 Err(violations) => {
                     self.rejected = true;
@@ -108,6 +127,8 @@ impl Simulator {
         let mut out = held.out.clone();
         out.meta.set_dose(dose_of(s));
         out.meta.set_diffusion(diffusion_of(s));
+        held.diffusion_nm = out.meta.diffusion_nm;
+        held.level = out.meta.threshold_over_dose;
         self.held = Some(held);
         Ok(out)
     }
@@ -132,6 +153,67 @@ impl Simulator {
     ) -> Option<Vec<f32>> {
         self.image()?.line(orientation, position_nm, from_nm, to_nm)
     }
+
+    /// 들고 있는 영상을 마지막 `compute`의 확산 길이로 흐리고, `window`에 인쇄되는 모양을
+    /// 그 임계선으로 뽑는다(C-16, C-17). 영상이 없거나 마지막 계산이 위반이면 `Ok(None)`이다.
+    ///
+    /// 고립 패턴의 영상은 타일 안에서만 뜻이 있어 창을 타일 안으로 자른다. 주기 패턴의 창은
+    /// 타일 밖이어도 그대로 읽는다. 확산을 씌운 계수는 길이가 바뀌거나 영상을 새로 풀 때만
+    /// 다시 만든다.
+    ///
+    /// # Errors
+    ///
+    /// 창이 직사각형이 아니거나 고립 패턴의 타일과 겹치지 않으면
+    /// [`LithoError::InvalidWindow`]다. 그 밖은 [`contour::extract`]의 오류다.
+    pub fn resist(
+        &mut self,
+        window: Window,
+        max_step_nm: f64,
+    ) -> Result<Option<ResistRead>, LithoError> {
+        let Some(held) = self.held.as_mut().filter(|_| !self.rejected) else {
+            return Ok(None);
+        };
+        // 자르기 전에 본다. 뒤집힌 창이나 NaN은 자르면 다른 창이 될 수 있다.
+        let window = Window::new(window.x0, window.x1, window.y0, window.y1)?;
+        let [lx, ly] = held.sampler.tile_nm();
+        let window = match held.out.meta.boundary {
+            Boundary::Window => clipped(window, lx, ly)?,
+            Boundary::Periodic => window,
+        };
+        let length = held.diffusion_nm.to_bits();
+        let blurred = match &mut held.blurred {
+            Some((made_for, image)) if *made_for == length => image,
+            stale => {
+                let image = held
+                    .sampler
+                    .band()
+                    .gaussian_blurred(lx, ly, held.diffusion_nm)?;
+                #[cfg(test)]
+                {
+                    self.blurs += 1;
+                }
+                &stale.insert((length, image)).1
+            }
+        };
+        let contours = contour::extract(blurred, lx, ly, window, held.level, max_step_nm)?;
+        Ok(Some(ResistRead {
+            contours,
+            level: held.level,
+            diffusion_nm: held.diffusion_nm,
+        }))
+    }
+}
+
+/// `window`와 원점이 가운데인 `lx` x `ly` 타일의 겹친 부분. 겹치지 않으면 청한 창의 오류다.
+fn clipped(window: Window, lx: f64, ly: f64) -> Result<Window, LithoError> {
+    let Window { x0, x1, y0, y1 } = window;
+    Window::new(
+        x0.max(-lx / 2.0),
+        x1.min(lx / 2.0),
+        y0.max(-ly / 2.0),
+        y1.min(ly / 2.0),
+    )
+    .map_err(|_| LithoError::InvalidWindow { x0, x1, y0, y1 })
 }
 
 #[cfg(test)]

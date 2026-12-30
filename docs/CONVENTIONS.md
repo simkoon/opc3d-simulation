@@ -134,6 +134,7 @@
 | `PREVIEW_ABS` | 5.0 * 1.2 / 255.0 | 콘택 최대 1.93e-2(피치 414 CD 311, 환형 0/0.95, 디포커스 200, `preview_vs_final_contact`), 라인 엔드·L 최대 1.64e-2(L 90, 환형 0/0.95, 디포커스 200, `preview_vs_final_2d`) | 미리보기 영상 대 같은 시나리오의 최종 영상, 표시 영상 전체. 0~1.2를 256색으로 칠하는 눈금의 다섯 칸(약 2.35e-2)이다. 실측의 배수가 아니라 미리보기에 준 한도라서, 넘는 조건은 넓히지 않고 `optics/source.rs`의 미리보기 점 수를 늘려 맞춘다. L 90(원형 0.95, 디포커스 200)이 144점에서 2.44e-2로 넘어 192점으로 늘렸다. 시험하는 것은 210개 조건이고 그 사이는 재지 않았다 |
 | `STATS_EXTREMA_ABS` | 1e-5 | 오라클 대비 최대 1.12e-6(접점 배열 피치 622, CD 522, `stats_extrema.oracle_error_max`), 전수 다듬기 대비 거친 스캔점 164개 모두 0(`preset_scan.pruned_vs_exhaustive_max`) | 보고한 `stats.min`/`stats.max` 대 조밀 재표본 오라클의 절대 차, clear field = 1, 오라클 시나리오 15개(C-13). 같은 값이 거친 스캔점에서 운영 경로 대 전수 다듬기 비교의 허용이기도 하다. 화면에 보이는 소수 넷째 자리 단위 1e-4의 10분의 1이고 f32 대 f64 상한 1e-5와 같다. 상수는 바꾸지 않았고, 지금은 두 실측 가운데 큰 쪽의 약 9배다 |
 | `THRESHOLD_ANCHOR_ABS` | 1e-4 | 영상 평균 0.313144와 임계값의 차 4.4e-5, `(최대+최소)/2`와 평균의 차 4.0e-9 | D-34: 상수를 소수 4자리로 적어서 생기는 차이(4.4e-5 안팎)를 덮는다. 기본 광학의 밀집 L/S 120/60에서 잰다(`resist_threshold_anchor_*`, C-14). 실측의 약 2.3배이고, 넘으면 넓히지 않는다 |
+| `ANCHOR_WIDTH_NM` | 0.05 | 선폭의 60 nm와의 차 최대 0.0145 nm(σ = 20 nm. σ = 0, 5, 10 nm에서 0.0084, 0.0087, 0.0096) | 기본 광학, 도즈 1.0의 밀집 L/S 120/60을 결상부터 컨투어까지 거쳐 잰 선폭(D-34). 선 가운데의 자리에도 쓴다. 임계값을 4자리로 적어 영상 평균보다 4.4e-5 낮은 것이 선폭을 줄이고, 진폭이 가장 작은 σ = 20 nm에서 가장 크다. 넘으면 넓히지 않는다 |
 | `DIFFUSION_ATTENUATION_REL` | 1e-6 | 최대 1.7e-7(`resist_diffusion_attenuation_rel`) | 확산 뒤 2광속 진폭 대 `b·exp(−2π²σ²/Λ²)`의 상대 차. 계수마다 곱하는 인자를 f32로 내리는 것이 약 6e-8이다(C-16) |
 | `CONTOUR_RESIDUAL_ABS` | 1e-5 | 컨투어 점 최대 4.1e-8(`resist_contour_residual`) | 같은 대역 제한 영상을 다른 방법으로 읽은 값의 차(clear field = 1): 접은 급수와 격자 값 대 `BandLimited::sample`, 컨투어 점 대 독립 f64 푸리에 합. f32 대 f64 상한 1e-5와 같다(C-16, C-17) |
 | `CONTOUR_ANALYTIC_NM` | 1e-3 | 2광속 3.6e-6, 3광속 1.3e-5, 2차원 2.2e-5 nm(`resist_contour_*_nm`). 조사 프로토타입은 2e-6 nm | 컨투어 위치 대 해석해(nm): 곧은 에지는 x의 차, 굽은 에지는 `\|I − level\| / \|∇I\|`. 선형 보간만 쓰면 0.05~0.45 nm 틀린다(C-17) |
@@ -185,7 +186,7 @@
 - **임계값의 기준:** `RESIST_THRESHOLD` = 0.3131은 기본 광학 조건(NA 1.35, 환형 σ 0.7/0.9, 디포커스 0)에서 밀집 L/S 120/60의 영상 평균과 같게 정한 값이다(D-34). 그 영상은 0차와 ±1차만 지나는 2광속이라 `I = a + b·cos(2πx/120)`이다. 평균 `a`에서 자르면 남는 선의 폭이 주기의 절반, 60 nm다. 그래서 도즈 1.0은 그 패턴이 설계 치수로 찍히는 도즈다.
 - **임계값의 한계:** 실제 레지스트를 재서 맞춘 값이 아니다. 광학 조건을 바꾸면 이 기준은 성립하지 않는다. 다른 패턴은 도즈 1.0에서 설계 치수로 찍힌다고 말하지 않는다.
 - **임계선의 범위:** 도즈 0.50~1.50에서 임계선 `임계값 ÷ 도즈`는 0.626~0.209다.
-- **영상 재사용:** `Simulator`는 마지막으로 푼 영상 하나를 들고 있다. 다음 요청이 검사를 통과하고, 도즈를 뺀 시나리오 전체(프리셋, 치수, 조명 형태, 광학 값)가 같고, 들고 있는 영상의 등급으로 충분하면 결상을 다시 풀지 않고 메타의 `dose`와 `threshold_over_dose`만 새로 쓴다. 최종 영상은 미리보기 요청에도 쓰고 그때 `meta.quality`는 `final`이다. 미리보기 영상만 있는데 최종을 청하면 다시 푼다. 위반으로 끝난 뒤에는 한 점 읽기와 줄 읽기를 하지 않고, 영상은 남겨 다음 유효한 도즈가 다시 쓴다.
+- **영상 재사용:** `Simulator`는 마지막으로 푼 영상 하나를 들고 있다. 다음 요청이 검사를 통과하고, 도즈와 확산 길이(C-16)를 뺀 시나리오 전체(프리셋, 치수, 조명 형태, 광학 값)가 같고, 들고 있는 영상의 등급으로 충분하면 결상을 다시 풀지 않고 메타의 `dose`, `threshold_over_dose`, `diffusion_nm`만 새로 쓴다. 최종 영상은 미리보기 요청에도 쓰고 그때 `meta.quality`는 `final`이다. 미리보기 영상만 있는데 최종을 청하면 다시 푼다. 위반으로 끝난 뒤에는 한 점 읽기와 줄 읽기를 하지 않고, 영상은 남겨 다음 유효한 도즈가 다시 쓴다.
 - 코드 위치: `presets.rs`(`RESIST_THRESHOLD`, `DOSE_RANGE`, `Meta::set_dose`), `simulator.rs`.
 - 테스트: 임계값의 기준은 `tests/resist.rs`의 `anchor_default_dense_ls_image_mean_equals_the_threshold`(영상 평균과 임계값의 차가 `THRESHOLD_ANCHOR_ABS` 이하)와 `anchor_default_dense_ls_image_is_two_beam`(`(최대 + 최소) / 2`가 평균과 같음). 도즈는 `presets::dose::the_dose_moves_the_threshold_line_and_nothing_else_c14`, `presets::dose::a_dose_outside_its_range_is_rejected_on_the_dose_field`, 단위 테스트(`simulator::tests`: 다시 푼 횟수, 새 계산기와 비트까지 같음, 등급, 위반 뒤의 읽기).
 
@@ -202,11 +203,14 @@
 
 ### C-16 레지스트 모델: 확산과 임계
 
+- **확산 길이의 값:** 시나리오의 `diffusion_nm`이다. 0~50 nm, 한 칸 1 nm, 기본 5 nm이고 범위와 기본값은 코어의 `DIFFUSION_CONTROL`(`resist_catalog()`)이 준다. 공개 근거가 약한 예시 값이다(D-35). 범위 밖이거나 유한하지 않으면 다른 값처럼 위반이다. 영상에 들어가지 않는다(C-14의 영상 재사용).
+- **두께:** 레지스트 두께 90 nm(`RESIST_THICKNESS_NM`, `meta.resist_thickness_nm`)는 그림에만 쓰는 예시 값이고 계산에 들어가지 않는다(D-36).
 - **확산:** 확산 길이 σ는 가우시안의 표준편차(nm)다. 영상의 대역 제한 계수(C-13)에 `exp(−2π²σ²((kx/Lx)² + (ky/Ly)²))`를 곱한다. 주기 대역 제한 영상에서는 이것이 가우시안과의 정확한 합성곱이다. 평균(0차)은 그대로다. σ = 0은 곱하지 않으므로 영상이 비트까지 그대로다.
 - **임계:** 포지티브 레지스트다. 확산 뒤 세기가 임계선 `임계값 ÷ 도즈`(C-14) **이하**인 곳에 레지스트가 남고, 넘는 곳은 없어진다.
 - **한계:** 확산은 원래 노광 후 굽기에서 산 잠상에 일어나는데 여기서는 세기에 가우시안을 씌운 근사다. 깊이 방향, 현상, 쓰러짐은 모델에 없다. 고립 패턴의 영상은 잘라낸 타일이라(C-10) 흐림이 타일 가장자리를 감아 돌지만 ±600 nm 창에는 닿지 않는다.
-- 코드 위치: `imaging/bandlimited.rs`(`gaussian_blurred`, `folded`, `grid_values`).
-- 테스트(`tests/resist.rs`): `diffusion_of_zero_length_leaves_every_bit`, `diffusion_attenuates_a_cosine_by_the_gaussian_factor_c16`, `diffusion_folded_line_reads_what_a_point_reads_c13`, `diffusion_grid_values_read_what_points_read`, `diffusion_rejects_a_length_that_is_negative_or_not_finite`.
+- **기준 선폭:** 기본 광학, 도즈 1.0에서 밀집 L/S 120/60은 확산 0, 5, 10, 20 nm 모두 60 ± `ANCHOR_WIDTH_NM` nm로 찍힌다(C-14의 임계값의 기준). 확산은 영상의 평균을 바꾸지 않기 때문이다.
+- 코드 위치: `imaging/bandlimited.rs`(`gaussian_blurred`, `folded`, `grid_values`), `presets.rs`(`DIFFUSION_CONTROL`, `resist_catalog`).
+- 테스트(`tests/resist.rs`): `diffusion_of_zero_length_leaves_every_bit`, `diffusion_attenuates_a_cosine_by_the_gaussian_factor_c16`, `diffusion_folded_line_reads_what_a_point_reads_c13`, `diffusion_grid_values_read_what_points_read`, `diffusion_rejects_a_length_that_is_negative_or_not_finite`, `anchor_default_dense_ls_prints_60nm_for_every_diffusion`. 시나리오의 값은 `tests/presets.rs`의 `diffusion` 모듈, 영상 재사용은 `simulator::tests`의 `diffusion_*`.
 
 ### C-17 인쇄 컨투어
 
@@ -216,9 +220,10 @@
 - **방향:** y는 위쪽이 양수다. 레지스트가 진행 방향의 왼쪽이라 바깥 고리는 반시계, 구멍은 시계다. 구멍은 그것을 담는 가장 작은 바깥 고리에 붙는다.
 - **창 가장자리:** 창 둘레는 레지스트 없음으로 쳐서 모든 고리를 창 안에서 닫는다. 창 가장자리는 닫힌 폴리곤에만 들어가고 선으로는 긋지 않는다(두 끝이 같은 창 변 위에 있는 선분을 뺀다). 창 안에서 닫히는 선은 첫 점을 끝에 한 번 더 담는다.
 - **상태:** 폴리곤이 없으면 `all_removed`, 선이 없이 폴리곤이 창 전체면 `all_resist`, 그 밖은 `patterned`다.
+- **계산기에서 읽기:** `Simulator::resist(창, 가장 넓은 간격)`는 들고 있는 영상을 마지막 `compute`의 확산 길이로 흐리고 그 `threshold_over_dose`로 컨투어를 뽑는다. 영상이 없거나 마지막 계산이 위반이면 아무것도 주지 않는다. 고립 패턴의 영상은 타일 안에서만 뜻이 있어 창을 타일 안으로 자르고, 타일과 겹치지 않는 창은 거절한다. 주기 패턴의 창은 자르지 않는다. 확산을 씌운 계수는 σ의 비트를 키로 들고 있고 영상을 새로 풀면 버린다. 도즈나 창만 바뀌면 컨투어만 다시 뽑는다.
 - **한계:** 격자 간격보다 가는 부분(남는 쪽이든 없어지는 쪽이든)은 빠질 수 있다.
-- 코드 위치: `resist/mod.rs`(`Window`, `Contours`), `resist/contour.rs`(`extract`).
-- 테스트(`tests/resist.rs`): `contour_two_beam_matches_the_closed_form_c17`, `contour_three_beam_matches_the_closed_form_c17`, `contour_lattice_points_are_on_the_closed_form_c17`, `contour_saddle_cells_follow_the_value_at_their_centre`, `contour_points_are_at_the_level_by_an_independent_sum_c17`, `contour_value_equal_to_the_level_is_resist_c16`, `contour_grid_is_at_most_the_step_and_the_display_pixel_c17`, `property_translation_moves_the_contour_with_the_image`, `property_symmetric_image_gives_a_symmetric_contour`, `property_thin_line_of_two_grid_steps_is_kept_c17`, `property_states_of_a_uniform_window_c17`, `property_lines_never_run_along_the_window_edge_c17`, `property_rings_repeat_no_point_and_keep_the_area_c17`, `property_any_two_beam_matches_the_closed_form`, `property_invalid_requests_are_errors_and_do_not_panic`.
+- 코드 위치: `resist/mod.rs`(`Window`, `Contours`, `ResistRead`), `resist/contour.rs`(`extract`), `simulator.rs`(`Simulator::resist`).
+- 테스트(`tests/resist.rs`): `contour_two_beam_matches_the_closed_form_c17`, `contour_three_beam_matches_the_closed_form_c17`, `contour_lattice_points_are_on_the_closed_form_c17`, `contour_saddle_cells_follow_the_value_at_their_centre`, `contour_points_are_at_the_level_by_an_independent_sum_c17`, `contour_value_equal_to_the_level_is_resist_c16`, `contour_grid_is_at_most_the_step_and_the_display_pixel_c17`, `property_translation_moves_the_contour_with_the_image`, `property_symmetric_image_gives_a_symmetric_contour`, `property_thin_line_of_two_grid_steps_is_kept_c17`, `property_states_of_a_uniform_window_c17`, `property_lines_never_run_along_the_window_edge_c17`, `property_rings_repeat_no_point_and_keep_the_area_c17`, `property_any_two_beam_matches_the_closed_form`, `property_invalid_requests_are_errors_and_do_not_panic`. 계산기에서 읽기는 같은 파일의 `read_*`와 `simulator::tests`의 `resist_*`.
 
 ## 불일치 처리 순서
 
