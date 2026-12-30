@@ -39,15 +39,7 @@ const ROI = window(600);
 const HALVES = [600, 1200, 3000];
 
 const stationsOf: Record<Level, (typeof STATIONS)[number][]> = {
-  machine: [
-    "overview",
-    "laser",
-    "source",
-    "reticle",
-    "lens",
-    "hood",
-    "stage",
-  ],
+  machine: ["overview", "laser", "source", "reticle", "lens", "hood", "stage"],
   mask: ["mask"],
   wafer: ["wafer"],
   field: ["field"],
