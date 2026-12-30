@@ -1,8 +1,9 @@
 // 캔버스 아래 둘째 줄에 둘 주석을 고르는 규칙과 기본 조건의 판정(D-42 L11). 순수 모듈이다.
 //
 // 기본 조건(기준 패턴, 기본 조명 형태, 디포커스와 확산 길이를 뺀 모든 컨트롤이 기본값)에서는 임계값이
-// 영상의 평균이라 디포커스와 확산 길이가 컨투어의 자리를 옮기지 않는다(D-34). 기본값의 수는 여기에 적지
-// 않고 코어가 준 컨트롤의 명세에서 읽는다(D-07).
+// 영상의 평균이라 디포커스와 확산 길이가 컨투어의 자리를 거의 옮기지 않는다(D-34). 문장이 말하는 범위와
+// 한계는 `compute/wasm.isofocal.test.ts`가 실제 코어로 다시 잰다. 기본값의 수는 여기에 적지 않고 코어가
+// 준 컨트롤의 명세에서 읽는다(D-07).
 
 import type { ControlSpec, Scenario, SourceShape } from "../compute/types";
 import { levelOf, type Show, type Station } from "../state/viewState";
@@ -12,8 +13,14 @@ import { scenarioDim, scenarioOptic } from "../store/simStore";
 const REFERENCE_PRESET = "dense_ls";
 
 /**
- * 지금 조건에서 안내의 말이 참인가. 명세나 기본 형태를 아직 모르면(카탈로그 전) 거짓이다. 바꿨다가
- * 되돌린 값은 그 컨트롤 한 칸의 절반 안이면 기본값이다. 지금 화면에 없는 컨트롤에 남은 값은 보지 않는다.
+ * 기본값과의 차이가 컨트롤 한 칸의 이 비율 안이면 같은 값이다. 0.1 * 7 같은 부동소수 꼬리만 친다. 한 칸보다
+ * 작게 다른 값(CD 60.4, 도즈 0.996)은 컨투어를 수십 nm까지 옮긴다.
+ */
+const TAIL = 1e-6;
+
+/**
+ * 지금 조건에서 안내의 말이 참인가. 명세나 기본 형태를 아직 모르면(카탈로그 전) 거짓이다. 지금 화면에 없는
+ * 컨트롤에 남은 값은 보지 않는다.
  */
 export function isIsoFocal(
   scenario: Scenario,
@@ -32,7 +39,7 @@ export function isIsoFocal(
       field === "pitch" || field === "cd" || field === "gap"
         ? scenarioDim(scenario, field)
         : scenarioOptic(scenario, field);
-    return value === undefined || Math.abs(value - standard) <= step / 2;
+    return value === undefined || Math.abs(value - standard) <= step * TAIL;
   });
 }
 

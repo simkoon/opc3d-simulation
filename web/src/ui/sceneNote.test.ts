@@ -67,7 +67,21 @@ describe("isIsoFocal", () => {
     expect(iso({ ...BASE, diffusion_nm: 20 })).toBe(true);
   });
 
-  it("바꿨다가 기본값과 같은 수로 되돌렸으면 참이다(step의 절반 안)", () => {
+  // 문장은 정확한 기본 조건에서 잰 것이다(`compute/wasm.isofocal.test.ts`). step보다 작게 다른 값도
+  // 컨투어를 수십 nm까지 옮긴다.
+  it.each<[string, Scenario]>([
+    ["도즈 0.996", { ...BASE, optics: { dose: 0.996 } }],
+    ["CD 반 칸 위(50.5)", { ...BASE, cd_nm: 50.5 }],
+    ["CD 50.4", { ...BASE, cd_nm: 50.4 }],
+    ["CD 49.6", { ...BASE, cd_nm: 49.6 }],
+    ["피치 100.001", { ...BASE, pitch_nm: 100.001 }],
+    ["NA 1.204", { ...BASE, optics: { na: 1.204 } }],
+    ["바깥쪽 시그마 0.701", { ...BASE, optics: { sigma_out: 0.701 } }],
+  ])("%s처럼 한 칸보다 작게 다른 값은 기본값이 아니다", (_, scenario) => {
+    expect(iso(scenario)).toBe(false);
+  });
+
+  it("바꿨다가 기본값과 같은 수로 되돌렸으면 참이다(부동소수 꼬리만 친다)", () => {
     expect(
       iso({
         ...BASE,
@@ -77,7 +91,7 @@ describe("isIsoFocal", () => {
           shape: "annular",
           sigma_out: 0.1 * 7,
           na: 1.2000000001,
-          dose: 0.996,
+          dose: 1.0000000001,
         },
       }),
     ).toBe(true);
