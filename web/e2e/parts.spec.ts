@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { ko } from "../src/i18n/ko";
+import { pretendHardwareGpu } from "./renderer";
 
 // 부품 선택(SCN-03, D-28, D-37). 라벨 버튼과 3D 형상이 같은 일을 한다. 형상의 자리는 장면이 라벨에 적는
 // `data-anchor-x`, `data-anchor-y`에서 읽는다(화면 좌표를 적어 두지 않는다). 시간이 아니라 `data-*`를
@@ -517,20 +518,120 @@ const changes = (page: Page) =>
     () => (window as unknown as { announcements: string[] }).announcements,
   );
 
-test("(16) 점이 장면 밖인 라벨도 빛의 순서로 가장자리에 선다", async ({
+/** 점이 장면 상자를 벗어난 쪽. 상자의 가운데에서 상자의 절반으로 나눈 거리가 큰 축이다. 안이면 null. */
+async function offSide(page: Page, id: string) {
+  const frame = await boxOf(canvas(page));
+  const point = await anchorOf(page, id);
+  const x = point.x - frame.x;
+  const y = point.y - frame.y;
+  if (x >= 0 && x <= frame.width && y >= 0 && y <= frame.height) return null;
+  const across = x / frame.width - 0.5;
+  const along = y / frame.height - 0.5;
+  if (Math.abs(across) > Math.abs(along)) return across < 0 ? "left" : "right";
+  return along < 0 ? "up" : "down";
+}
+
+/** 묶인 라벨은 `data-docked`에 점이 벗어난 쪽을 적고, 점이 보이는 라벨은 그 속성이 없다. */
+async function expectDocked(page: Page) {
+  const docked: string[] = [];
+  for (const [id] of PARTS) {
+    const side = await offSide(page, id);
+    const arrow = label(page, id).locator("svg");
+    if (side === null) {
+      await expect(label(page, id), id).not.toHaveAttribute("data-docked");
+      await expect(arrow, id).toBeHidden();
+    } else {
+      await expect(label(page, id), id).toHaveAttribute("data-docked", side);
+      await expect(arrow, id).toBeVisible();
+      docked.push(id);
+    }
+  }
+  return docked;
+}
+
+/** 묶음은 한 열이고 위아래가 빛의 순서다. 축척 배지와 상태 칩의 상자에 닿지 않는다. */
+async function expectOneColumn(page: Page, docked: readonly string[]) {
+  const boxes: Box[] = [];
+  for (const id of docked) boxes.push(await boxOf(label(page, id)));
+  const others = [
+    await boxOf(page.getByTestId("scale-badge").locator("..")),
+    await boxOf(scene(page).getByTestId("result-status")),
+  ];
+  for (const [i, box] of boxes.entries()) {
+    for (const other of others) {
+      expect(overlaps(box, other), docked[i]).toBe(false);
+    }
+    if (i === 0) continue;
+    const above = boxes[i - 1];
+    expect(Math.abs(box.x - boxes[0].x), docked[i]).toBeLessThanOrEqual(1);
+    const gap = box.y - (above.y + above.height);
+    expect(gap, docked[i]).toBeGreaterThanOrEqual(0);
+    expect(gap, docked[i]).toBeLessThanOrEqual(8);
+  }
+}
+
+for (const tier of ["low", "high"] as const) {
+  test(`(16) 점이 장면 밖인 라벨은 왼쪽 가장자리의 한 묶음으로 빛의 순서로 서고 방향을 가리킨다 (${tier})`, async ({
+    page,
+  }) => {
+    test.slow();
+    if (tier === "high") {
+      await pretendHardwareGpu(page);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+    }
+    await open(page);
+    await expect(scene(page)).toHaveAttribute("data-tier", tier);
+    let most = 0;
+    for (const station of ["laser", "hood", "stage"]) {
+      await label(page, station).click();
+      await at(page, station);
+      await expectAllInside(page);
+      await expectNoOverlap(page);
+      const docked = await expectDocked(page);
+      await expectOneColumn(page, docked);
+      most = Math.max(most, docked.length);
+      // 레이저를 보면 렌즈, 후드, 웨이퍼 스테이지의 점은 아래로 벗어난다. 라벨의 위아래는 빛의 순서다.
+      if (station === "laser") {
+        const tops = [];
+        for (const id of ["lens", "hood", "stage"]) {
+          tops.push((await boxOf(label(page, id))).y);
+        }
+        expect(tops).toEqual([...tops].sort((a, b) => a - b));
+      }
+    }
+    // 묶음을 보는 검사가 비지 않는다.
+    expect(most).toBeGreaterThanOrEqual(2);
+    await expect(scene(page)).toHaveAttribute("data-tier", tier);
+
+    // 묶인 라벨을 누르면 그 부품으로 가고, 도착하면 점의 옆에 선다.
+    await label(page, "laser").click();
+    await at(page, "laser");
+    await expect(label(page, "stage")).toHaveAttribute("data-docked", /./);
+    await label(page, "stage").click();
+    await at(page, "stage");
+    await selected(page, "stage");
+    await expect(label(page, "stage")).not.toHaveAttribute("data-docked");
+  });
+}
+
+test("(19) 낮고 좁은 장면에서도 묶음이 상자 안에 있고 겹치지 않는다", async ({
   page,
 }) => {
-  await open(page);
-  await label(page, "laser").click();
-  await at(page, "laser");
-  await expectAllInside(page);
-  await expectNoOverlap(page);
-  // 레이저를 보면 렌즈, 후드, 웨이퍼 스테이지의 점은 아래로 벗어난다. 라벨의 위아래는 빛의 순서다.
-  const tops = [];
-  for (const id of ["lens", "hood", "stage"]) {
-    tops.push((await boxOf(label(page, id))).y);
+  test.slow();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const [width, height] of [
+    [800, 500],
+    [600, 844],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await open(page);
+    for (const station of ["laser", "stage"]) {
+      await label(page, station).click();
+      await at(page, station);
+      await expectAllInside(page);
+      await expectNoOverlap(page);
+    }
   }
-  expect(tops).toEqual([...tops].sort((a, b) => a - b));
 });
 
 test("(17) 600px과 390px에서도 라벨이 컨트롤에 깔리거나 서로 겹치지 않는다", async ({

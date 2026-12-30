@@ -1,6 +1,14 @@
 import { PerspectiveCamera, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { clampCenter, clearOf, freeY, projectPoint } from "./project";
+import {
+  clampCenter,
+  clearOf,
+  dockDirection,
+  dockStack,
+  freeY,
+  outsideBox,
+  projectPoint,
+} from "./project";
 
 const W = 800;
 const H = 500;
@@ -109,5 +117,91 @@ describe("freeY", () => {
     expect(freeY(100, -30, size, [], 400)).toBe(14);
     expect(freeY(100, 500, size, [], 400)).toBe(386);
     expect(freeY(100, 12, size, [box(60, 8)], 400)).toBe(42);
+  });
+});
+
+describe("outsideBox", () => {
+  const at = (x: number, y: number, visible = true) => ({ x, y, visible });
+
+  it("상자 밖의 점과 카메라 뒤의 점은 참이다", () => {
+    expect(outsideBox(at(-1, 100), W, H)).toBe(true);
+    expect(outsideBox(at(W + 1, 100), W, H)).toBe(true);
+    expect(outsideBox(at(100, -1), W, H)).toBe(true);
+    expect(outsideBox(at(100, H + 1), W, H)).toBe(true);
+    expect(outsideBox(at(100, 100, false), W, H)).toBe(true);
+  });
+
+  it("안의 점과 가장자리 위의 점은 거짓이다", () => {
+    expect(outsideBox(at(100, 100), W, H)).toBe(false);
+    for (const [x, y] of [
+      [0, 0],
+      [W, H],
+      [0, H],
+      [W, 0],
+    ]) {
+      expect(outsideBox(at(x, y), W, H)).toBe(false);
+    }
+  });
+});
+
+describe("dockDirection", () => {
+  const towards = (x: number, y: number, z: number) =>
+    dockDirection(project(x, y, z), W, H);
+
+  it("상자의 가운데에서 더 많이 벗어난 축의 쪽이다", () => {
+    expect(towards(20, 1, 0)).toBe("right");
+    expect(towards(-20, 1, 0)).toBe("left");
+    expect(towards(1, 20, 0)).toBe("up");
+    expect(towards(1, -20, 0)).toBe("down");
+  });
+
+  it("상자의 가로세로 비를 따른다(상자의 어느 변을 넘는지)", () => {
+    // 가운데에서 가로 500, 세로 400이다. 세로가 상자의 절반(250)을 더 크게 넘는다.
+    expect(
+      dockDirection({ x: W / 2 + 500, y: H / 2 + 400, visible: true }, W, H),
+    ).toBe("down");
+  });
+
+  it("카메라 뒤의 점도 그 점이 실제로 있는 쪽이다", () => {
+    // 카메라는 z = 10에서 -z를 본다. z = 20은 뒤다. 투영한 좌표는 뒤집혀 있다.
+    expect(towards(5, 0, 20)).toBe("right");
+    expect(towards(-5, 0, 20)).toBe("left");
+    expect(towards(0, 5, 20)).toBe("up");
+    expect(towards(0, -5, 20)).toBe("down");
+  });
+});
+
+describe("dockStack", () => {
+  it("시작 y부터 4px 간격으로 쌓은 가운데 y를 준다", () => {
+    expect(dockStack([20, 40, 20], 50, 500)).toEqual([
+      { column: 0, y: 60 },
+      { column: 0, y: 94 },
+      { column: 0, y: 128 },
+    ]);
+  });
+
+  it("상자의 높이를 넘는 것부터는 다음 열의 시작으로 넘긴다", () => {
+    // 첫 열: 50~90, 94~134. 셋째는 138~178이 160을 넘는다.
+    expect(dockStack([40, 40, 40, 40, 40], 50, 160)).toEqual([
+      { column: 0, y: 70 },
+      { column: 0, y: 114 },
+      { column: 1, y: 70 },
+      { column: 1, y: 114 },
+      { column: 2, y: 70 },
+    ]);
+  });
+
+  it("아래 끝이 높이와 같으면 그 열에 남는다", () => {
+    expect(dockStack([40, 40], 0, 84)).toEqual([
+      { column: 0, y: 20 },
+      { column: 0, y: 64 },
+    ]);
+  });
+
+  it("한 칸도 안 들어가는 높이에서도 열마다 하나는 둔다", () => {
+    expect(dockStack([40, 40], 50, 60)).toEqual([
+      { column: 0, y: 70 },
+      { column: 1, y: 70 },
+    ]);
   });
 });
