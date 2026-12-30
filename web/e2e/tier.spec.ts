@@ -310,6 +310,7 @@ test("(5) context가 돌아오지 않으면 다시 그리기와 2D 분석을 준
   await lose(page, false);
   await page.getByTestId("scene-to-analysis").click();
   await expect(page.getByTestId("plot-aerial")).toBeVisible();
+  await expect(page.getByTestId("screen-2d")).toBeFocused();
 });
 
 /** 값을 바꾸고 장면이 그 결과를 그릴 때까지 기다린다. */

@@ -6,6 +6,9 @@ import type { Screen } from "../state/viewState";
 import { popClass } from "./ParamRow";
 import { toggleItemClass } from "./ViewToolbar";
 
+/** "2D 분석" 칸. 3D 화면이 사라질 때 포커스가 서는 곳이다. */
+export const ANALYSIS_SWITCH_ID = "screen-switch-2d";
+
 const itemClass = `${toggleItemClass} aria-disabled:cursor-default aria-disabled:border-dashed aria-disabled:border-line-control aria-disabled:hover:bg-transparent aria-disabled:hover:text-ink-secondary`;
 
 interface ScreenSwitchProps {
@@ -62,6 +65,7 @@ export function ScreenSwitch({
       )}
       <ToggleGroup.Item
         value="2d"
+        id={ANALYSIS_SWITCH_ID}
         data-testid="screen-2d"
         className={itemClass}
       >

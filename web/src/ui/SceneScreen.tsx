@@ -27,6 +27,7 @@ import { ScaleLadder } from "./ScaleLadder";
 import { SceneBoundary, SceneError, SceneLoading } from "./SceneFallback";
 import { SceneNotes } from "./SceneNotes";
 import { LegendBelow, SceneStatus } from "./SceneStatus";
+import { ANALYSIS_SWITCH_ID } from "./ScreenSwitch";
 import { SectionBelow, SectionControls } from "./SectionControls";
 import { ShowToggle } from "./ShowToggle";
 import { arrivalText, useSceneSummary } from "./sceneText";
@@ -144,6 +145,12 @@ export function SceneScreen({
         setArrived(null);
         setBusy(false);
         setAttempt((n) => n + 1);
+        // 누른 버튼이 사라지므로 장면 상자에 포커스를 둔다. 불러오는 동안 다른 곳으로 옮긴 포커스는
+        // 건드리지 않는다.
+        const focused = document.activeElement;
+        if (focused === document.body || box.current?.contains(focused)) {
+          focusBox();
+        }
       },
       () => {
         // 브라우저가 실패한 import를 기억할 수 있어 페이지를 다시 불러온다. 값과 보기 상태는 주소에
@@ -156,6 +163,12 @@ export function SceneScreen({
   };
 
   const focusBox = () => box.current?.focus({ preventScroll: true });
+
+  // 화면을 바꾸면 누른 버튼이 3D 화면째 사라지므로 먼저 헤더의 "2D 분석" 칸으로 포커스를 옮긴다.
+  const toAnalysis = () => {
+    document.getElementById(ANALYSIS_SWITCH_ID)?.focus({ preventScroll: true });
+    setScreen("2d");
+  };
 
   return (
     // 1280px 미만에서는 감싼 상자 없이 `main`의 자식이 된다. 그래야 캔버스 블록이 사이드바 끝까지 붙어 있다.
@@ -187,20 +200,11 @@ export function SceneScreen({
           className={`relative h-[clamp(260px,48dvh,480px)] w-full overflow-hidden rounded-lg border border-line bg-page xl:h-[clamp(360px,calc(100dvh-176px),820px)] ${focusRing}`}
         >
           {lost ? (
-            <SceneError
-              lost
-              onRetry={redraw}
-              onAnalysis={() => setScreen("2d")}
-            />
+            <SceneError lost onRetry={redraw} onAnalysis={toAnalysis} />
           ) : (
             <SceneBoundary
               key={attempt}
-              fallback={
-                <SceneError
-                  onRetry={retry}
-                  onAnalysis={() => setScreen("2d")}
-                />
-              }
+              fallback={<SceneError onRetry={retry} onAnalysis={toAnalysis} />}
             >
               <Suspense fallback={<SceneLoading />}>
                 <Scene

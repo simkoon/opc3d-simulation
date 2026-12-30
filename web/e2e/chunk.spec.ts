@@ -162,6 +162,35 @@ test("(4) 3D 코드를 못 받으면 알리고, 다시 불러오면 값이 남�
   );
   await expect(error).toHaveCount(0);
   await expect(na).toHaveValue("1.10");
+  // 누른 버튼이 사라지므로 포커스는 장면 상자에 선다. 문서의 처음으로 떨어지지 않는다.
+  await expect(page.getByTestId("scene")).toBeFocused();
+});
+
+test("(4c) 다시 불러오는 동안 옮긴 포커스는 빼앗지 않는다", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const { only } = await sceneOnlyScripts(browser, baseURL);
+  await openWithoutScene(page, only);
+  let release = () => {};
+  const held = new Promise<void>((done) => {
+    release = done;
+  });
+  for (const url of only) {
+    await page.unroute(url);
+    await page.route(url, async (route) => {
+      await held;
+      await route.continue();
+    });
+  }
+  await page.getByTestId("scene-retry").click();
+  const na = page.getByTestId("control-na-input");
+  await na.focus();
+  release();
+  await expect(sceneCanvas(page)).toBeVisible();
+  await expect(page.getByTestId("scene-error")).toHaveCount(0);
+  await expect(na).toBeFocused();
 });
 
 test("(4b) 다시 불러오기도 실패하면 페이지를 다시 불러오고 값이 남는다", async ({
@@ -194,6 +223,8 @@ test("(5) 3D 코드를 못 받으면 2D 분석을 볼 수 있다", async ({
   await page.getByTestId("scene-to-analysis").click();
   await expect(page.getByTestId("plot-aerial")).toBeVisible();
   await expect(page.getByTestId("scene-error")).toHaveCount(0);
+  // 3D 화면째 사라지므로 포커스는 헤더의 "2D 분석" 칸에 선다.
+  await expect(page.getByTestId("screen-2d")).toBeFocused();
   await expect
     .poll(() => new URL(page.url()).searchParams.get("screen"))
     .toBe("2d");
