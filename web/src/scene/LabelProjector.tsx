@@ -1,6 +1,7 @@
 // DOM 라벨을 장면의 점에 붙인다(D-37). 프레임을 그릴 때마다 점을 투영해 등록된 요소의
 // `style.transform`과 `style.visibility`만 쓴다. React 상태를 바꾸지 않는다. 같은 상자에
-// `data-avoid-labels`가 붙은 겹침이 있으면 라벨을 그 아래로 내린다.
+// `data-avoid-labels`가 붙은 겹침이 있으면 라벨을 그 아래로 내리고, `data-lift-labels`가 붙은
+// 겹침(시점 버튼)이 있으면 그 위로 올린다.
 
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
@@ -50,22 +51,38 @@ export function LabelProjector({ anchors }: { anchors: readonly Anchor[] }) {
       }
       // 좁은 상자에서 글자가 옆으로 잘리지 않게 한다.
       const x = clampCenter(at.x, element.offsetWidth, size.width);
-      const avoid = element.parentElement?.querySelector<HTMLElement>(
-        "[data-avoid-labels]",
-      );
-      const y = avoid
-        ? clearOf(
-            x,
-            at.y,
-            { width: element.offsetWidth, height: element.offsetHeight },
-            {
-              left: avoid.offsetLeft,
-              top: avoid.offsetTop,
-              width: avoid.offsetWidth,
-              height: avoid.offsetHeight,
-            },
-          )
+      const size2d = {
+        width: element.offsetWidth,
+        height: element.offsetHeight,
+      };
+      const parent = element.parentElement;
+      const avoid = parent?.querySelector<HTMLElement>("[data-avoid-labels]");
+      let y = avoid
+        ? clearOf(x, at.y, size2d, {
+            left: avoid.offsetLeft,
+            top: avoid.offsetTop,
+            width: avoid.offsetWidth,
+            height: avoid.offsetHeight,
+          })
         : at.y;
+      // 시점 버튼은 다른 겹침 안에 있어 화면 좌표로 잰다.
+      const lift = parent?.querySelector<HTMLElement>("[data-lift-labels]");
+      if (parent && lift) {
+        const outer = parent.getBoundingClientRect();
+        const cover = lift.getBoundingClientRect();
+        y = clearOf(
+          x,
+          y,
+          size2d,
+          {
+            left: cover.left - outer.left - parent.clientLeft,
+            top: cover.top - outer.top - parent.clientTop,
+            width: cover.width,
+            height: cover.height,
+          },
+          true,
+        );
+      }
       element.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
       element.style.visibility = "visible";
     }

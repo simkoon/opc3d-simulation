@@ -80,6 +80,7 @@ export function ViewButtons() {
       role="group"
       aria-label={t("camera.group")}
       data-testid="view-buttons"
+      data-lift-labels=""
       // 좁거나 터치인 화면에서는 두 칸씩 쌓아 장면의 왼쪽 아래를 비운다.
       // `w-max`가 없으면 아래 줄이 좁을 때 칸이 44px보다 눌린다.
       className="pointer-events-auto grid w-max grid-cols-2 gap-1 justify-self-end compact:flex"

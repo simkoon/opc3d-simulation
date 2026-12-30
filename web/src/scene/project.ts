@@ -33,21 +33,25 @@ export function projectPoint(
 }
 
 /**
- * 가운데가 (x, y)인 라벨이 `avoid`(왼쪽 위 기준의 상자)에 겹치면 그 4px 아래의 y를, 아니면 y를 준다.
- * 좁거나 낮은 화면에서 라벨이 축척 배지 밑에 깔리지 않게 한다.
+ * 가운데가 (x, y)인 라벨이 `avoid`(왼쪽 위 기준의 상자)에 겹치면 그 4px 아래(`above`면 위)의 y를,
+ * 아니면 y를 준다. 좁거나 낮은 화면에서 라벨이 축척 배지나 시점 버튼 밑에 깔리지 않게 한다.
  */
 export function clearOf(
   x: number,
   y: number,
   label: { width: number; height: number },
   avoid: { left: number; top: number; width: number; height: number },
+  above = false,
 ): number {
   const overlaps =
     x - label.width / 2 < avoid.left + avoid.width &&
     x + label.width / 2 > avoid.left &&
     y - label.height / 2 < avoid.top + avoid.height &&
     y + label.height / 2 > avoid.top;
-  return overlaps ? avoid.top + avoid.height + 4 + label.height / 2 : y;
+  if (!overlaps) return y;
+  return above
+    ? avoid.top - 4 - label.height / 2
+    : avoid.top + avoid.height + 4 + label.height / 2;
 }
 
 /** 라벨의 가운데 x를 상자 안에 남긴다. 양옆에 `margin`을 둔다. */

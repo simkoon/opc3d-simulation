@@ -66,3 +66,13 @@ describe("clampCenter", () => {
     expect(clampCenter(10, 100, 400)).toBe(54);
   });
 });
+
+describe("clearOf의 above", () => {
+  const label = { width: 100, height: 20 };
+  const cover = { left: 250, top: 260, width: 100, height: 140 };
+
+  it("겹치는 라벨을 상자의 4px 위로 올리고 겹치지 않으면 그대로 둔다", () => {
+    expect(clearOf(260, 280, label, cover, true)).toBe(246);
+    expect(clearOf(100, 280, label, cover, true)).toBe(280);
+  });
+});
