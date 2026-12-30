@@ -287,3 +287,38 @@ for (const [width, height, place] of [
     }
   });
 }
+
+/** GPU에 올라간 것의 수와 가장 새 셰이더 프로그램의 번호 */
+const gpu = async (page: Page) => ({
+  textures: await attr(page, "data-gl-textures"),
+  geometries: await attr(page, "data-gl-geometries"),
+  programs: await attr(page, "data-gl-programs"),
+  serial: await attr(page, "data-gl-program-serial"),
+});
+
+for (const level of ["mask", "pattern"] as const) {
+  test(`(12) 피치를 200 nm 위에서 바꿔도 셰이더를 다시 컴파일하지 않는다(${level})`, async ({
+    page,
+  }) => {
+    // 200 nm를 넘으면 창이 피치를 따라 넓어진다. 치수선의 두 끝과 점선의 칸이 결과마다 달라진다.
+    await open(page, `./?at=${level}&pitch=240`);
+    const bar = inScene(page, `dim-${level}-bar`);
+    await expect(bar).toBeVisible();
+    // 처음 한 번은 새 상태(미리보기의 테두리, 창의 크기)의 것을 올린다.
+    await redraw(page, () => commit(page, "pitch", "260"));
+    const window = await attr(page, "data-resist-window");
+    await expect.poll(async () => (await gpu(page)).serial).toMatch(/^\d+$/);
+    await page.waitForTimeout(300);
+    const before = await gpu(page);
+
+    for (const pitch of ["280", "300", "270"]) {
+      await redraw(page, () => commit(page, "pitch", pitch));
+    }
+    await page.waitForTimeout(300);
+    expect(await gpu(page)).toEqual(before);
+    // 창이 실제로 바뀌었다(마스크 무늬에는 컨투어의 창이 없다).
+    if (level === "pattern") {
+      expect(await attr(page, "data-resist-window")).not.toBe(window);
+    }
+  });
+}

@@ -3,8 +3,7 @@
 // 보인다. 무늬 단위(1 = 100 nm)이고 창의 중심이 원점이다.
 
 import { useThree } from "@react-three/fiber";
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import type { DataTexture } from "three";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { computeView } from "../../render/view";
 import { dimMaterial } from "../dim";
 import { patternSize } from "../pattern";
@@ -39,8 +38,9 @@ export function MaskMap({
 }
 
 /**
- * `useMapMaterial`과 같은 규칙: 격자의 크기가 같으면 텍스처와 재질을 다시 쓰고 내용과 유니폼만 바꾼다.
- * 슬라이더를 끄는 동안 GPU 자원을 새로 만들지 않는다(T-02.1-42).
+ * `useMapMaterial`과 같은 규칙: 격자의 크기가 같으면 텍스처를 다시 쓰고 내용과 유니폼만 바꾼다. 크기가
+ * 바뀌면 텍스처만 갈고 재질은 한 번만 만든다. 슬라이더를 끄는 동안 셰이더를 다시 컴파일하지 않는다
+ * (T-02.1-42).
  */
 function useMaskMaterial(
   values: Float32Array,
@@ -49,19 +49,13 @@ function useMaskMaterial(
   dimmed: boolean,
 ) {
   const [width, height] = meta.display_grid;
-  const initialColors = useRef(colors);
-  const material = useMemo(
-    () =>
-      maskMaterial(makeCoverageTexture(width, height), initialColors.current),
+  const texture = useMemo(
+    () => makeCoverageTexture(width, height),
     [width, height],
   );
-  useEffect(
-    () => () => {
-      (material.uniforms.coverage.value as DataTexture).dispose();
-      material.dispose();
-    },
-    [material],
-  );
+  useEffect(() => () => texture.dispose(), [texture]);
+  const [material] = useState(() => maskMaterial(texture, colors));
+  useEffect(() => () => material.dispose(), [material]);
   const invalidate = useThree((s) => s.invalidate);
   useLayoutEffect(() => {
     setMaskColors(material, colors);
@@ -71,7 +65,7 @@ function useMaskMaterial(
     invalidate();
   }, [material, colors, dimmed, invalidate]);
   useLayoutEffect(() => {
-    const texture = material.uniforms.coverage.value as DataTexture;
+    material.uniforms.coverage.value = texture;
     (texture.image.data as Uint8Array).set(
       coverageBytes(values, width, height),
     );
@@ -80,7 +74,7 @@ function useMaskMaterial(
     material.uniforms.offset.value.set(...offset);
     material.uniforms.repeat.value.set(...repeat);
     invalidate();
-  }, [material, values, meta, width, height, invalidate]);
+  }, [material, texture, values, meta, width, height, invalidate]);
   return material;
 }
 

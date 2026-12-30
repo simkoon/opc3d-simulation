@@ -4,7 +4,8 @@
 // 굵은 선은 화면에서 넓힌 띠라, 기울여 보는 면 위에 그대로 놓으면 띠의 아래 절반이 면에 가린다. 두
 // 끝점을 시선을 따라 카메라 쪽으로 조금 당긴다. 화면에서의 자리는 그대로이고 깊이만 가까워진다.
 //
-// 재질은 한 번만 만들고 점이 바뀌면 형상만 바꾼다. 값이 바뀔 때마다 셰이더를 다시 만들지 않는다.
+// 재질은 한 번만 만들고 점이 바뀌면 형상만, 점선의 칸이 바뀌면 유니폼만 바꾼다. 값이 바뀔 때마다
+// 셰이더를 다시 만들지 않는다. 점선인가 아닌가만 셰이더가 갈린다.
 //
 // 무늬를 작게 놓는 곳(장비의 웨이퍼)에서는 `Hairlines`를 쓴다. GL의 기본 선 하나라 후광이 없다.
 
@@ -42,14 +43,9 @@ export interface Dash {
 function material(
   color: string,
   linewidth: number,
-  dash: Dash | undefined,
+  dashed: boolean,
 ): LineMaterial {
-  const m = new LineMaterial({
-    color,
-    linewidth,
-    dashed: dash !== undefined,
-    ...(dash && { dashSize: dash.size, gapSize: dash.gap }),
-  });
+  const m = new LineMaterial({ color, linewidth, dashed });
   m.toneMapped = false;
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = pullShader(shader.vertexShader);
@@ -84,27 +80,24 @@ export function OverlayLines({
   clip?: Plane[] | null;
 }) {
   const invalidate = useThree((s) => s.invalidate);
+  const dashed = dash !== undefined;
   const dashSize = dash?.size;
   const gapSize = dash?.gap;
   const lines = useMemo(() => {
-    const pattern =
-      dashSize === undefined || gapSize === undefined
-        ? undefined
-        : { size: dashSize, gap: gapSize };
     const halo = new LineSegments2(
       new LineSegmentsGeometry(),
-      material(haloColor, width.halo, pattern),
+      material(haloColor, width.halo, dashed),
     );
     // 심이 후광과 같은 깊이에서 그려진다.
     halo.material.depthWrite = false;
     halo.renderOrder = order;
     const core = new LineSegments2(
       new LineSegmentsGeometry(),
-      material(color, width.core, pattern),
+      material(color, width.core, dashed),
     );
     core.renderOrder = order + 1;
     return [halo, core];
-  }, [color, haloColor, width.core, width.halo, dashSize, gapSize, order]);
+  }, [color, haloColor, width.core, width.halo, dashed, order]);
   useEffect(
     () => () => {
       for (const line of lines) {
@@ -114,6 +107,15 @@ export function OverlayLines({
     },
     [lines],
   );
+
+  useLayoutEffect(() => {
+    if (dashSize === undefined || gapSize === undefined) return;
+    for (const line of lines) {
+      line.material.dashSize = dashSize;
+      line.material.gapSize = gapSize;
+    }
+    invalidate();
+  }, [lines, dashSize, gapSize, invalidate]);
 
   useLayoutEffect(() => {
     for (const line of lines) {

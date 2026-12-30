@@ -298,6 +298,7 @@ const DRAWN_ATTRIBUTES = [
   "data-gl-textures",
   "data-gl-geometries",
   "data-gl-programs",
+  "data-gl-program-serial",
 ] as const;
 
 /** GPU에 올라가 있는 것의 수(`gl.info`). 시험용이다. */
@@ -305,12 +306,15 @@ interface GpuCounts {
   textures: number;
   geometries: number;
   programs: number;
+  /** 지금 있는 셰이더 프로그램의 가장 큰 번호. 버리고 다시 컴파일하면 수가 같아도 오른다. */
+  programSerial: number;
 }
 
 const gpuCounts = ({ memory, programs }: WebGLRenderer["info"]): GpuCounts => ({
   textures: memory.textures,
   geometries: memory.geometries,
   programs: programs?.length ?? 0,
+  programSerial: Math.max(0, ...(programs ?? []).map((p) => p.id)),
 });
 
 function writeDrawn(
@@ -342,6 +346,7 @@ function writeDrawn(
           counts?.textures,
           counts?.geometries,
           counts?.programs,
+          counts?.programSerial,
         ]
       : []),
   ];
