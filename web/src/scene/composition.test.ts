@@ -16,6 +16,7 @@ import {
   buildParts,
   labelAnchors,
   type PartGeometry,
+  reticlePatternRect,
   waferPatternRect,
 } from "./parts";
 
@@ -68,7 +69,39 @@ function corners(part: PartGeometry): Vector3[] {
   });
 }
 
+/** 레티클 무늬 자리의 10 x 10 점 가운데 조명계에 가려 보이지 않는 것 */
+function hiddenReticlePoints(from: PerspectiveCamera): string[] {
+  const material = new MeshBasicMaterial({ side: DoubleSide });
+  const blockers = scene.parts
+    .filter((p) => p.id === "illuminator")
+    .flatMap((p) => p.faces.filter((f) => f.role !== "glass"))
+    .map((f) => new Mesh(f.geometry, material));
+  const raycaster = new Raycaster();
+  const { center, side } = reticlePatternRect;
+  const hidden: string[] = [];
+  for (let i = 0; i < 10; i += 1) {
+    for (let j = 0; j < 10; j += 1) {
+      const point = new Vector3(
+        center[0] - side / 2 + ((i + 0.5) * side) / 10,
+        center[1],
+        center[2] - side / 2 + ((j + 0.5) * side) / 10,
+      );
+      const toPoint = point.clone().sub(from.position);
+      raycaster.set(from.position, toPoint.clone().normalize());
+      raycaster.far = toPoint.length() - 1e-4;
+      if (raycaster.intersectObjects(blockers).length > 0) {
+        hidden.push(`${point.x.toFixed(3)},${point.z.toFixed(3)}`);
+      }
+    }
+  }
+  return hidden;
+}
+
 describe("1280 x 720의 기본 시점", () => {
+  it("레티클 무늬 자리가 조명계에 가리지 않는다", () => {
+    expect(hiddenReticlePoints(camera)).toEqual([]);
+  });
+
   it.each(all.map((p) => [p.id, p] as const))(
     "%s가 캔버스 안에 든다",
     (_, part) => {
@@ -153,6 +186,10 @@ describe("1280 x 720의 기본 시점", () => {
 
 describe("좁은 화면(390 x 844의 장면 상자 358 x 405)의 기본 시점", () => {
   const narrow = overviewCamera(358, 405);
+
+  it("레티클 무늬 자리가 조명계에 가리지 않는다", () => {
+    expect(hiddenReticlePoints(narrow)).toEqual([]);
+  });
 
   it("모든 부품이 캔버스 안에 든다", () => {
     for (const part of all) {

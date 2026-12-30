@@ -37,7 +37,7 @@ import {
   WAFER_DIAMETER_MM,
   WAFER_PATTERN_SIDE_MM,
 } from "./dimensions";
-import { beamPoints } from "./parts";
+import { beamPoints, buildParts } from "./parts";
 
 const window = (half: number) => ({ halfWidthNm: half, halfHeightNm: half });
 const ROI = window(600);
@@ -125,7 +125,7 @@ describe("정거장 자세", () => {
     }
   });
 
-  it("레이저 정거장에서는 캐비닛 전체와 관의 굽이가 상자 안에 든다", () => {
+  it("레이저 정거장에서는 캐비닛 전체와 관의 굽이의 덮개가 상자 안에 든다", () => {
     const { position, target } = poseToLookAt(stationPose("laser", ROI));
     const camera = new PerspectiveCamera(FOV_DEG, 912 / 544, 0.1, 50);
     camera.position.set(...position);
@@ -133,7 +133,20 @@ describe("정거장 자세", () => {
     camera.updateMatrixWorld();
     camera.updateProjectionMatrix();
     const { center, size } = PARTS.laser;
-    const points = [new Vector3(...beamPoints.elbow)];
+    const elbow = new Vector3(...beamPoints.elbow);
+    // 굽이의 덮개는 관의 꼭짓점 가운데 굽이에서 0.11 m 안의 것이다.
+    const cover = buildParts()
+      .parts.filter((part) => part.id === "tube")
+      .flatMap((part) => part.faces)
+      .flatMap(({ geometry }) => {
+        const position = geometry.getAttribute("position");
+        return Array.from({ length: position.count }, (_, i) =>
+          new Vector3().fromBufferAttribute(position, i),
+        );
+      })
+      .filter((at) => at.distanceTo(elbow) <= 0.11);
+    expect(cover.length).toBeGreaterThan(8);
+    const points = [elbow, ...cover];
     for (const x of [-1, 1]) {
       for (const y of [-1, 1]) {
         for (const z of [-1, 1]) {
