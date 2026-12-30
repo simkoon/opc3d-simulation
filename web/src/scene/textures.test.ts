@@ -17,6 +17,7 @@ import {
   makeDataTexture,
   maskBytes,
   roiTransform,
+  spectrumBytes,
   unlitMaterial,
 } from "./textures";
 
@@ -199,5 +200,28 @@ describe("텍스처의 0행", () => {
       expect(texel(data, i)).toEqual(texel(aerialLut, 255));
     }
     expect(texel(data, 4)).toEqual(texel(aerialLut, 0));
+  });
+});
+
+describe("spectrumBytes", () => {
+  it("크기가 알파이고 색은 받은 색 그대로이며 0행이 맨 앞이다", () => {
+    // 0행(-y)은 [1, 0], 1행은 [0, 0.5]
+    const bytes = spectrumBytes(
+      { nx: 2, ny: 2, magnitude: new Float32Array([1, 0, 0, 0.5]) },
+      [151, 164, 186],
+    );
+    expect(bytes).toHaveLength(16);
+    expect(texel(bytes, 0)).toEqual([151, 164, 186, 255]);
+    expect(texel(bytes, 1)).toEqual([151, 164, 186, 0]);
+    expect(texel(bytes, 3)).toEqual([151, 164, 186, 128]);
+  });
+
+  it("길이가 격자와 다르면 던진다", () => {
+    expect(() =>
+      spectrumBytes(
+        { nx: 2, ny: 2, magnitude: new Float32Array(3) },
+        [0, 0, 0],
+      ),
+    ).toThrow();
   });
 });
