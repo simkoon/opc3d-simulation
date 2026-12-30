@@ -14,6 +14,7 @@ import {
   apertureCenter,
   apertureMaxRadius,
   beamPath,
+  beamPoints,
   buildParts,
   type FaceRole,
   type PartGeometry,
@@ -45,6 +46,13 @@ function boxOf(faces: PartGeometry["faces"]): Box3 {
 const faces = (id: PartGeometry["id"], role: FaceRole) =>
   part(id).faces.filter((f) => f.role === role);
 const size = (box: Box3) => box.getSize(new Vector3());
+
+function vertices(face: PartGeometry["faces"][number]): Vector3[] {
+  const position = face.geometry.getAttribute("position");
+  return Array.from({ length: position.count }, (_, i) =>
+    new Vector3().fromBufferAttribute(position, i),
+  );
+}
 const center = (box: Box3) => box.getCenter(new Vector3());
 
 describe("buildParts", () => {
@@ -163,19 +171,83 @@ describe("buildParts", () => {
     expect(hood.max.z).toBeCloseTo(0, 3);
   });
 
-  it("빛의 길이 레이저에서 와서 한 번 꺾여 웨이퍼까지 내려간다", () => {
-    expect(beamPath).toHaveLength(6);
-    const [laser, fold, ...down] = beamPath;
-    expect(laser[1]).toBeCloseTo(fold[1], 9);
-    expect(laser[0]).toBeLessThan(fold[0]);
+  it("빛의 길은 이름 붙은 일곱 점이고 beamPath가 그 순서로 담는다", () => {
+    const names = [
+      "laser",
+      "elbow",
+      "fold",
+      "reticle",
+      "pupil",
+      "nose",
+      "wafer",
+    ] as const;
+    expect(Object.keys(beamPoints)).toEqual([...names]);
+    expect(beamPath).toHaveLength(7);
+    expect(beamPath).toEqual(names.map((name) => beamPoints[name]));
+    expect(beamPoints.pupil).toEqual(apertureCenter);
+  });
+
+  it("빛의 길이 캐비닛에서 올라가 두 번 꺾여 웨이퍼까지 내려간다", () => {
+    const { laser, elbow, fold, reticle, pupil, nose, wafer } = beamPoints;
+    // 위로
+    expect(elbow[0]).toBeCloseTo(laser[0], 9);
+    expect(elbow[2]).toBeCloseTo(laser[2], 9);
+    expect(elbow[1]).toBeGreaterThan(laser[1]);
+    // 광축으로
+    expect(fold[1]).toBeCloseTo(elbow[1], 9);
+    expect(fold[2]).toBeCloseTo(elbow[2], 9);
+    expect(elbow[0]).toBeLessThan(fold[0]);
+    expect(fold[0]).toBe(0);
+    expect(fold[2]).toBe(0);
+    // 광축을 따라 아래로
     let above = fold[1];
-    for (const at of down) {
+    for (const at of [reticle, pupil, nose, wafer]) {
       expect(at[0]).toBe(0);
       expect(at[2]).toBe(0);
       expect(at[1]).toBeLessThan(above);
       above = at[1];
     }
-    expect(boxOf(part("laser").faces).max.x).toBeGreaterThanOrEqual(laser[0]);
+  });
+
+  it("레이저 캐비닛은 바닥에 서고 빛은 그 윗면에서 나온다", () => {
+    const box = boxOf(part("laser").faces);
+    expect(box.min.y).toBeLessThanOrEqual(0.002);
+    const [x, y, z] = beamPoints.laser;
+    expect(Math.abs(y - box.max.y)).toBeLessThanOrEqual(1e-6);
+    expect(x).toBeGreaterThan(box.min.x);
+    expect(x).toBeLessThan(box.max.x);
+    expect(z).toBeGreaterThan(box.min.z);
+    expect(z).toBeLessThan(box.max.z);
+  });
+
+  it("받침에는 레이저 밑의 장과 다리가 없다", () => {
+    expect(boxOf(scene.support.faces).min.x).toBeGreaterThanOrEqual(-0.3);
+  });
+
+  it("빔 전달관은 캐비닛에서 조명계 벽까지 잇고 카메라 쪽이 잘려 있다", () => {
+    const box = boxOf(part("tube").faces).expandByScalar(1e-6);
+    expect(box.containsPoint(new Vector3(...beamPoints.laser))).toBe(true);
+    expect(box.containsPoint(new Vector3(...beamPoints.elbow))).toBe(true);
+    expect(box.max.x).toBeGreaterThanOrEqual(
+      -PARTS.illuminator.size[0] / 2 - 1e-6,
+    );
+    const outer = faces("tube", "body");
+    expect(outer.length).toBeGreaterThan(0);
+    for (const at of outer.flatMap(vertices)) {
+      expect(at.z).toBeLessThanOrEqual(beamPoints.laser[2] + 1e-6);
+    }
+  });
+
+  it("빛을 아래로 꺾는 거울은 조명계 안의 fold에 있고 관의 굽이로 가지 않는다", () => {
+    const fold = new Vector3(...beamPoints.fold);
+    const near = faces("illuminator", "body")
+      .flatMap(vertices)
+      .filter((at) => at.distanceTo(fold) <= 0.07);
+    expect(near.length).toBeGreaterThanOrEqual(8);
+    const elbow = new Vector3(...beamPoints.elbow);
+    for (const at of part("illuminator").faces.flatMap(vertices)) {
+      expect(at.distanceTo(elbow)).toBeGreaterThan(0.1);
+    }
   });
 
   it("분할 수를 줄이면 꼭짓점이 줄어든다", () => {

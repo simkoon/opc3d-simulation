@@ -1,6 +1,7 @@
 // 카메라의 제한, 정거장 자세, delta 자르기와 장비 치수의 시험. 근거는 02.1-UI-SPEC "Camera and
 // Input"(제한과 움직임), "Scale Ladder"(단계와 단위)와 02.1-RESEARCH B3(demand 루프의 delta)이다.
 
+import { PerspectiveCamera, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { LEVELS, type Level, STATIONS } from "../state/viewState";
 import {
@@ -12,6 +13,7 @@ import {
   clampDelta,
   DISTANCE_RANGE,
   distanceLimits,
+  FOV_DEG,
   LEVEL_VIEW,
   lookAtToPose,
   POLAR_MAX_DEG,
@@ -35,6 +37,7 @@ import {
   WAFER_DIAMETER_MM,
   WAFER_PATTERN_SIDE_MM,
 } from "./dimensions";
+import { beamPoints } from "./parts";
 
 const window = (half: number) => ({ halfWidthNm: half, halfHeightNm: half });
 const ROI = window(600);
@@ -119,6 +122,35 @@ describe("정거장 자세", () => {
       const pose = stationPose(at as keyof typeof parts, ROI);
       expect(pose.target, at).toEqual(part.center);
       expect(pose.distance, at).toBeLessThan(overview.distance);
+    }
+  });
+
+  it("레이저 정거장에서는 캐비닛 전체와 관의 굽이가 상자 안에 든다", () => {
+    const { position, target } = poseToLookAt(stationPose("laser", ROI));
+    const camera = new PerspectiveCamera(FOV_DEG, 912 / 544, 0.1, 50);
+    camera.position.set(...position);
+    camera.lookAt(...target);
+    camera.updateMatrixWorld();
+    camera.updateProjectionMatrix();
+    const { center, size } = PARTS.laser;
+    const points = [new Vector3(...beamPoints.elbow)];
+    for (const x of [-1, 1]) {
+      for (const y of [-1, 1]) {
+        for (const z of [-1, 1]) {
+          points.push(
+            new Vector3(
+              center[0] + (x * size[0]) / 2,
+              center[1] + (y * size[1]) / 2,
+              center[2] + (z * size[2]) / 2,
+            ),
+          );
+        }
+      }
+    }
+    for (const point of points) {
+      const at = point.clone().project(camera);
+      expect(Math.abs(at.x), point.toArray().join()).toBeLessThanOrEqual(1);
+      expect(Math.abs(at.y), point.toArray().join()).toBeLessThanOrEqual(1);
     }
   });
 

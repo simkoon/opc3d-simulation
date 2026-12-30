@@ -1,0 +1,79 @@
+import { expect, type Page, test } from "@playwright/test";
+
+// 모양 손질(D-42)을 DOM 속성으로 본다. WebGL의 픽셀은 읽지 않는다. 장면 상자(`data-testid="scene"`)의
+// `data-*`와 라벨의 자리만 본다. 헤드리스는 낮은 화질로 시작한다(D-41).
+
+let consoleErrors: string[] = [];
+
+test.beforeEach(async ({ page }) => {
+  consoleErrors = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") consoleErrors.push(msg.text());
+  });
+  page.on("pageerror", (err) => consoleErrors.push(String(err)));
+});
+
+test.afterEach(() => {
+  expect(consoleErrors).toEqual([]);
+});
+
+/** 장비의 부품 여섯, 빛의 순서 */
+const PARTS = [
+  "laser",
+  "illuminator",
+  "reticle",
+  "lens",
+  "hood",
+  "stage",
+] as const;
+
+const scene = (page: Page) => page.getByTestId("scene");
+const label = (page: Page, id: string) => page.getByTestId(`part-${id}`);
+
+async function idle(page: Page) {
+  await expect(scene(page)).toHaveAttribute("data-camera", "idle");
+}
+
+/** 장면을 열고 첫 도착, 첫 결과, 라벨의 자리잡기까지 기다린다. */
+async function open(page: Page, address = "./") {
+  await page.goto(address);
+  await idle(page);
+  await expect(scene(page)).toHaveAttribute("data-result-version", /\d/);
+  await expect(label(page, "stage")).toBeVisible();
+}
+
+async function at(page: Page, station: string) {
+  await expect(scene(page)).toHaveAttribute("data-at", station);
+  await idle(page);
+}
+
+async function boxOf(page: Page, id: string) {
+  const box = await label(page, id).boundingBox();
+  if (!box) throw new Error(`라벨 ${id}의 상자가 없다`);
+  return box;
+}
+
+/** 여섯 라벨이 보이고 장면 상자 안에 있다. */
+async function expectLabelsInside(page: Page) {
+  const frame = await scene(page).boundingBox();
+  if (!frame) throw new Error("장면 상자가 없다");
+  for (const id of PARTS) {
+    await expect(label(page, id)).toBeVisible();
+    const box = await boxOf(page, id);
+    expect(box.x, id).toBeGreaterThanOrEqual(frame.x);
+    expect(box.y, id).toBeGreaterThanOrEqual(frame.y);
+    expect(box.x + box.width, id).toBeLessThanOrEqual(frame.x + frame.width);
+    expect(box.y + box.height, id).toBeLessThanOrEqual(frame.y + frame.height);
+  }
+}
+
+test("(1) 빛의 길은 점 일곱이고 레이저 정거장에서도 여섯 라벨이 장면 안에 있다", async ({
+  page,
+}) => {
+  await open(page);
+  await expect(scene(page)).toHaveAttribute("data-beam-points", "7");
+  await expect(scene(page)).toHaveAttribute("data-parts", "6");
+  await label(page, "laser").click();
+  await at(page, "laser");
+  await expectLabelsInside(page);
+});
