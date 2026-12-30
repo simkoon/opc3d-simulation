@@ -794,12 +794,28 @@ function start(
   linkPending = restored;
   const before = useSimStore.getState();
   const scenario = restored ? link.state.scenario : before.scenario;
-  const viewMode = restored ? link.state.viewMode : before.viewMode;
+  // 사다리, 단계 띠, 표시 전환은 엔진을 기다리지 않고 누를 수 있다. 엔진 시작 때의 값에서 바뀐 항목은
+  // 사용자의 것이라 링크가 되돌리지 않는다.
+  const viewMode =
+    restored && before.viewMode === initialState.viewMode
+      ? link.state.viewMode
+      : before.viewMode;
   // screen은 startEngine이 주소에서 이미 읽었고, 그 뒤에는 사용자만 바꾼다. 그래서 링크가 되돌리지
-  // 않는다. 읽을 수 없었던 링크에서 나머지 보기 상태는 지금 것(기본값)이 남는다.
+  // 않는다. 읽을 수 없었던 링크에서 나머지 보기 상태는 지금 것이 남는다.
   let view = before.view;
   if (restored) {
-    view = { ...link.state.view, screen: before.view.screen };
+    // at만은 startEngine이 주소에서 먼저 읽어 두었다.
+    const initial = { ...DEFAULT_VIEW, at: linkStation ?? DEFAULT_VIEW.at };
+    const keep = <K extends keyof ViewState>(key: K): ViewState[K] =>
+      before.view[key] !== initial[key]
+        ? before.view[key]
+        : link.state.view[key];
+    view = {
+      screen: before.view.screen,
+      at: keep("at"),
+      show: keep("show"),
+      section: keep("section"),
+    };
   } else if (link.status !== "none" && view.at === linkStation) {
     // 미리 읽은 at이 읽을 수 없는 링크의 것이었다. 사용자가 옮기지 않았으면 기본값으로 둔다.
     view = { ...view, at: DEFAULT_VIEW.at };

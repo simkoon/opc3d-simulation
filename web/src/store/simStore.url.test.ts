@@ -459,6 +459,39 @@ describe("보기 상태", () => {
     }
   });
 
+  it("링크로 열고 `ready` 전에 옮긴 보기는 남는다", () => {
+    for (const search of ["?v=1&p=dense_ls", "?v=1&p=dense_ls&at=mask"]) {
+      const ctx = start(search);
+      state().goTo("lens");
+      state().setShow("resist");
+      state().setSection(true);
+      state().setViewMode("full");
+      ctx.emit(ready);
+      expect(state().view, search).toEqual({
+        screen: "3d",
+        at: "lens",
+        show: "resist",
+        section: true,
+      });
+      expect(state().viewMode, search).toBe("full");
+      stopEngine();
+      resetSimStore();
+    }
+  });
+
+  it("`ready` 전에 옮기지 않은 항목은 링크의 값을 받는다", () => {
+    const ctx = start(`${LINK}&at=pattern&show=resist&sec=1`);
+    state().goTo("lens");
+    ctx.emit(ready);
+    expect(state().view).toEqual({
+      screen: "3d",
+      at: "lens",
+      show: "resist",
+      section: true,
+    });
+    expect(state().viewMode).toBe("full");
+  });
+
   it("보기 상태는 계산을 청하지 않는다", () => {
     const ctx = start();
     ctx.emit(ready);
