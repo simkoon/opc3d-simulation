@@ -137,3 +137,8 @@ pub const ANCHOR_WIDTH_NM: f64 = 0.05;
 /// a CD in hundredths does not, and the largest measured difference is 3.5e-9 (CD 61.37). The
 /// value is the smallest power of ten that is at least 10 times that; C-12.
 pub const TARGET_VS_RASTER_REL: f64 = 1e-7;
+
+/// Position of a printed edge of dense lines through the whole chain (mask, imaging,
+/// diffusion, contour) against the two-beam closed form, in nm. The margin is the relative
+/// image tolerance of 1e-4 over an edge slope of about 5e-3 per nm, rounded up; C-12, C-17.
+pub const CONTOUR_END_TO_END_NM: f64 = 0.05;

@@ -13,6 +13,8 @@
 //! * `cut_*`: the resist on a cut line and the diffused intensity along it and at a point.
 //! * `limit_*`: the doses at which a window with no printed shape starts to have one.
 //! * `target_*`: the outline of the drawn layout.
+//! * `preset_*`: every preset from mask to contour, the orientation of the L shape, two
+//!   beams through the whole chain and the validated window of the isolated patterns.
 //!
 //! The default dense L/S 120/60 image is two-beam, `I = a + b·cos(2πx/120)`: only
 //! the 0th and the ±1st orders reach it. A cut at the mean `a` leaves a line of half
@@ -38,10 +40,12 @@ use litho_core::{
 };
 use proptest::prelude::*;
 use std::f64::consts::{PI, TAU};
+use std::time::Instant;
+use support::reference_f64 as rf;
 use support::summary::{self, Entry};
 use support::tolerances::{
-    ANCHOR_WIDTH_NM, CONTOUR_ANALYTIC_NM, CONTOUR_RESIDUAL_ABS, DIFFUSION_ATTENUATION_REL,
-    TARGET_VS_RASTER_REL, THRESHOLD_ANCHOR_ABS,
+    ANCHOR_WIDTH_NM, CONTOUR_ANALYTIC_NM, CONTOUR_END_TO_END_NM, CONTOUR_RESIDUAL_ABS,
+    DIFFUSION_ATTENUATION_REL, TARGET_VS_RASTER_REL, THRESHOLD_ANCHOR_ABS,
 };
 
 const REQ: &str = "RES-01";
@@ -1842,5 +1846,206 @@ fn target_comes_with_the_resist_read() {
         };
         simulator.compute(&low, Quality::Final).expect("valid");
         assert_eq!(read_of(&mut simulator).target, read.target);
+    }
+}
+
+/// The region of interest the screen shows: +-600 nm for every preset at its default size.
+const ROI_HALF_NM: f64 = 600.0;
+
+/// The id of a preset in summary entries.
+fn name_of(preset: PresetId) -> &'static str {
+    match preset {
+        PresetId::DenseLs => "dense_ls",
+        PresetId::ContactArray => "contact_array",
+        PresetId::IsoLine => "iso_line",
+        PresetId::LineEnd => "line_end",
+        PresetId::LShape => "l_shape",
+        _ => panic!("{preset:?} has no name here"),
+    }
+}
+
+#[test]
+fn preset_defaults_print_except_the_contact_array_c16() {
+    for preset in PRESETS {
+        let mut simulator = computed(&Scenario::of(preset));
+        let read = read_of(&mut simulator);
+        assert_eq!((read.diffusion_nm, read.level), (5.0, RESIST_THRESHOLD));
+        let expected = if preset == PresetId::ContactArray {
+            ResistState::AllResist
+        } else {
+            ResistState::Patterned
+        };
+        println!("{preset:?}: {:?}", read.contours.state);
+        assert_eq!(read.contours.state, expected, "{preset:?}");
+        assert_orientation(&read.contours.polygons);
+
+        // The time of one read with the blurred coefficients already made.
+        let mut times: Vec<f64> = (0..5)
+            .map(|_| {
+                let start = Instant::now();
+                std::hint::black_box(read_of(&mut simulator));
+                start.elapsed().as_secs_f64() * 1e3
+            })
+            .collect();
+        times.sort_by(f64::total_cmp);
+        summary::record(Entry::report(
+            &format!("resist_contour_ms_{}", name_of(preset)),
+            REQ,
+            &format!(
+                "native time of one +-600 nm contour and target read, {}, median of 5, ms",
+                name_of(preset)
+            ),
+            times[2],
+            "확산 계수를 만든 뒤의 읽기. 잰 기계의 값이고 통과 기준이 아니다",
+        ));
+    }
+}
+
+/// Printed widths at the default settings, reported and not asserted: there is no data to
+/// calibrate them against.
+#[test]
+fn preset_printed_widths_are_reported() {
+    // The row the width is read on and an x inside the line that is measured.
+    for (preset, y, x) in [
+        (PresetId::DenseLs, 0.0, 0.0),
+        (PresetId::IsoLine, 0.0, 0.0),
+        (PresetId::LineEnd, 400.0, 0.0),
+        (PresetId::LShape, 250.0, -30.0),
+    ] {
+        let mut simulator = computed(&Scenario::of(preset));
+        let line = line_of(&mut simulator, Axis::X, y, [-ROI_HALF_NM, ROI_HALF_NM]);
+        let [from, to] = line
+            .intervals
+            .into_iter()
+            .find(|&[from, to]| from < x && to > x)
+            .unwrap_or_else(|| panic!("{preset:?}: no resist at x = {x}"));
+        println!("{preset:?} at y = {y}: printed width {:.3} nm", to - from);
+        summary::record(Entry::report(
+            &format!("resist_printed_width_{}_nm", name_of(preset)),
+            REQ,
+            &format!(
+                "printed width of the drawn 60 nm line of {} at y = {y} nm, default settings, nm",
+                name_of(preset)
+            ),
+            to - from,
+            "D-34: 임계값은 밀집 L/S 120/60에 맞춘 것이고 다른 패턴의 폭은 보정한 값이 아니다. 기록만 한다",
+        ));
+    }
+}
+
+/// The five points that tell the L shape from its mirror images. The table of RESEARCH A5
+/// was measured at the old threshold 0.225; the intensities are measured again here.
+#[test]
+fn preset_l_shape_orientation_is_locked_at_five_points() {
+    let mut simulator = computed(&diffused(PresetId::LShape, 0.0));
+    let read = read_of(&mut simulator);
+    assert_eq!(read.level, RESIST_THRESHOLD);
+    for (point, resist) in [
+        // The vertical arm and the horizontal arm.
+        ([-30.0, 250.0], true),
+        ([150.0, -30.0], true),
+        // Their mirror images in x, in y and through the origin.
+        ([30.0, 250.0], false),
+        ([-30.0, -250.0], false),
+        ([-200.0, -100.0], false),
+    ] {
+        let [x, y] = point;
+        let value = simulator.sample(x, y).expect("on the tile");
+        println!("L shape ({x}, {y}): intensity {value:.4}");
+        assert_eq!(covered(&read.contours.polygons, point), resist, "{point:?}");
+        assert_eq!(f64::from(value) <= read.level, resist, "{point:?}: {value}");
+    }
+}
+
+#[test]
+fn preset_iso_line_is_still_there_at_a_diffusion_of_10nm() {
+    let mut simulator = computed(&diffused(PresetId::IsoLine, 10.0));
+    let read = read_of(&mut simulator);
+    assert_eq!(read.contours.state, ResistState::Patterned);
+    assert!(covered(&read.contours.polygons, [0.0, 0.0]));
+}
+
+/// Two-beam pairs `(pitch, cd)` of `tests/analytic.rs`.
+const CHAIN_CASES: [(f64, f64); 5] = [
+    (90.0, 45.0),
+    (100.0, 50.0),
+    (120.0, 60.0),
+    (130.0, 40.0),
+    (140.0, 70.0),
+];
+
+#[test]
+fn preset_two_beam_edges_match_the_closed_form_through_the_chain_c17() {
+    let window = square_window(300.0);
+    let mut worst = 0.0f64;
+    for (pitch, cd) in CHAIN_CASES {
+        // I = a + b cos(2 pi x / pitch), from the closed form at its crest and its trough.
+        let at = |x: f64| rf::two_beam_closed_form(pitch, cd, x, &rf::Optics::ICCAD13);
+        let (a, b) = (
+            (at(0.0) + at(pitch / 2.0)) / 2.0,
+            (at(0.0) - at(pitch / 2.0)) / 2.0,
+        );
+        for sigma in [0.0, 5.0, 10.0] {
+            let s = Scenario {
+                pitch_nm: Some(pitch),
+                cd_nm: Some(cd),
+                ..diffused(PresetId::DenseLs, sigma)
+            };
+            let mut simulator = computed(&s);
+            let read = simulator
+                .resist(window, CONTOUR_STEP_NM)
+                .expect("a valid request")
+                .expect("an image is held");
+            let amplitude = b * gain(sigma, pitch, 1.0);
+            let expected = crossings(&[(RESIST_THRESHOLD - a) / amplitude], pitch, window);
+            let error = straight_edge_error(&read.contours, &expected, |x| {
+                a + amplitude * (TAU * x / pitch).cos() <= RESIST_THRESHOLD
+            });
+            println!("P {pitch} CD {cd} sigma {sigma}: {error:.3e} nm");
+            worst = worst.max(error);
+        }
+    }
+    summary::record(Entry::at_most(
+        "resist_contour_end_to_end_nm",
+        REQ,
+        "max |contour x - two-beam closed form| from mask through imaging, P 90 to 140 nm, nm",
+        worst,
+        CONTOUR_END_TO_END_NM,
+        "마스크 → Abbe → 확산 → 컨투어. 차이는 광원 구적 오차 ÷ 에지의 기울기다",
+    ));
+    assert!(worst <= CONTOUR_END_TO_END_NM, "{worst:.2e} nm");
+}
+
+#[test]
+fn preset_isolated_contours_are_read_in_the_validated_window_c17() {
+    // The validated range of an isolated image is +-600 nm (C-10, D-40).
+    for preset in [PresetId::IsoLine, PresetId::LineEnd, PresetId::LShape] {
+        let mut simulator = computed(&Scenario::of(preset));
+        let roi = square_window(ROI_HALF_NM);
+        assert_eq!(read_of(&mut simulator).contours.window, roi, "{preset:?}");
+        // The whole tile can be read too.
+        let tile = square_window(2048.0);
+        let whole = simulator
+            .resist(tile, CONTOUR_STEP_NM)
+            .expect("a valid request")
+            .expect("an image is held");
+        assert_eq!(whole.contours.window, tile);
+        assert_eq!(whole.contours.state, ResistState::Patterned, "{preset:?}");
+    }
+}
+
+#[test]
+fn preset_preview_and_final_share_the_contour_grid_c17() {
+    for preset in PRESETS {
+        let step = |quality| {
+            let mut simulator = Simulator::new();
+            simulator
+                .compute(&Scenario::of(preset), quality)
+                .expect("valid");
+            read_of(&mut simulator).contours.step_nm
+        };
+        let (preview, last) = (step(Quality::Preview), step(Quality::Final));
+        assert_eq!(preview.to_bits(), last.to_bits(), "{preset:?}");
+        assert!(last <= CONTOUR_STEP_NM, "{preset:?} {last}");
     }
 }
