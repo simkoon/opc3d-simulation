@@ -1,0 +1,33 @@
+// 장면의 점을 장면 상자의 CSS px로 옮긴다. DOM 라벨의 자리에 쓴다(D-37).
+
+import { type Camera, Vector3 } from "three";
+
+export interface Projected {
+  /** 왼쪽 위가 원점인 CSS px */
+  x: number;
+  y: number;
+  /** 카메라 앞에 있다. 상자 안인지는 쓰는 쪽이 본다. */
+  visible: boolean;
+}
+
+/**
+ * `camera`의 `matrixWorld`는 최신이어야 한다. `point`는 바꾸지 않는다. 프레임마다 부르는 쪽은
+ * `scratch`를 넘겨 벡터를 만들지 않게 한다.
+ */
+export function projectPoint(
+  point: Vector3,
+  camera: Camera,
+  width: number,
+  height: number,
+  scratch: Vector3 = new Vector3(),
+): Projected {
+  scratch.copy(point).applyMatrix4(camera.matrixWorldInverse);
+  // 카메라는 -z를 본다.
+  const visible = scratch.z < 0;
+  scratch.applyMatrix4(camera.projectionMatrix);
+  return {
+    x: ((scratch.x + 1) / 2) * width,
+    y: ((1 - scratch.y) / 2) * height,
+    visible,
+  };
+}
