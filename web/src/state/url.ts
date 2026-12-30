@@ -12,9 +12,14 @@
 //   diff   레지스트의 확산 길이(nm)
 //   cut    컷라인. h:<y nm>(가로선) 또는 v:<x nm>(세로선)
 //   view   표시 영역. roi 또는 full
+//   screen 화면. 3d 또는 2d. 2D일 때만 적는다
+//   at     3D에서 보는 곳(viewState.ts의 STATIONS). overview가 아닐 때만 적는다
+//   show   인쇄 패턴의 표시. light 또는 resist. resist일 때만 적는다
+//   sec    단면. 0 또는 1. 켜졌을 때만 sec=1을 적는다
 //
 // 버전은 기존 키의 뜻이 바뀔 때만 올린다. 새 키를 더할 때는 올리지 않고, "없으면 지금까지의 동작"이
-// 되게 정한다.
+// 되게 정한다. screen은 예외다. 없으면 3D이고, screen 없는 옛 링크도 3D로 연다(D-29). screen은 고정
+// 목록이고 계산에 들어가지 않으므로 링크의 나머지를 읽을 수 없어도(unreadable, newer) 읽는다.
 //
 // 주소는 믿을 수 없는 입력이다. 이름은 카탈로그와 대조해 카탈로그의 글자를 쓰고, 숫자는 읽기만 한다.
 // 값의 옳고 그름은 코어의 validate가 판정한다(D-07). 광원점 수, 격자, 계산 등급은 싣지 않는다.
@@ -33,6 +38,14 @@ import type {
   Scenario,
 } from "../compute/types";
 import type { ViewMode } from "../render/view";
+import {
+  DEFAULT_VIEW,
+  SCREENS,
+  type Screen,
+  SHOWS,
+  STATIONS,
+  type ViewState,
+} from "./viewState";
 
 export const URL_VERSION = 1;
 /** 이보다 긴 글자는 읽지 않는다(T-02-20). */
@@ -52,11 +65,12 @@ export interface UrlState {
   /** null이면 프리셋의 처음 자리다. */
   cutline: CutPosition | null;
   viewMode: ViewMode;
+  view: ViewState;
 }
 
 /**
  * none은 아는 키가 하나도 없는 주소, ignored는 일부를 빼고 읽은 주소다. 추적용 키는 빼도 ignored가
- * 아니다. unreadable과 newer의 상태는 기본값이다.
+ * 아니다. unreadable과 newer의 상태는 view.screen 말고는 기본값이다.
  */
 export type LinkStatus = "none" | "ok" | "ignored" | "unreadable" | "newer";
 
@@ -91,6 +105,10 @@ const KNOWN_KEYS = new Set([
   "src",
   "cut",
   "view",
+  "screen",
+  "at",
+  "show",
+  "sec",
   ...Object.values(CONTROL_KEYS),
 ]);
 
@@ -127,7 +145,23 @@ const defaultState = (catalog: UrlCatalog): UrlState => ({
   scenario: { preset: catalog.presets[0]?.id ?? "dense_ls" },
   cutline: null,
   viewMode: "roi",
+  view: { ...DEFAULT_VIEW },
 });
+
+/** 고정 목록의 값이면 그 값, 아니면 undefined. 주소의 글자가 상태에 그대로 들어가지 않는다. */
+const listed = <T extends string>(
+  list: readonly T[],
+  text: string | null | undefined,
+): T | undefined => list.find((value) => value === text);
+
+/**
+ * 카탈로그가 필요 없는 screen만 읽는다. 엔진이 준비되기 전에 어느 화면인지 알아야 2D 링크가 3D 코드를
+ * 받지 않는다. 읽을 수 없으면 null이다.
+ */
+export function readScreen(search: string): Screen | null {
+  if (search.length > URL_MAX_LENGTH) return null;
+  return listed(SCREENS, new URLSearchParams(search).get("screen")) ?? null;
+}
 
 function readCut(text: string): CutPosition | null {
   const match = /^([hv]):(.*)$/.exec(text);
@@ -141,11 +175,12 @@ function readCut(text: string): CutPosition | null {
 }
 
 export function readUrl(search: string, catalog: UrlCatalog): LinkRead {
-  const rejected = (status: LinkStatus): LinkRead => ({
-    state: defaultState(catalog),
-    status,
-    extra: [],
-  });
+  const screen = readScreen(search) ?? DEFAULT_VIEW.screen;
+  const rejected = (status: LinkStatus): LinkRead => {
+    const state = defaultState(catalog);
+    state.view.screen = screen;
+    return { state, status, extra: [] };
+  };
   if (search.length > URL_MAX_LENGTH) return rejected("unreadable");
 
   const known = new Map<string, string>();
@@ -201,6 +236,25 @@ export function readUrl(search: string, catalog: UrlCatalog): LinkRead {
   if (view === "roi" || view === "full") state.viewMode = view;
   else if (view !== undefined) dropped = true;
 
+  /** 고정 목록의 키 하나. 없으면 기본값이고, 모르는 값이면 기본값을 쓰고 뺐다고 알린다. */
+  const pick = <T extends string>(
+    key: string,
+    list: readonly T[],
+    fallback: T,
+  ): T => {
+    const text = known.get(key);
+    if (text === undefined) return fallback;
+    const value = listed(list, text);
+    if (value === undefined) dropped = true;
+    return value ?? fallback;
+  };
+  state.view = {
+    screen: pick("screen", SCREENS, DEFAULT_VIEW.screen),
+    at: pick("at", STATIONS, DEFAULT_VIEW.at),
+    show: pick("show", SHOWS, DEFAULT_VIEW.show),
+    section: pick("sec", ["0", "1"], "0") === "1",
+  };
+
   return { state, status: dropped ? "ignored" : "ok", extra };
 }
 
@@ -213,7 +267,7 @@ export function writeUrl(
   catalog: UrlCatalog,
   extra: readonly [string, string][],
 ): string {
-  const { scenario, cutline, viewMode } = state;
+  const { scenario, cutline, viewMode, view } = state;
   const preset: PresetId = scenario.preset;
   const shape = scenario.optics?.shape ?? catalog.optics.default_shape;
   const pairs: [string, string][] = [
@@ -246,6 +300,11 @@ export function writeUrl(
     pairs.push(["cut", `${axis}:${cutline.position_nm}`]);
   }
   pairs.push(["view", viewMode]);
+  // 보기 키는 기본값이 아닌 것만 적는다.
+  if (view.screen !== DEFAULT_VIEW.screen) pairs.push(["screen", view.screen]);
+  if (view.at !== DEFAULT_VIEW.at) pairs.push(["at", view.at]);
+  if (view.show !== DEFAULT_VIEW.show) pairs.push(["show", view.show]);
+  if (view.section) pairs.push(["sec", "1"]);
 
   // ":"는 쿼리에 그대로 쓸 수 있다. cut의 값이 읽히게 남긴다.
   const text = (list: [string, string][]) =>

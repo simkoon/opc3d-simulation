@@ -31,7 +31,14 @@ import type {
 import { clampCut, cutRange } from "../render/cutline";
 import { type Cursor, cursorInView } from "../render/sample";
 import { computeView, type View, type ViewMode } from "../render/view";
-import { type LinkRead, readUrl } from "../state/url";
+import { type LinkRead, readScreen, readUrl } from "../state/url";
+import {
+  DEFAULT_VIEW,
+  type Screen,
+  type Show,
+  type Station,
+  type ViewState,
+} from "../state/viewState";
 
 export type SimStatus =
   | "engine-loading"
@@ -111,6 +118,13 @@ interface SimState {
   violations: Violation[];
   fatalMessage: string | null;
   resultVersion: number;
+  // 무엇을 어떻게 보는가(화면, 보는 곳, 표시, 단면). 계산을 청하지 않는다.
+  view: ViewState;
+  setScreen: (screen: Screen) => void;
+  /** 보는 곳을 옮긴다. show를 주지 않으면 지금 표시를 둔다. */
+  goTo: (at: Station, show?: Show) => void;
+  setShow: (show: Show) => void;
+  setSection: (on: boolean) => void;
   // 표시 영역(관심 영역/전체). 프리셋과 치수가 바뀌어도 유지하고, 반폭과 중심만 새 meta로 다시 계산한다.
   viewMode: ViewMode;
   setViewMode: (mode: ViewMode) => void;
@@ -181,6 +195,7 @@ const initialState = {
   fatalMessage: null,
   resultVersion: 0,
   viewMode: "roi" as ViewMode,
+  view: DEFAULT_VIEW as ViewState,
   cutline: null as CutPosition | null,
   cutVersion: 0,
   resistVersion: 0,
@@ -431,6 +446,17 @@ function cutInView(
   return keepCut(cut, clampCut(cut, computeView(viewMode, meta)));
 }
 
+/** 바뀌는 것이 없으면 같은 객체다. */
+function viewWith(view: ViewState, next: Partial<ViewState>): ViewState {
+  const merged = { ...view, ...next };
+  return merged.screen === view.screen &&
+    merged.at === view.at &&
+    merged.show === view.show &&
+    merged.section === view.section
+    ? view
+    : merged;
+}
+
 /** 가진 표본이 지금의 방향, 위치, 표시 영역의 것인가 */
 function cutIsDrawn(state: SimState): boolean {
   const { cutline, meta, viewMode } = state;
@@ -454,6 +480,12 @@ function firstCut(
 
 export const useSimStore = create<SimState>()((set, get) => ({
   ...initialState,
+  setScreen: (screen) => set((s) => ({ view: viewWith(s.view, { screen }) })),
+  goTo: (at, show) =>
+    set((s) => ({ view: viewWith(s.view, { at, show: show ?? s.view.show }) })),
+  setShow: (show) => set((s) => ({ view: viewWith(s.view, { show }) })),
+  setSection: (section) =>
+    set((s) => ({ view: viewWith(s.view, { section }) })),
   // 표시 영역이 바뀌면 커서가 새 영역 밖에 놓일 수 있어 지운다. 컷라인은 끝으로 당긴다.
   setViewMode: (viewMode) =>
     set((s) => ({
@@ -722,6 +754,11 @@ function start(
   const before = useSimStore.getState();
   const scenario = restored ? link.state.scenario : before.scenario;
   const viewMode = restored ? link.state.viewMode : before.viewMode;
+  // screen은 startEngine이 주소에서 이미 읽었고, 그 뒤에는 사용자만 바꾼다. 그래서 링크가 되돌리지
+  // 않는다. 읽을 수 없었던 링크에서 나머지 보기 상태는 지금 것(기본값)이 남는다.
+  const view = restored
+    ? { ...link.state.view, screen: before.view.screen }
+    : before.view;
   // 사용자나 링크가 정한 컷라인
   const chosen = restored ? link.state.cutline : before.cutline;
   const cutline = chosen ?? firstCut(catalog, scenario.preset);
@@ -731,6 +768,7 @@ function start(
     resistInfo,
     scenario,
     viewMode,
+    view,
     cutline,
     linkNotice:
       link.status === "ok" || link.status === "none" ? null : link.status,
@@ -857,6 +895,9 @@ export function startEngine(
 ): ComputeClient {
   if (client) return client;
   linkSearch = search;
+  // 화면은 카탈로그를 기다리지 않는다. 2D 링크가 3D 코드를 받지 않게 지금 정한다.
+  const screen = readScreen(search);
+  if (screen) useSimStore.getState().setScreen(screen);
   const c = new ComputeClient(factory);
   client = c;
   c.subscribe(onClientEvent);

@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { ko } from "../src/i18n/ko";
+import { openAnalysis } from "./open";
 
 // 읽기값, 키보드 읽기 커서, 기준점, 조건 패널, 반응형 배치의 e2e(APP-05, IMG-03). 값을 바꾼 뒤에는
 // 글자가 바뀔 때까지 기다린다(고정 sleep 없음).
@@ -18,7 +19,7 @@ test.beforeEach(async ({ page }) => {
     if (msg.type() === "error") consoleErrors.push(msg.text());
   });
   page.on("pageerror", (err) => consoleErrors.push(String(err)));
-  await page.goto("./");
+  await openAnalysis(page, "./");
   await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
 });
 

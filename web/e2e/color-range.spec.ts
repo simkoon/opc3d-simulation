@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { ko } from "../src/i18n/ko";
 import { AERIAL_DISPLAY_MAX } from "../src/render/lut";
+import { openAnalysis } from "./open";
 
 // 색 범위를 넘는 강도의 표시(P-01, D-02, D-25). 색 범위는 바꾸지 않고 범례, 통계, 그래프가 넘었다는
 // 것을 함께 말한다. 넘는 조건과 넘지 않는 조건을 모두 본다(T-02-16). 히트맵의 색 번호는
@@ -16,7 +17,7 @@ test.beforeEach(async ({ page }) => {
     if (msg.type() === "error") consoleErrors.push(msg.text());
   });
   page.on("pageerror", (err) => consoleErrors.push(String(err)));
-  await page.goto("./");
+  await openAnalysis(page, "./");
   await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
 });
 

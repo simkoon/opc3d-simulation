@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { ko } from "../src/i18n/ko";
 import { hold, installHold, release } from "./hold";
+import { analysis, openAnalysis } from "./open";
 
 // 링크 공유의 e2e(APP-03): 주소창 동기화, 새 탭과 새로고침의 복원, 링크 복사, 잘못된 링크의 알림.
 // 고정 sleep을 쓰지 않는다.
@@ -49,7 +50,7 @@ const param = (page: Page, key: string) =>
 
 /** 결과가 그려질 때까지 연다. */
 async function open(page: Page, search = "") {
-  await page.goto(`./${search}`);
+  await openAnalysis(page, `./${search}`);
   await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
   await expect(chip(page)).toHaveAttribute("data-quality", "final");
 }
@@ -172,6 +173,7 @@ test("(1) 복사한 주소를 새 탭에서 열면 같은 화면이다", async (
     diff: "5",
     cut: "v:-130",
     view: "full",
+    screen: "2d",
   });
 
   const other = await context.newPage();
@@ -289,14 +291,16 @@ test.describe("잘못된 링크", () => {
       await expect(notice(page).getByRole("status")).toHaveText(ko[key]);
       expect(await statTexts(page)).toEqual(want);
       expect(await writes(page)).toEqual([]);
-      expect(new URL(page.url()).search).toBe(search);
+      // 연 주소는 2D 도우미를 거친 것이다.
+      const opened = new URL(analysis(`./${search}`), page.url()).search;
+      expect(new URL(page.url()).search).toBe(opened);
       await expectAlive(page);
       // 새로고침해도 같은 안내다.
       await page.reload();
       await expect(notice(page)).toContainText(ko[key]);
       await commit(page, "control-cd-input", "70");
       // 링크에도 cd=70이 있어 그 값으로는 기다릴 수 없다. 주소가 다시 쓰이기를 기다린다.
-      await expect.poll(() => new URL(page.url()).search).not.toBe(search);
+      await expect.poll(() => new URL(page.url()).search).not.toBe(opened);
       expect(param(page, "v")).toBe("1");
       expect(param(page, "p")).toBe("dense_ls");
       expect(param(page, "cd")).toBe("70");
@@ -310,7 +314,7 @@ test.describe("잘못된 링크", () => {
   test("(6) 범위 밖 값: 고치지 않고 계산되지 않음과 이유를 보인다", async ({
     page,
   }) => {
-    await page.goto("./?v=1&p=dense_ls&na=2");
+    await openAnalysis(page, "./?v=1&p=dense_ls&na=2");
     await expect(notice(page)).toContainText(ko["link.invalid"]);
     await expect(page.getByTestId("control-na-input")).toHaveValue("2.00");
     await expect(page.getByTestId("control-na-error")).toBeVisible();
@@ -330,7 +334,7 @@ test.describe("잘못된 링크", () => {
     page,
   }) => {
     const want = await defaultStats(page);
-    await page.goto("./?p=l_shape&na=2&cut=v:10&view=full");
+    await openAnalysis(page, "./?p=l_shape&na=2&cut=v:10&view=full");
     await expect(notice(page)).toContainText(ko["link.invalid"]);
     const button = page.getByTestId("link-open-default");
     await expect(button).toHaveText(ko["link.open_default"]);
@@ -350,7 +354,7 @@ test.describe("잘못된 링크", () => {
     page,
   }) => {
     const title = page.locator("#preset-title");
-    await page.goto("./?p=nope");
+    await openAnalysis(page, "./?p=nope");
     await expect(notice(page)).toBeVisible();
     await page.getByRole("button", { name: ko["notice.close"] }).focus();
     await page.keyboard.press("Enter");
@@ -360,7 +364,7 @@ test.describe("잘못된 링크", () => {
     await page.keyboard.press("Tab");
     await expect(page.getByTestId("preset-radio-dense_ls")).toBeFocused();
 
-    await page.goto("./?na=2");
+    await openAnalysis(page, "./?na=2");
     const button = page.getByTestId("link-open-default");
     await expect(button).toBeVisible();
     await button.focus();
@@ -372,7 +376,7 @@ test.describe("잘못된 링크", () => {
   test("(7c) 알림의 버튼에 포커스가 없었으면 옮기지 않는다", async ({
     page,
   }) => {
-    await page.goto("./?p=nope");
+    await openAnalysis(page, "./?p=nope");
     await expect(notice(page)).toBeVisible();
     const input = page.getByTestId("control-cd-input");
     await input.focus();
@@ -439,7 +443,7 @@ test.describe("잘못된 링크", () => {
       `?cut=${value}&view=${value}`,
       `?cd=60&${value}=${value}`,
     ]) {
-      await page.goto(`./${search}`);
+      await openAnalysis(page, `./${search}`);
       await expect(notice(page), search).toBeVisible();
       // cd가 태그인 링크만 계산되지 않는다.
       await expect(chip(page)).toHaveText(
@@ -645,7 +649,7 @@ test.describe("터치 390px", () => {
     await page.addInitScript(() => {
       navigator.clipboard.writeText = () => Promise.reject(new Error("denied"));
     });
-    await page.goto("./?na=2");
+    await openAnalysis(page, "./?na=2");
     await expect(notice(page)).toContainText(ko["link.invalid"]);
     for (const target of [
       copyButton(page),
@@ -654,7 +658,7 @@ test.describe("터치 390px", () => {
     ]) {
       expect((await target.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     }
-    await page.goto("./");
+    await openAnalysis(page, "./");
     await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
     await copyButton(page).click();
     const box = await fallback(page).boundingBox();

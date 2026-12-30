@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { ko } from "../src/i18n/ko";
+import { openAnalysis } from "./open";
 
 // 슬라이더를 끄는 동안의 e2e(APP-02, T-01-34). 결과가 따라오고, 워커에는 계산이 하나만 나가 있고,
 // 손을 뗀 뒤의 값은 마지막으로 고른 값의 것이어야 한다. 느린 패턴은 끄는 동안 미리보기이고 놓으면
@@ -88,7 +89,7 @@ test.beforeEach(async ({ page }) => {
       }
     };
   }, REPLY_DELAY_FRAMES);
-  await page.goto("./");
+  await openAnalysis(page, "./");
   await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
   await selectPreset(page, "l_shape");
 });

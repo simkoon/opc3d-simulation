@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { ko } from "../src/i18n/ko";
 import { hold, installHold, release } from "./hold";
+import { openAnalysis } from "./open";
 
 // 컷라인 그래프와 임계선의 e2e(성공 기준 2와 4의 그래프). 값을 바꾼 뒤에는 화면의 글자나 속성이
 // 바뀔 때까지 기다린다(고정 sleep 없음).
@@ -13,7 +14,7 @@ test.beforeEach(async ({ page }) => {
     if (msg.type() === "error") consoleErrors.push(msg.text());
   });
   page.on("pageerror", (err) => consoleErrors.push(String(err)));
-  await page.goto("./");
+  await openAnalysis(page, "./");
   await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
 });
 

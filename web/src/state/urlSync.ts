@@ -14,11 +14,11 @@ export function linkQuery(
   state: State,
   extra: readonly [string, string][],
 ): string | null {
-  const { catalog, opticsInfo, resistInfo, scenario, cutline, viewMode } =
+  const { catalog, opticsInfo, resistInfo, scenario, cutline, viewMode, view } =
     state;
   if (!catalog || !opticsInfo || !resistInfo) return null;
   return writeUrl(
-    { scenario, cutline, viewMode },
+    { scenario, cutline, viewMode, view },
     {
       presets: catalog,
       optics: opticsInfo,
@@ -101,9 +101,12 @@ export function startUrlSync(
 ): { flush: () => void; stop: () => void } {
   const writer = createUrlWriter(replace, now);
   // 다른 구독자가 상태를 더 바꿨을 수 있어 받은 인자가 아니라 지금 상태를 읽는다.
-  const unsubscribe = useSimStore.subscribe(() => {
+  const unsubscribe = useSimStore.subscribe((s, prev) => {
     const query = writableQuery(useSimStore.getState());
-    if (query !== null) writer.write(query);
+    if (query === null) return;
+    writer.write(query);
+    // 화면과 보는 곳은 누른 즉시 주소에 있어야 한다. 누를 때만 바뀌어 간격을 둘 까닭이 없다.
+    if (s.view !== prev.view) writer.flush();
   });
   return {
     flush: writer.flush,

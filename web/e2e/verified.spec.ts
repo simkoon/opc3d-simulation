@@ -1,17 +1,18 @@
 import { expect, test } from "@playwright/test";
+import { openAnalysis } from "./open";
 
 // 헤더의 "검증됨" 표시와 검증 근거 링크(D-18).
 // 링크의 주소는 빌드 시점에 정해진다(VITE_VERIFICATION_DOC_URL, GITHUB_REPOSITORY, git origin 순서).
 
 test("(1) 헤더에 검증됨 표시가 있다", async ({ page }) => {
-  await page.goto("./");
+  await openAnalysis(page, "./");
   await expect(page.getByTestId("verified-badge")).toHaveText("검증됨");
 });
 
 test("(2) 검증 근거 링크가 https 주소로 README의 validation 앵커를 가리킨다", async ({
   page,
 }) => {
-  await page.goto("./");
+  await openAnalysis(page, "./");
   const link = page.getByTestId("verified-link");
   await expect(
     link,
@@ -26,7 +27,7 @@ test("(2) 검증 근거 링크가 https 주소로 README의 validation 앵커를
 test("(3) 링크는 새 탭으로 열리고 noopener가 있으며 스크린 리더용 안내가 붙는다", async ({
   page,
 }) => {
-  await page.goto("./");
+  await openAnalysis(page, "./");
   const link = page.getByTestId("verified-link");
   await expect(link).toHaveAttribute("target", "_blank");
   expect(await link.getAttribute("rel")).toContain("noopener");
@@ -34,7 +35,7 @@ test("(3) 링크는 새 탭으로 열리고 noopener가 있으며 스크린 리�
 });
 
 test("(4) 표시에 포커스하면 툴팁 문구가 보인다", async ({ page }) => {
-  await page.goto("./");
+  await openAnalysis(page, "./");
   await page.getByTestId("verified-badge").focus();
   await expect(page.getByRole("tooltip").first()).toContainText(
     "해석해와 OPC Studio 기준 데이터로 결상 계산을 자동 검증합니다.",
@@ -46,7 +47,7 @@ test("(4) 표시에 포커스하면 툴팁 문구가 보인다", async ({ page }
 });
 
 test("(5) 앱 안에는 검증 표가 없다", async ({ page }) => {
-  await page.goto("./");
+  await openAnalysis(page, "./");
   // 첫 계산이 끝난 화면에서 본다.
   await expect(page.getByTestId("plot-aerial").locator("canvas")).toBeVisible();
   await expect(page.locator("table")).toHaveCount(0);
@@ -58,7 +59,7 @@ test("(6) 콘솔에 error가 없다", async ({ page }) => {
     if (msg.type() === "error") errors.push(msg.text());
   });
   page.on("pageerror", (err) => errors.push(String(err)));
-  await page.goto("./");
+  await openAnalysis(page, "./");
   await expect(page.getByTestId("verified-badge")).toBeVisible();
   await expect(page.getByTestId("plot-aerial").locator("canvas")).toBeVisible();
   expect(errors).toEqual([]);
@@ -67,7 +68,7 @@ test("(6) 콘솔에 error가 없다", async ({ page }) => {
 test("(7) 범례의 상한이 함께 배포되는 검증 요약의 스캔 최댓값보다 크다", async ({
   page,
 }) => {
-  await page.goto("./");
+  await openAnalysis(page, "./");
   // 앱과 같은 기준 주소 아래의 요약 파일. README의 표가 가리키는 값과 같은 파일이다.
   const response = await page.request.get("./validation/summary.json");
   expect(response.status()).toBe(200);
@@ -87,7 +88,7 @@ test("(7) 범례의 상한이 함께 배포되는 검증 요약의 스캔 최댓
 test("(8) 조건 패널은 광학에서 바꿀 수 있다고 말하고 입력이 없다", async ({
   page,
 }) => {
-  await page.goto("./");
+  await openAnalysis(page, "./");
   const panel = page.getByTestId("conditions-panel");
   await expect(panel).toContainText('"광학"에서 바꿀 수 있습니다.');
   await expect(panel.locator("input, button, [role='slider']")).toHaveCount(0);

@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { ko } from "../src/i18n/ko";
+import { openAnalysis } from "./open";
 
 // 촘촘한 컨트롤과 1280 x 720 배치의 e2e(UX-01, UX-02, UX-03). Desktop Chrome은 1280 x 720이고
 // pointer: fine이다. 터치는 hasTouch와 isMobile로 만든다. 고정 sleep을 쓰지 않는다.
@@ -34,7 +35,7 @@ test.beforeEach(async ({ page }) => {
       send.apply(this, args as Parameters<typeof send>);
     };
   });
-  await page.goto("./");
+  await openAnalysis(page, "./");
   await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
 });
 

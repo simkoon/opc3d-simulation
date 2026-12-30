@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { ko } from "../src/i18n/ko";
+import { openAnalysis } from "./open";
 
 // 공정 단계 띠의 e2e(D-25, UX-01, UX-02): 순서, 값, 누르면 가는 곳, 지금 보는 단계. 값은 마지막으로
 // 그려진 결과의 것이라 값을 바꾼 뒤에는 칸의 글자가 바뀔 때까지 기다린다(고정 sleep 없음).
@@ -14,7 +15,7 @@ test.beforeEach(async ({ page }) => {
     if (msg.type() === "error") consoleErrors.push(msg.text());
   });
   page.on("pageerror", (err) => consoleErrors.push(String(err)));
-  await page.goto("./");
+  await openAnalysis(page, "./");
   await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
 });
 

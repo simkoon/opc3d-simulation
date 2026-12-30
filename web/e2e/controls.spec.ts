@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { openAnalysis } from "./open";
 
 // 치수 컨트롤과 "계산되지 않음" 표시의 e2e(성공 기준 2, 4). 각 단계는 값을 확정한 뒤
 // 통계 글자가 바뀌거나 배지가 나타날 때까지 기다린다(고정 sleep 없음).
@@ -13,7 +14,7 @@ test.beforeEach(async ({ page }) => {
     if (msg.type() === "error") consoleErrors.push(msg.text());
   });
   page.on("pageerror", (err) => consoleErrors.push(String(err)));
-  await page.goto("./");
+  await openAnalysis(page, "./");
   // 첫 유효 결과가 와서 통계가 채워질 때까지 기다린다.
   await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
 });

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openAnalysis } from "./open";
 
 // 행복 경로 스모크. Plan 01에서는 의도적으로 실패(RED)한다:
 // app-title과 aerial 히트맵은 Plan 02/03이 만든다.
@@ -25,7 +26,7 @@ test("행복 경로: 기본 프리셋의 aerial image 히트맵과 중심 세기
     }
   });
 
-  await page.goto("./");
+  await openAnalysis(page, "./");
 
   // (a) 제목
   await expect(page.getByTestId("app-title")).toBeVisible();

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { ko } from "../src/i18n/ko";
+import { openAnalysis } from "./open";
 
 // 프리셋 5종과 마스크 패널의 e2e(PHYS-02, 성공 기준 1과 2). 값을 확정한 뒤에는 통계 글자가
 // 바뀔 때까지 기다린다(고정 sleep 없음).
@@ -36,7 +37,7 @@ test.beforeEach(async ({ page }) => {
     if (msg.type() === "error") consoleErrors.push(msg.text());
   });
   page.on("pageerror", (err) => consoleErrors.push(String(err)));
-  await page.goto("./");
+  await openAnalysis(page, "./");
   await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
 });
 

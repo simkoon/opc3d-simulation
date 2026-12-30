@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { openAnalysis } from "./open";
 
 // 엔진을 불러오지 못한 방문자의 화면과 복구. 요청을 일부러 막으므로 다른 스펙의
 // "콘솔에 error가 없다" 검사는 두지 않는다(막힌 요청이 콘솔 오류를 낸다). 화면 상태만 확인한다.
@@ -13,7 +14,7 @@ async function openBlocked(page: Page, pattern: string): Promise<() => number> {
     blocked += 1;
     return route.abort();
   });
-  await page.goto("./");
+  await openAnalysis(page, "./");
   return () => blocked;
 }
 
@@ -102,7 +103,7 @@ test("(4) 계산 중 오류 화면에도 다시 불러오기 버튼이 있고, �
       }
     };
   });
-  await page.goto("./");
+  await openAnalysis(page, "./");
   await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
 
   await crashWorker(page, 0);

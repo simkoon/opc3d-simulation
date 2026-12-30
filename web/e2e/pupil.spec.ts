@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { ko } from "../src/i18n/ko";
+import { openAnalysis } from "./open";
 
 // 퓨필 뷰의 e2e(IMG-05, IMG-01, IMG-02, D-24). 값을 바꾼 뒤에는 화면의 글자나 속성이 바뀔 때까지
 // 기다린다(고정 sleep 없음). 통과 비율의 정확도는 코어의 orders 테스트가 닫힌 식으로 본다.
@@ -12,7 +13,7 @@ test.beforeEach(async ({ page }) => {
     if (msg.type() === "error") consoleErrors.push(msg.text());
   });
   page.on("pageerror", (err) => consoleErrors.push(String(err)));
-  await page.goto("./");
+  await openAnalysis(page, "./");
   await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
 });
 
@@ -347,7 +348,7 @@ async function measureSource(page: Page, source: Source) {
     na: String(na),
   });
   if (RING_SHAPES[shape]) query.set("pole", String(pole));
-  await page.goto(`./?${query}`);
+  await openAnalysis(page, `./?${query}`);
   await expect(page.getByTestId("rail-aerial")).toContainText(/\d\.\d{4}/);
   await expect(view(page).getByTestId("pupil-source").first()).toBeAttached();
 

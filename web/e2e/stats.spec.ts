@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { openAnalysis } from "./open";
 
 // 통계 세 칸의 순서(최소 <= 패턴 중심 <= 최대)를 실행 중인 앱에서 읽어 확인한다
 // (docs/CONVENTIONS.md C-13). 칸의 글자는 소수 4자리다. 반올림은 단조라서 실수에서
@@ -21,7 +22,7 @@ test.beforeEach(async ({ page }) => {
     if (msg.type() === "error") consoleErrors.push(msg.text());
   });
   page.on("pageerror", (err) => consoleErrors.push(String(err)));
-  await page.goto("./");
+  await openAnalysis(page, "./");
   await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
 });
 

@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { ko } from "../src/i18n/ko";
+import { openAnalysis } from "./open";
 
 // 광학 컨트롤의 e2e(IMG-02, D-24). 값을 확정한 뒤에는 통계 글자나 칸의 글자가 바뀔 때까지
 // 기다린다(고정 sleep 없음).
@@ -14,7 +15,7 @@ test.beforeEach(async ({ page }) => {
     if (msg.type() === "error") consoleErrors.push(msg.text());
   });
   page.on("pageerror", (err) => consoleErrors.push(String(err)));
-  await page.goto("./");
+  await openAnalysis(page, "./");
   await expect(page.getByTestId("control-na-input")).toBeVisible();
   await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
 });
@@ -226,7 +227,8 @@ test("(8a) 두 시그마의 차는 한 칸(0.01)까지 받아들이고, 링크�
   await expect(page.getByTestId("control-sigma_in-error")).toHaveCount(0);
   await expect(page.getByTestId("badge-not-computed")).toHaveCount(0);
 
-  await page.goto(
+  await openAnalysis(
+    page,
     "./?v=1&p=iso_line&cd=60&src=annular&sin=0.89&sout=0.895&na=1.35&z=0&dose=1&view=roi",
   );
   await expect(page.getByTestId("control-sigma_in-error")).toContainText(

@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { ko } from "../src/i18n/ko";
+import { openAnalysis } from "./open";
 
 // 2D 화면의 타깃 점선과 인쇄 컨투어의 e2e(RES-01, 성공 기준 3). 컨투어의 위치가 맞는지는 코어의
 // 해석해 시험이 본다. 여기서는 화면까지 이어져 있고 값을 따라 움직이는지를 본다. 값을 바꾼 뒤에는
@@ -24,7 +25,7 @@ test.afterEach(() => {
 });
 
 async function open(page: Page, search = "") {
-  await page.goto(`./${search}`);
+  await openAnalysis(page, `./${search}`);
   await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
 }
 
@@ -153,7 +154,7 @@ test("(6) 계산할 수 없는 값에서는 옛 컨투어를 지금 결과처럼
   page,
 }) => {
   // 처음부터 계산할 수 없으면 그릴 것이 없다.
-  await page.goto("./?na=2");
+  await openAnalysis(page, "./?na=2");
   await expect(page.getByTestId("control-na-error")).toBeVisible();
   await expect(page.getByTestId("contour-aerial")).toHaveCount(0);
   await expect(page.getByTestId("target-aerial")).toHaveCount(0);
@@ -243,7 +244,7 @@ test("(8) 확산 길이는 주소의 diff에 실리고, 다시 열면 그대로�
 test("(9) 범위 밖의 확산 길이 링크는 알리고 계산하지 않는다", async ({
   page,
 }) => {
-  await page.goto("./?diff=999");
+  await openAnalysis(page, "./?diff=999");
   await expect(page.getByTestId("link-notice")).toContainText(
     ko["link.invalid"],
   );

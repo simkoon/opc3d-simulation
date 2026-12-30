@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { AERIAL_DISPLAY_MAX } from "../src/render/lut";
+import { openAnalysis } from "./open";
 
 // nm 축, 스케일 바, 범례, 표시 영역의 e2e(성공 기준 3, APP-05). 값을 바꾼 뒤에는 통계나 눈금 글자가
 // 바뀔 때까지 기다린다(고정 sleep 없음).
@@ -14,7 +15,7 @@ test.beforeEach(async ({ page }) => {
     if (msg.type() === "error") consoleErrors.push(msg.text());
   });
   page.on("pageerror", (err) => consoleErrors.push(String(err)));
-  await page.goto("./");
+  await openAnalysis(page, "./");
   await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
 });
 

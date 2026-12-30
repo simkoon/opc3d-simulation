@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { ko } from "../src/i18n/ko";
+import { openAnalysis } from "./open";
 
 // 접근성의 e2e(UX-03, 02-UI-SPEC "Accessibility Contract"): 탭 순서, 포커스 표시, 접근 가능한 이름,
 // 움직임 줄이기, 좁은 폭과 200% 확대, 강제 색, 언어와 알림 영역. 검사할 요소는 손으로 적지 않고
@@ -74,7 +75,7 @@ test.afterEach(() => {
 });
 
 async function open(page: Page, query = "") {
-  await page.goto(`./${query}`);
+  await openAnalysis(page, `./${query}`);
   await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
 }
 
@@ -244,7 +245,7 @@ test("(2) 쿼드러폴에서도 모든 조작에 닿고 포커스가 보이며 �
 test("(3) 링크 알림이 보이는 화면에서도 알림의 버튼에 닿고 포커스가 보인다", async ({
   page,
 }) => {
-  await page.goto("./?v=1&p=dense_ls&na=2");
+  await openAnalysis(page, "./?v=1&p=dense_ls&na=2");
   await expect(page.getByTestId("link-notice")).toBeVisible();
   await expect(page.getByTestId("control-na-input")).toHaveValue("2.00");
   await expectAllReachable(page);
@@ -326,7 +327,7 @@ test("(6) 모든 버튼, 입력, 슬라이더, 라디오에 접근 가능한 이
   await expectNames(page);
   await quadrupole(page);
   await expectNames(page);
-  await page.goto("./?v=1&p=dense_ls&na=2");
+  await openAnalysis(page, "./?v=1&p=dense_ls&na=2");
   await expect(page.getByTestId("link-notice")).toBeVisible();
   await expectNames(page);
 });
@@ -476,7 +477,7 @@ for (const [name, width, height] of [
       ratio: 1,
     });
     // 링크 알림 줄과 두 버튼
-    await page.goto("./?v=1&p=dense_ls&na=2");
+    await openAnalysis(page, "./?v=1&p=dense_ls&na=2");
     await expect(page.getByTestId("link-open-default")).toBeVisible();
     await expectFits(page, "링크 알림");
   });
