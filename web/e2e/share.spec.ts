@@ -127,6 +127,16 @@ async function changeEverything(page: Page) {
   await expect.poll(() => param(page, "view")).toBe("full");
   await expect.poll(() => param(page, "dose")).toBe("1.15");
   await expect.poll(() => param(page, "cut")).toBe("v:-130");
+  // 상태 칩은 계산의 것이라 뒤따르는 컷라인 읽기를 기다리지 않는다. 표시 영역을 바꾼 뒤의 답에는
+  // 새 창의 컨투어도 실려 조금 늦다. 그래프가 방금 놓은 선을 타일 전체로 그릴 때까지 기다린다. 옛
+  // 관심 영역의 표본은 전체 보기에서 가로 35%부터 시작한다.
+  await expect(page.getByTestId("plot-cutline")).toHaveAttribute(
+    "aria-label",
+    /x = −130 nm/,
+  );
+  await expect(
+    page.getByTestId("cutline-curve").locator("polyline").first(),
+  ).toHaveAttribute("points", /^0,/);
 }
 
 /** 링크 복사를 눌러 클립보드의 글자를 읽는다. */
