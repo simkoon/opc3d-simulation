@@ -515,4 +515,17 @@ mod tests {
         assert_eq!((held.solves, held.blurs), (2, 2));
         assert_ne!(full.contours, preview.contours);
     }
+
+    #[test]
+    fn resist_line_and_sample_blurred_share_the_blurred_coefficients_c16() {
+        let mut held = Simulator::new();
+        held.compute(&Scenario::of(PresetId::DenseLs), Quality::Final)
+            .unwrap();
+        held.sample_blurred(0.0, 0.0).unwrap();
+        held.resist_line(crate::Axis::X, 0.0, -240.0, 240.0)
+            .unwrap()
+            .unwrap();
+        contour_of(&mut held);
+        assert_eq!((held.solves, held.blurs), (1, 1));
+    }
 }

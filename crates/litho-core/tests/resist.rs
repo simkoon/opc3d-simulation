@@ -10,6 +10,8 @@
 //! * `property_*`: translation, symmetry, thin lines, the three states, the window
 //!   edges, random two-beam images and refused requests.
 //! * `read_*`: the contour read from the image that a `Simulator` holds.
+//! * `cut_*`: the resist on a cut line and the diffused intensity along it and at a point.
+//! * `limit_*`: the doses at which a window with no printed shape starts to have one.
 //!
 //! The default dense L/S 120/60 image is two-beam, `I = a + b·cos(2πx/120)`: only
 //! the 0th and the ±1st orders reach it. A cut at the mean `a` leaves a line of half
@@ -22,13 +24,14 @@
 mod support;
 
 use litho_core::presets::RESIST_THRESHOLD;
-use litho_core::resist::contour::extract;
+use litho_core::resist::contour::{extract, intervals};
 use litho_core::resist::{
-    CONTOUR_MAX_NODES_PER_AXIS, CONTOUR_STEP_NM, Contours, Polygon, ResistState, Window,
+    CONTOUR_MAX_NODES_PER_AXIS, CONTOUR_STEP_NM, Contours, Polygon, ResistLine, ResistRead,
+    ResistState, Window,
 };
 use litho_core::{
-    Axis, BandLimited, Complex64, LithoError, OpticsInput, ParamField, PresetId, Quality, Scenario,
-    SimOutput, Simulator, simulate,
+    Axis, BandLimited, CUT_POINTS, Complex64, CutOrientation, LithoError, OpticsInput, ParamField,
+    PresetId, Quality, Scenario, SimOutput, Simulator, optics_catalog, preset_catalog, simulate,
 };
 use proptest::prelude::*;
 use std::f64::consts::{PI, TAU};
@@ -1205,4 +1208,376 @@ fn read_level_is_the_threshold_over_the_dose_c14() {
         .find(|&[from, to]| from < 0.0 && to > 0.0)
         .expect("a line at the origin");
     assert!(to - from > 65.0, "{from} {to}");
+}
+
+const PRESETS: [PresetId; 5] = [
+    PresetId::DenseLs,
+    PresetId::ContactArray,
+    PresetId::IsoLine,
+    PresetId::LineEnd,
+    PresetId::LShape,
+];
+
+/// A simulator that holds the final image of `s`.
+fn computed(s: &Scenario) -> Simulator {
+    let mut simulator = Simulator::new();
+    simulator.compute(s, Quality::Final).expect("valid");
+    simulator
+}
+
+fn dosed(preset: PresetId, dose: f64) -> Scenario {
+    Scenario {
+        optics: OpticsInput {
+            dose: Some(dose),
+            ..OpticsInput::default()
+        },
+        ..Scenario::of(preset)
+    }
+}
+
+/// The cut line a preset starts with: the axis it runs along, the direction of the same
+/// line for the image reading and its other coordinate.
+fn cut_of(preset: PresetId) -> (Axis, CutOrientation, f64) {
+    let cut = preset_catalog()
+        .into_iter()
+        .find(|p| p.id == preset)
+        .expect("a catalogued preset")
+        .cut;
+    let along = match cut.orientation {
+        CutOrientation::Horizontal => Axis::X,
+        CutOrientation::Vertical => Axis::Y,
+    };
+    (along, cut.orientation, cut.position_nm)
+}
+
+/// The point at `t` of the line along `along` whose other coordinate is `position`.
+fn on_line(along: Axis, position: f64, t: f64) -> [f64; 2] {
+    match along {
+        Axis::Y => [position, t],
+        _ => [t, position],
+    }
+}
+
+fn line_of(simulator: &mut Simulator, along: Axis, position: f64, range: [f64; 2]) -> ResistLine {
+    simulator
+        .resist_line(along, position, range[0], range[1])
+        .expect("a valid request")
+        .expect("an image is held")
+}
+
+/// Whether resist covers `p`: inside an outer ring and in none of its holes.
+fn covered(polygons: &[Polygon], p: [f64; 2]) -> bool {
+    polygons
+        .iter()
+        .any(|g| contains(&g.outer, p) && !g.holes.iter().any(|h| contains(h, p)))
+}
+
+#[test]
+fn cut_blurred_samples_are_the_line_at_zero_diffusion_c16() {
+    for preset in PRESETS {
+        let (along, orientation, position) = cut_of(preset);
+        let mut simulator = computed(&diffused(preset, 0.0));
+        let got = line_of(&mut simulator, along, position, [-600.0, 600.0]);
+        assert_eq!(got.range_nm, [-600.0, 600.0]);
+        assert_eq!(got.blurred.len(), CUT_POINTS);
+        let line = simulator
+            .line(orientation, position, -600.0, 600.0)
+            .expect("an image is held");
+        let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&got.blurred), bits(&line), "{preset:?}");
+        // The comparison can fail: a diffused image reads differently.
+        let mut soft = computed(&diffused(preset, 10.0));
+        let soft = line_of(&mut soft, along, position, [-600.0, 600.0]);
+        assert_ne!(bits(&soft.blurred), bits(&line), "{preset:?}");
+    }
+}
+
+#[test]
+fn cut_interval_ends_are_at_the_level_c17() {
+    let (from, to) = (-600.0, 600.0);
+    let mut worst = 0.0f64;
+    let mut checked = 0;
+    // The contact array is all resist at dose 1.0, so a dose that opens it is used too.
+    let cases = PRESETS
+        .iter()
+        .flat_map(|&p| [diffused(p, 0.0), diffused(p, 5.0)])
+        .chain([dosed(PresetId::ContactArray, 1.4)]);
+    for s in cases {
+        let (along, _, position) = cut_of(s.preset);
+        let mut simulator = computed(&s);
+        let level = RESIST_THRESHOLD / s.optics.dose.unwrap_or(1.0);
+        let got = line_of(&mut simulator, along, position, [from, to]);
+        for pair in got.intervals.windows(2) {
+            assert!(pair[0][1] < pair[1][0], "{:?}", got.intervals);
+        }
+        for &[a, b] in &got.intervals {
+            assert!(from <= a && a < b && b <= to, "{:?}", got.intervals);
+            for end in [a, b] {
+                if end == from || end == to {
+                    continue;
+                }
+                let [x, y] = on_line(along, position, end);
+                let value = simulator.sample_blurred(x, y).expect("on the tile");
+                worst = worst.max((f64::from(value) - level).abs());
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 40, "only {checked} ends");
+    assert!(worst <= CONTOUR_RESIDUAL_ABS, "{worst:.2e}");
+}
+
+#[test]
+fn cut_intervals_of_two_beam_match_the_closed_form_c17() {
+    let (from, to) = (-600.0, 600.0);
+    let window = square_window(600.0);
+    let mut worst = 0.0f64;
+    for (a, b, period, sigma, dose) in TWO_BEAM {
+        let level = RESIST_THRESHOLD / dose;
+        let amplitude = b * gain(sigma, period, 1.0);
+        let line = two_beam(a, b, period)
+            .band(sigma)
+            .folded(TILE, TILE, Axis::X, 0.0);
+        let got = intervals(&line, from, to, level).expect("a valid range");
+        let mut ends = crossings(&[(level - a) / amplitude], period, window);
+        let resist = |x: f64| a + amplitude * (TAU * x / period).cos() <= level;
+        if resist(from) {
+            ends.insert(0, from);
+        }
+        if resist(to) {
+            ends.push(to);
+        }
+        let got: Vec<f64> = got.into_iter().flatten().collect();
+        assert_eq!(got.len(), ends.len(), "{got:?} against {ends:?}");
+        for (g, e) in got.iter().zip(&ends) {
+            worst = worst.max((g - e).abs());
+        }
+        for pair in got.chunks_exact(2) {
+            assert!(resist((pair[0] + pair[1]) / 2.0), "{pair:?} is not resist");
+        }
+    }
+    assert!(worst <= CONTOUR_ANALYTIC_NM, "{worst:.2e} nm");
+}
+
+#[test]
+fn cut_intervals_agree_with_the_polygons_c17() {
+    let range = [-600.0, 600.0];
+    let cases = PRESETS
+        .iter()
+        .map(|&p| Scenario::of(p))
+        .chain([dosed(PresetId::ContactArray, 1.4)]);
+    for s in cases {
+        let (along, _, at) = cut_of(s.preset);
+        let mut simulator = computed(&s);
+        let read = simulator
+            .resist(square_window(600.0), CONTOUR_STEP_NM)
+            .expect("a valid request")
+            .expect("an image is held");
+        let clear = read.contours.step_nm;
+        // The line of the preset and one that falls between the grid rows.
+        for position in [at, at + 1.7] {
+            let got = line_of(&mut simulator, along, position, range);
+            let ends: Vec<f64> = got.intervals.iter().flatten().copied().collect();
+            let (mut compared, mut resist) = (0, 0);
+            for i in 0..2400 {
+                let t = -599.75 + 0.5 * f64::from(i);
+                let edge = ends
+                    .iter()
+                    .chain(&range)
+                    .any(|&end| (t - end).abs() <= clear);
+                if edge {
+                    continue;
+                }
+                let inside = got.intervals.iter().any(|&[a, b]| a <= t && t <= b);
+                let p = on_line(along, position, t);
+                assert_eq!(
+                    covered(&read.contours.polygons, p),
+                    inside,
+                    "{:?} {p:?}",
+                    s.preset
+                );
+                compared += 1;
+                resist += usize::from(inside);
+            }
+            assert!(compared > 1200 && resist > 0, "{compared} {resist}");
+        }
+    }
+}
+
+#[test]
+fn cut_sample_blurred_is_the_sample_at_zero_diffusion() {
+    let points = [
+        [0.0, 0.0],
+        [13.7, -250.3],
+        [-599.0, 480.0],
+        [0.0, 2000.0],
+        [0.0, 1.0e6],
+        [f64::NAN, 0.0],
+        [0.0, f64::INFINITY],
+    ];
+    for preset in PRESETS {
+        assert_eq!(Simulator::new().sample_blurred(0.0, 0.0), None);
+        let mut plain = computed(&diffused(preset, 0.0));
+        let mut soft = computed(&diffused(preset, 10.0));
+        for [x, y] in points {
+            let sample = plain.sample(x, y);
+            assert_eq!(
+                plain.sample_blurred(x, y).map(f32::to_bits),
+                sample.map(f32::to_bits),
+                "{preset:?} ({x}, {y})"
+            );
+            // The same conditions give nothing.
+            assert_eq!(soft.sample_blurred(x, y).is_some(), sample.is_some());
+        }
+        assert_ne!(soft.sample_blurred(31.0, 17.0), soft.sample(31.0, 17.0));
+        assert!(
+            soft.compute(&diffused(preset, -1.0), Quality::Final)
+                .is_err()
+        );
+        assert_eq!(soft.sample_blurred(0.0, 0.0), None);
+    }
+}
+
+#[test]
+fn cut_gives_nothing_without_an_accepted_image() {
+    let mut simulator = Simulator::new();
+    let ask = |s: &mut Simulator| s.resist_line(Axis::X, 0.0, -600.0, 600.0);
+    assert_eq!(ask(&mut simulator), Ok(None));
+    simulator
+        .compute(&Scenario::of(PresetId::DenseLs), Quality::Final)
+        .expect("valid");
+    assert!(matches!(ask(&mut simulator), Ok(Some(_))));
+    assert!(
+        simulator
+            .compute(&diffused(PresetId::DenseLs, -1.0), Quality::Final)
+            .is_err()
+    );
+    assert_eq!(ask(&mut simulator), Ok(None));
+}
+
+#[test]
+fn cut_refuses_a_bad_line_and_stays_on_an_isolated_tile() {
+    let (nan, inf) = (f64::NAN, f64::INFINITY);
+    for preset in [PresetId::DenseLs, PresetId::IsoLine] {
+        let mut simulator = computed(&Scenario::of(preset));
+        for along in [Axis::X, Axis::Y] {
+            for [position, from, to] in [
+                [nan, -1.0, 1.0],
+                [inf, -1.0, 1.0],
+                [0.0, nan, 1.0],
+                [0.0, -1.0, nan],
+                [0.0, -inf, inf],
+                [0.0, 1.0, -1.0],
+                [0.0, 5.0, 5.0],
+            ] {
+                let got = simulator.resist_line(along, position, from, to);
+                assert!(
+                    matches!(got, Err(LithoError::InvalidWindow { .. })),
+                    "{preset:?} {along:?} {position} {from} {to}: {got:?}"
+                );
+            }
+        }
+    }
+
+    // A periodic image repeats, so any range is read, up to the longest contour grid.
+    let mut dense = computed(&Scenario::of(PresetId::DenseLs));
+    let far = line_of(&mut dense, Axis::X, 9000.0, [9000.0, 9240.0]);
+    assert_eq!(far.range_nm, [9000.0, 9240.0]);
+    assert_eq!(far.intervals.len(), 2, "{:?}", far.intervals);
+    let longest = CONTOUR_STEP_NM * CONTOUR_MAX_NODES_PER_AXIS as f64;
+    assert!(matches!(
+        dense.resist_line(Axis::X, 0.0, 0.0, longest),
+        Err(LithoError::GridTooLarge { .. })
+    ));
+
+    // An isolated image means nothing outside its tile: the range is cut back to it, and
+    // a line that misses it is refused.
+    let mut isolated = Simulator::new();
+    let out = isolated
+        .compute(&Scenario::of(PresetId::IsoLine), Quality::Final)
+        .expect("valid");
+    let half = out.meta.tile_nm[0] / 2.0;
+    let got = line_of(&mut isolated, Axis::X, 0.0, [-1.0e9, half - 100.0]);
+    assert_eq!(got.range_nm, [-half, half - 100.0]);
+    assert_eq!(
+        got,
+        line_of(&mut isolated, Axis::X, 0.0, [-half, half - 100.0])
+    );
+    for [position, from, to] in [
+        [half + 1.0, -100.0, 100.0],
+        [0.0, half + 100.0, half + 200.0],
+    ] {
+        assert!(matches!(
+            isolated.resist_line(Axis::X, position, from, to),
+            Err(LithoError::InvalidWindow { .. })
+        ));
+    }
+}
+
+fn read_of(simulator: &mut Simulator) -> ResistRead {
+    simulator
+        .resist(square_window(600.0), CONTOUR_STEP_NM)
+        .expect("a valid request")
+        .expect("an image is held")
+}
+
+#[test]
+fn limit_is_the_threshold_over_the_extremes_of_the_window_c14() {
+    for preset in PRESETS {
+        let mut simulator = computed(&Scenario::of(preset));
+        let base = read_of(&mut simulator);
+        let (min, max) = base.contours.value_range;
+        assert!(min > 0.0 && max > min, "{preset:?} {min} {max}");
+        assert_eq!(base.limit.opens_at, RESIST_THRESHOLD / max);
+        assert_eq!(base.limit.remains_at, RESIST_THRESHOLD / min);
+        // The limit is a property of the image and the window, not of the dose.
+        simulator
+            .compute(&dosed(preset, 0.8), Quality::Final)
+            .expect("valid");
+        assert_eq!(read_of(&mut simulator).limit, base.limit, "{preset:?}");
+    }
+}
+
+#[test]
+fn limit_default_contact_array_opens_one_dose_step_above_c14() {
+    let catalog = optics_catalog();
+    let dose = catalog
+        .shapes
+        .iter()
+        .find(|s| s.id == catalog.default_shape)
+        .and_then(|s| s.controls.iter().find(|c| c.field == ParamField::Dose))
+        .expect("a dose control")
+        .clone();
+    let mut simulator = computed(&Scenario::of(PresetId::ContactArray));
+    let closed = read_of(&mut simulator);
+    assert_eq!(closed.diffusion_nm, 5.0);
+    assert_eq!(closed.level, RESIST_THRESHOLD);
+    assert_eq!(closed.contours.state, ResistState::AllResist);
+    let opens = closed.limit.opens_at;
+    println!("contact array 120/60 opens at dose {opens:.6}");
+    summary::record(Entry::report(
+        "resist_contact_opens_at_dose",
+        REQ,
+        "dose above which the default contact array 120/60 starts to open, diffusion 5 nm",
+        opens,
+        "D-34: 임계값 / 확산 뒤 세기의 창 안 최댓값. 도즈 1.0에서는 전면에 레지스트가 남는다",
+    ));
+    assert!(opens > 1.0, "it opens at dose {opens}");
+    assert!(
+        opens + dose.step <= dose.max && opens - dose.step >= dose.min,
+        "the limit {opens} is outside the dose range"
+    );
+    for (value, state) in [
+        (opens + dose.step, ResistState::Patterned),
+        (opens - dose.step, ResistState::AllResist),
+    ] {
+        simulator
+            .compute(&dosed(PresetId::ContactArray, value), Quality::Final)
+            .expect("valid");
+        assert_eq!(
+            read_of(&mut simulator).contours.state,
+            state,
+            "dose {value}"
+        );
+    }
 }
