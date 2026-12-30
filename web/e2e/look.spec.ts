@@ -215,7 +215,9 @@ test("(9) 칩의 바탕은 글자만큼만 넓다", async ({ page }) => {
   expect(panel).toBeLessThanOrEqual(text + 20);
 });
 
-test("(10) 미리보기의 칩도 글자 폭이고 점선 테두리가 있다", async ({ page }) => {
+test("(10) 미리보기의 칩도 글자 폭이고 점선 테두리가 있다", async ({
+  page,
+}) => {
   // 광원점을 줄일 수 있는 패턴이라야 미리보기가 있다.
   await open(page, "./?p=l_shape");
   const slider = page.getByTestId("control-na-slider");

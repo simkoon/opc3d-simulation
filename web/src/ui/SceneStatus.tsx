@@ -1,5 +1,5 @@
 // 장면 위의 상태(02.1-UI-SPEC "상태", "인쇄되는 것이 없을 때"). 오른쪽 위에 2D와 같은 상태 칩(그
-// 아래에 빛의 세기 범례), 가운데 위에 그때그때의 말이다: 엔진을 불러오는 중, 이전 결과, 계산되지 않음, 전면에 남음·제거. 스크린
+// 아래에 빛의 세기 범례. 결과를 그리지 않는 웨이퍼와 노광 필드 단계에는 없다), 가운데 위에 그때그때의 말이다: 엔진을 불러오는 중, 이전 결과, 계산되지 않음, 전면에 남음·제거. 스크린
 // 리더에는 App의 live 영역 하나가 알리므로 여기서는 알리지 않는다. 장면 코드를 가져오지 않고 스토어의
 // 같은 값을 읽는다.
 //
@@ -83,7 +83,11 @@ export function SceneStatus() {
     resist && dose && (level === "machine" || level === "pattern")
       ? contourMessage(resist, dose)
       : null;
-  const chip = notComputed || quality !== null || status === "computing-first";
+  // 웨이퍼와 노광 필드 단계는 결과를 그리지 않는다(D-42 L3).
+  const chip =
+    level !== "wafer" &&
+    level !== "field" &&
+    (notComputed || quality !== null || status === "computing-first");
   const loading = status === "engine-loading";
   const stale = computing && !notComputed;
 
@@ -96,7 +100,7 @@ export function SceneStatus() {
         >
           {chip && (
             <div className="rounded-sm bg-overlay-chip px-2 py-1">
-              <StatusChip />
+              <StatusChip fit />
             </div>
           )}
           {/* 흐름에서 빼 가운데 위의 말이 범례의 높이만큼 내려가지 않게 한다. */}
