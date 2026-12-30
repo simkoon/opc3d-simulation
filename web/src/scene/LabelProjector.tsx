@@ -4,12 +4,23 @@
 //
 // 치수 라벨은 `style.transform`으로 점 위에 선다. 부품 라벨(`callout`)은 점에서 정한 만큼 떨어져 서고
 // 지시선이 점까지 간다. 부품 라벨은 `style.translate`를 써서 누름의 `transform`과 겹치지 않는다.
+//
+// 점이 장면 밖인 부품 라벨은 왼쪽 가장자리의 한 묶음이다(D-42 L7). 빛의 순서로 위에서부터 서고,
+// `data-docked`에 점이 있는 쪽을 적는다. 모양과 화살표는 `ui/`가 그 속성을 따른다. 지시선은 없다.
 
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
 import { Vector3 } from "three";
 import { getLabels, type LabelElement, onLabels } from "../state/labels";
-import { clampCenter, clearOf, freeY, projectPoint } from "./project";
+import {
+  clampCenter,
+  clearOf,
+  dockDirection,
+  dockStack,
+  freeY,
+  outsideBox,
+  projectPoint,
+} from "./project";
 
 export interface Anchor {
   id: string;
@@ -25,6 +36,12 @@ export interface Anchor {
 
 /** 점의 오른쪽에 두는 라벨과 점 사이 */
 const START_GAP_PX = 6;
+
+/** 묶음의 왼쪽 끝. 축척 배지와 같은 열이다(겹침은 모서리에서 8px 안쪽). */
+const DOCK_LEFT_PX = 8;
+
+/** 묶음의 칸 사이, 열 사이, 겹침과의 사이 */
+const DOCK_GAP_PX = 4;
 
 interface Rect {
   left: number;
@@ -70,8 +87,9 @@ export function LabelProjector({ anchors }: { anchors: readonly Anchor[] }) {
     if (!host) return;
     const avoids = covers(host, "[data-avoid-labels]");
     const lifts = covers(host, "[data-lift-labels]");
-    /** 먼저 선 치수 라벨. 부품 라벨이 비켜 선다. */
+    /** 먼저 선 라벨(묶음, 치수 라벨). 뒤에 서는 라벨이 비켜 선다. */
     const taken: Rect[] = [];
+    const covered = [...avoids, ...lifts];
     const project = (anchor: Anchor) =>
       projectPoint(
         point.current.set(...anchor.position),
@@ -80,6 +98,65 @@ export function LabelProjector({ anchors }: { anchors: readonly Anchor[] }) {
         size.height,
         scratch.current,
       );
+
+    const callouts = anchors.flatMap((anchor) => {
+      const { callout, id } = anchor;
+      const element = labels.get(id);
+      if (!callout || !(element instanceof HTMLElement)) return [];
+      return [{ id, element, callout, at: project(anchor) }];
+    });
+    const off = callouts.filter((c) =>
+      outsideBox(c.at, size.width, size.height),
+    );
+    // 크기를 재기 전에 속성을 쓴다. 묶인 모양은 굵기와 화살표가 달라 너비가 바뀐다.
+    for (const { id, element, at } of callouts) {
+      if (off.some((c) => c.id === id)) {
+        const towards = dockDirection(at, size.width, size.height);
+        if (element.dataset.docked !== towards)
+          element.dataset.docked = towards;
+      } else if (element.dataset.docked !== undefined) {
+        delete element.dataset.docked;
+      }
+    }
+
+    // 묶음이 먼저 자리를 잡는다. 자리 목록의 순서(빛의 순서)다.
+    const sizes = off.map(({ element }) => ({
+      width: element.offsetWidth,
+      height: element.offsetHeight,
+    }));
+    const columnWidth = Math.max(0, ...sizes.map((b) => b.width));
+    const inColumn = (r: Rect) =>
+      r.left < DOCK_LEFT_PX + columnWidth && r.left + r.width > DOCK_LEFT_PX;
+    // 위의 겹침(축척 배지) 바로 아래에서 시작해 아래의 겹침(표시 토글)에 닿기 전에 열을 바꾼다.
+    const start = Math.max(
+      DOCK_LEFT_PX,
+      ...avoids
+        .filter((r) => inColumn(r) && r.top < size.height / 2)
+        .map((r) => r.top + r.height + DOCK_GAP_PX),
+    );
+    const end = Math.min(
+      size.height - DOCK_GAP_PX,
+      ...lifts.filter(inColumn).map((r) => r.top - DOCK_GAP_PX),
+    );
+    const docked: Rect[] = dockStack(
+      sizes.map((b) => b.height),
+      start,
+      end,
+      DOCK_GAP_PX,
+    ).map(({ column, y }, i) => ({
+      left: DOCK_LEFT_PX + column * (columnWidth + DOCK_GAP_PX),
+      top: y - sizes[i].height / 2,
+      ...sizes[i],
+    }));
+    taken.push(...docked);
+    for (const [i, { id, element, at }] of off.entries()) {
+      element.style.translate = `${docked[i].left}px ${docked[i].top}px`;
+      element.dataset.anchorX = at.x.toFixed(1);
+      element.dataset.anchorY = at.y.toFixed(1);
+      show(element, true);
+      const leader = labels.get(`${id}-leader`);
+      if (leader) show(leader, false);
+    }
 
     for (const [id, element] of labels) {
       const anchor = anchors.find((a) => a.id === id);
@@ -111,31 +188,19 @@ export function LabelProjector({ anchors }: { anchors: readonly Anchor[] }) {
       let y = at.y;
       for (const avoid of avoids) y = clearOf(x, y, box, avoid);
       for (const lift of lifts) y = clearOf(x, y, box, lift, true);
+      // 묶음에 닿으면 겹침까지 함께 피하는 가장 가까운 자리로 간다.
+      if (docked.length > 0) {
+        y = freeY(x, y, box, [...covered, ...docked], size.height) ?? y;
+      }
       element.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
       show(element, true);
       taken.push({ left: x - box.width / 2, top: y - box.height / 2, ...box });
     }
 
-    const covered = [...avoids, ...lifts];
-    const callouts = anchors.flatMap((anchor) => {
-      const { callout, id } = anchor;
-      const element = labels.get(id);
-      if (!callout || !(element instanceof HTMLElement)) return [];
-      const at = project(anchor);
-      return [{ id, element, callout, at, wanted: at.y + callout.dy }];
-    });
-    // 벗어난 것이 가장자리를 먼저 잡는다. 아래로 벗어난 것은 거꾸로(맨 뒤의 것이 맨 아래), 위로 벗어난
-    // 것은 빛의 순서로 선다. 점이 보이는 것은 그 뒤에 선다. 가장자리에 몰려도 위아래가 빛의 순서다.
-    const below = callouts.filter((c) => c.wanted > size.height);
-    const above = callouts.filter((c) => c.wanted < 0);
-    const inside = callouts.filter(
-      (c) => c.wanted >= 0 && c.wanted <= size.height,
-    );
-    for (const { id, element, callout, at, wanted } of [
-      ...below.reverse(),
-      ...above,
-      ...inside,
-    ]) {
+    // 점이 보이는 부품 라벨은 점의 옆에 선다.
+    for (const { id, element, callout, at } of callouts) {
+      if (off.some((c) => c.id === id)) continue;
+      const wanted = at.y + callout.dy;
       const box = {
         width: element.offsetWidth,
         height: element.offsetHeight,
@@ -149,7 +214,7 @@ export function LabelProjector({ anchors }: { anchors: readonly Anchor[] }) {
         );
       // 좁은 화면에서 그 열이 다 차면 점의 반대쪽, 그다음 상자의 양 끝에서 빈 자리를 찾는다.
       let x = beside(away);
-      let y = wanted;
+      let y = clampCenter(wanted, box.height, size.height);
       for (const column of [
         x,
         beside(-away),
@@ -177,16 +242,10 @@ export function LabelProjector({ anchors }: { anchors: readonly Anchor[] }) {
 
       const leader = labels.get(`${id}-leader`);
       if (!leader) continue;
-      // 지시선은 라벨의 점 쪽 끝에서 점까지다. 점이 보이지 않거나 라벨이 덮으면 긋지 않는다.
+      // 지시선은 라벨의 점 쪽 끝에서 점까지다. 라벨이 점을 덮으면 긋지 않는다.
       const side = x >= at.x ? 1 : -1;
       const from = side === 1 ? rect.left : rect.left + rect.width;
-      const reaches =
-        at.visible &&
-        at.x >= 0 &&
-        at.x <= size.width &&
-        at.y >= 0 &&
-        at.y <= size.height &&
-        (from - at.x) * side > 0;
+      const reaches = (from - at.x) * side > 0;
       if (reaches) {
         leader.setAttribute("x1", String(at.x));
         leader.setAttribute("y1", String(at.y));

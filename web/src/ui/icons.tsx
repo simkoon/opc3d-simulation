@@ -138,6 +138,18 @@ export function CloseIcon() {
   );
 }
 
+/**
+ * 장면 밖 부품이 있는 쪽. 위를 가리키는 화살표를 버튼의 `data-docked`에 따라 돌리고, 묶이지 않은
+ * 라벨에서는 숨는다. 고른 칸에서도 `accent`가 아니라 무채색이다(방향을 알리는 것뿐이다).
+ */
+export function DockArrowIcon() {
+  return (
+    <LineIcon className="hidden shrink-0 text-ink-secondary group-data-docked:block group-data-[docked=down]:rotate-180 group-data-[docked=left]:-rotate-90 group-data-[docked=right]:rotate-90">
+      <path d="M8 13V3M4 7l4-4 4 4" />
+    </LineIcon>
+  );
+}
+
 /** 색만으로 전달하지 않도록 오류 문장 앞에 붙는 경고 아이콘 */
 export function WarningIcon() {
   return (

@@ -604,13 +604,11 @@ for (const tier of ["low", "high"] as const) {
     await expect(scene(page)).toHaveAttribute("data-tier", tier);
 
     // 묶인 라벨을 누르면 그 부품으로 가고, 도착하면 점의 옆에 선다.
+    await expect(label(page, "laser")).toHaveAttribute("data-docked", "left");
     await label(page, "laser").click();
     await at(page, "laser");
-    await expect(label(page, "stage")).toHaveAttribute("data-docked", /./);
-    await label(page, "stage").click();
-    await at(page, "stage");
-    await selected(page, "stage");
-    await expect(label(page, "stage")).not.toHaveAttribute("data-docked");
+    await selected(page, "laser");
+    await expect(label(page, "laser")).not.toHaveAttribute("data-docked");
   });
 }
 

@@ -99,3 +99,53 @@ export function freeY(
     .sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted))[0];
   return found ?? null;
 }
+
+/** 카메라 뒤이거나 상자 밖인 점. 가장자리 위의 점은 안이다. */
+export function outsideBox(
+  at: Projected,
+  width: number,
+  height: number,
+): boolean {
+  return !at.visible || at.x < 0 || at.x > width || at.y < 0 || at.y > height;
+}
+
+export type DockDirection = "up" | "down" | "left" | "right";
+
+/**
+ * 상자의 가운데에서 본 장면 밖의 점의 쪽. 상자의 절반으로 나눈 거리가 큰 축, 곧 가운데에서 그은 선이
+ * 넘는 변이다. 카메라 뒤의 점은 투영이 가운데를 두고 뒤집히므로 다시 뒤집는다.
+ */
+export function dockDirection(
+  at: Projected,
+  width: number,
+  height: number,
+): DockDirection {
+  const flip = at.visible ? 1 : -1;
+  const across = flip * (at.x / width - 0.5);
+  const along = flip * (at.y / height - 0.5);
+  if (Math.abs(across) > Math.abs(along)) return across < 0 ? "left" : "right";
+  return along < 0 ? "up" : "down";
+}
+
+/**
+ * `start`부터 `gap` 간격으로 위에서 아래로 쌓은 자리. 라벨의 아래 끝이 `boxHeight`를 넘으면 다음 열의
+ * `start`로 간다. 열마다 하나는 둔다. `y`는 라벨의 가운데다.
+ */
+export function dockStack(
+  heights: readonly number[],
+  start: number,
+  boxHeight: number,
+  gap = 4,
+): { column: number; y: number }[] {
+  let column = 0;
+  let top = start;
+  return heights.map((height) => {
+    if (top > start && top + height > boxHeight) {
+      column += 1;
+      top = start;
+    }
+    const y = top + height / 2;
+    top += height + gap;
+    return { column, y };
+  });
+}

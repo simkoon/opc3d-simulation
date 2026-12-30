@@ -20,6 +20,7 @@ import {
 import { levelOf } from "../state/viewState";
 import { useSimStore } from "../store/simStore";
 import { goToPart } from "./choosePart";
+import { DockArrowIcon } from "./icons";
 import { focusRing } from "./ParamRow";
 
 export const PART_NAMES = {
@@ -60,7 +61,13 @@ export function usePartDescription(id: PartId | null): string | null {
  * 않는다. 강제 색에서는 바탕이 사라져 선택을 `Highlight` 테두리로 남긴다.
  */
 const buttonShape = `press h-11 cursor-pointer select-none whitespace-nowrap rounded-sm border border-line bg-overlay-chip px-2 py-0 text-label font-semibold text-ink hover:bg-raised data-hover:bg-raised aria-[current=true]:border-accent aria-[current=true]:bg-accent-soft aria-[current=true]:text-accent compact:h-6 forced-colors:aria-[current=true]:border-2 forced-colors:aria-[current=true]:border-[Highlight] ${focusRing}`;
-const labelClass = `pointer-events-auto absolute top-0 left-0 touch-pan-y ${buttonShape}`;
+/**
+ * 점이 장면 밖인 라벨(`data-docked`)은 조용한 모양이다: 보통 굵기의 `ink-secondary`, 투명한 테두리, 앞에
+ * 방향 화살표. 칩 바탕과 크기는 그대로다. 고른 칸(`aria-current`)의 모양이 앞선다.
+ */
+const dockedShape =
+  "data-docked:flex data-docked:items-center data-docked:gap-1 not-aria-[current=true]:data-docked:border-transparent not-aria-[current=true]:data-docked:font-normal not-aria-[current=true]:data-docked:text-ink-secondary";
+const labelClass = `group pointer-events-auto absolute top-0 left-0 touch-pan-y ${buttonShape} ${dockedShape}`;
 const listedClass = `w-full ${buttonShape}`;
 
 function PartLabel({
@@ -125,6 +132,7 @@ function PartLabel({
         onBlur={() => setFocusPart(null)}
         className={listed ? listedClass : labelClass}
       >
+        {!listed && <DockArrowIcon />}
         {t(PART_NAMES[id])}
       </button>
       {description && (
