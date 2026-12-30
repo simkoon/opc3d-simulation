@@ -11,6 +11,7 @@ pub mod imaging;
 pub mod mask;
 pub mod optics;
 pub mod presets;
+pub mod resist;
 mod simulator;
 
 pub use error::{Axis, LithoError, ParamField, Violation};

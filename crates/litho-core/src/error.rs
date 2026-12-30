@@ -113,6 +113,24 @@ pub enum LithoError {
         /// Allowed samples per axis.
         max_n: usize,
     },
+    /// A contour window with a side that is not finite and positive (C-17).
+    #[error("window x [{x0}, {x1}] y [{y0}, {y1}] is not a rectangle")]
+    InvalidWindow {
+        /// Left side in nm.
+        x0: f64,
+        /// Right side in nm.
+        x1: f64,
+        /// Lower side in nm.
+        y0: f64,
+        /// Upper side in nm.
+        y1: f64,
+    },
+    /// A contour grid spacing that is not a positive number (C-17).
+    #[error("contour grid spacing {step_nm} nm is not positive")]
+    InvalidContourStep {
+        /// Requested largest spacing in nm.
+        step_nm: f64,
+    },
     /// Two mask rectangles overlap in their interiors.
     #[error("mask rectangles {a} and {b} overlap")]
     OverlappingFeatures {

@@ -442,7 +442,7 @@ impl Folded {
 }
 
 /// [`Folded`]를 여러 줄에 걸쳐 만드는 데 드는, 줄의 위치와 무관한 부분.
-struct Fold {
+pub(crate) struct Fold {
     /// 줄을 따라가는 지수의 최댓값.
     along: i64,
     /// 고정된 축의 지수의 최댓값.
@@ -457,7 +457,7 @@ struct Fold {
 }
 
 impl Fold {
-    fn new(band: &BandLimited, lx_nm: f64, ly_nm: f64, along: Axis) -> Self {
+    pub(crate) fn new(band: &BandLimited, lx_nm: f64, ly_nm: f64, along: Axis) -> Self {
         let (hx, hy) = band.half_band();
         let horizontal = along == Axis::X;
         let ((h_along, n_along, along_nm), (h_across, n_across, across_nm)) = if horizontal {
@@ -491,7 +491,7 @@ impl Fold {
 
     /// 고정 축의 좌표가 `position_nm`인 줄. `Re S_{-m}·e^{-imu} = Re S̄_{-m}·e^{imu}`라
     /// `d_m = S_m + S̄_{-m}`이면 `m ≥ 0`만 남는다. 영상의 대칭성을 가정하지 않는다.
-    fn at(&self, position_nm: f64) -> Folded {
+    pub(crate) fn at(&self, position_nm: f64) -> Folded {
         let turns: Vec<Complex64> = (-self.across..=self.across)
             .map(|q| {
                 Complex64::from_polar(1.0, phase(q as f64 * position_nm / self.across_nm, 0.0))

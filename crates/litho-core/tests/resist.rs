@@ -472,8 +472,10 @@ fn two_beam(a: f64, b: f64, period: f64) -> Synthetic {
     Synthetic::new(64, 4, |x, _| a + b * (TAU * x / period).cos())
 }
 
+/// The second harmonic of a 120 nm period is index 32 of the tile, the Nyquist index of 64
+/// samples (C-10), so this one takes 128.
 fn three_beam(a0: f64, a1: f64, period: f64) -> Synthetic {
-    Synthetic::new(64, 4, |x, _| {
+    Synthetic::new(128, 4, |x, _| {
         (a0 + 2.0 * a1 * (TAU * x / period).cos()).powi(2)
     })
 }

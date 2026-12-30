@@ -208,6 +208,18 @@
 - 코드 위치: `imaging/bandlimited.rs`(`gaussian_blurred`, `folded`, `grid_values`).
 - 테스트(`tests/resist.rs`): `diffusion_of_zero_length_leaves_every_bit`, `diffusion_attenuates_a_cosine_by_the_gaussian_factor_c16`, `diffusion_folded_line_reads_what_a_point_reads_c13`, `diffusion_grid_values_read_what_points_read`, `diffusion_rejects_a_length_that_is_negative_or_not_finite`.
 
+### C-17 인쇄 컨투어
+
+- **대상:** 컨투어는 확산한 대역 제한 영상에서 뽑는다(C-13, C-16). 표시 격자를 쓰지 않는다. 함수는 영상 하나, 타일, 창, 임계선, 가장 넓은 격자 간격을 받는다.
+- **격자:** 간격은 `min(4 nm, 표시 픽셀)` 이하이고 창의 양 끝을 포함한다. 한 축의 노드가 4097개를 넘는 요청은 거절한다(간격을 키우지 않는다). 미리보기와 최종은 같은 간격을 쓴다.
+- **교차점:** 선형 보간에서 시작해 그 격자 변 위의 1차원 급수에서 Newton으로 다듬고, 걸음이 구간을 벗어나면 이분한다. 최대 8회, 이동이 1e-4 nm 아래면 멈춘다. 대각의 두 노드만 안인 셀은 셀 중심의 값으로 잇는 방향을 정한다.
+- **방향:** y는 위쪽이 양수다. 레지스트가 진행 방향의 왼쪽이라 바깥 고리는 반시계, 구멍은 시계다. 구멍은 그것을 담는 가장 작은 바깥 고리에 붙는다.
+- **창 가장자리:** 창 둘레는 레지스트 없음으로 쳐서 모든 고리를 창 안에서 닫는다. 창 가장자리는 닫힌 폴리곤에만 들어가고 선으로는 긋지 않는다(두 끝이 같은 창 변 위에 있는 선분을 뺀다). 창 안에서 닫히는 선은 첫 점을 끝에 한 번 더 담는다.
+- **상태:** 폴리곤이 없으면 `all_removed`, 선이 없이 폴리곤이 창 전체면 `all_resist`, 그 밖은 `patterned`다.
+- **한계:** 격자 간격보다 가는 부분(남는 쪽이든 없어지는 쪽이든)은 빠질 수 있다.
+- 코드 위치: `resist/mod.rs`(`Window`, `Contours`), `resist/contour.rs`(`extract`).
+- 테스트(`tests/resist.rs`): `contour_two_beam_matches_the_closed_form_c17`, `contour_three_beam_matches_the_closed_form_c17`, `contour_lattice_points_are_on_the_closed_form_c17`, `contour_saddle_cells_follow_the_value_at_their_centre`, `contour_points_are_at_the_level_by_an_independent_sum_c17`, `contour_value_equal_to_the_level_is_resist_c16`, `contour_grid_is_at_most_the_step_and_the_display_pixel_c17`.
+
 ## 불일치 처리 순서
 
 값이 어긋나면 다음 순서로 믿는다(D-17).
