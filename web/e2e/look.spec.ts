@@ -1,4 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
+import { ORIGIN, PX_PER_UNIT } from "../src/render/pupil";
+import { MAX_ORDERS, ORDER_LIMIT } from "../src/scene/orders";
 import { pretendHardwareGpu } from "./renderer";
 
 // 모양 손질(D-42)을 DOM 속성으로 본다. WebGL의 픽셀은 읽지 않는다. 장면 상자(`data-testid="scene"`)의
@@ -291,3 +293,75 @@ test("(13) high에서도 같은 마스크다", async ({ page }) => {
   await expect(scene(page)).toHaveAttribute("data-tier", "high");
   await expectMaskEdge(page);
 });
+
+const count = async (page: Page, name: string) =>
+  Number(await scene(page).getAttribute(name));
+
+/** 윤곽을 그린 차수와 기호를 남긴 차수 */
+async function marks(page: Page) {
+  await expect(scene(page)).toHaveAttribute("data-order-images", /^\d+$/);
+  return {
+    orders: await count(page, "data-orders"),
+    images: await count(page, "data-order-images"),
+    dots: await count(page, "data-order-dots"),
+  };
+}
+
+/** 2D의 퓨필 그림이 표시하는 차수 가운데 3D가 그리는 범위에 드는 수 */
+async function pupilOrdersInRange(page: Page) {
+  await page.getByTestId("screen-2d").click();
+  const points = page.locator("[data-testid^='pupil-order-']");
+  await expect(points.first()).toBeAttached();
+  const places = await points.evaluateAll((elements) =>
+    elements.map((e) => e.getAttribute("transform") ?? ""),
+  );
+  const inRange = places.filter((place) => {
+    const match = /translate\(([^,]+),([^)]+)\)/.exec(place);
+    if (!match) throw new Error(`차수의 자리를 읽지 못했다: ${place}`);
+    const x = (Number(match[1]) - ORIGIN.x) / PX_PER_UNIT;
+    const y = (ORIGIN.y - Number(match[2])) / PX_PER_UNIT;
+    return Math.hypot(x, y) <= ORDER_LIMIT;
+  });
+  return Math.min(inRange.length, MAX_ORDERS);
+}
+
+test("(14) 기본 조건과 다이폴의 차수는 광원의 윤곽이고 호의 수가 광원과 같다", async ({
+  page,
+}) => {
+  for (const [address, arcs] of [
+    ["./", "1"],
+    ["./?src=dipole_x", "2"],
+  ]) {
+    await open(page, address);
+    const { orders, images, dots } = await marks(page);
+    expect(images, address).toBeGreaterThanOrEqual(1);
+    expect(images, address).toBeLessThanOrEqual(orders);
+    expect(images + dots, address).toBe(orders);
+    await expect(scene(page)).toHaveAttribute("data-source-arcs", arcs);
+    await expect(scene(page)).toHaveAttribute("data-order-arcs", arcs);
+  }
+  expect(await pupilOrdersInRange(page)).toBeGreaterThan(0);
+});
+
+test("(15) 이어진 스펙트럼에는 윤곽도 기호도 없다", async ({ page }) => {
+  await open(page, "./?p=iso_line");
+  await expect(scene(page)).toHaveAttribute("data-order-images", "0");
+  await expect(scene(page)).toHaveAttribute("data-order-dots", "0");
+  await expect(scene(page)).not.toHaveAttribute("data-order-arcs");
+});
+
+for (const [name, address] of [
+  ["맨 주소", "./"],
+  ["콘택 격자", "./?p=contact_array"],
+  ["피치 400 nm", "./?pitch=400"],
+]) {
+  test(`(16) ${name}에서 윤곽과 기호를 더하면 2D가 표시하는 차수를 잃지 않는다`, async ({
+    page,
+  }) => {
+    await open(page, address);
+    const { orders, images, dots } = await marks(page);
+    expect(images + dots).toBe(orders);
+    if (address !== "./") expect(dots).toBeGreaterThanOrEqual(1);
+    expect(await pupilOrdersInRange(page)).toBe(orders);
+  });
+}

@@ -1,6 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { passState } from "../render/pupil";
-import { MAX_ORDERS, ORDER_LIMIT, orderSegments, selectOrders } from "./orders";
+import type { SourceArc } from "../compute/types";
+import {
+  imagedOrders,
+  outerRadius,
+  passState,
+  readOrders,
+} from "../render/pupil";
+import {
+  MAX_ORDERS,
+  ORDER_LIMIT,
+  orderMarks,
+  orderOutlines,
+  orderSegments,
+  pupilZone,
+  selectOrders,
+} from "./orders";
+import { sourceOutlines } from "./source";
 
 /** 차수마다 [m, n, x, y, amplitude, pass] */
 const flat = (rows: [number, number, number][]) =>
@@ -137,5 +152,212 @@ describe("orderSegments", () => {
     expect(right.position[2]).toBeCloseTo(0, 6);
     expect(back.position[2]).toBeCloseTo(-0.5 * K, 6);
     expect(back.position[2]).toBeLessThan(0);
+  });
+});
+
+/** 코어의 `orders` 배열 모양. 차수 (m, n)의 자리는 간격의 배수이고 NA 1.35로 통과를 흉내 낸다. */
+const coreOrders = (spacing: number, numbers: [number, number][]) =>
+  new Float32Array(
+    numbers.flatMap(([m, n]) => {
+      const [x, y] = [m * spacing, n * spacing];
+      return [m, n, x, y, 1, Math.hypot(x, y) <= 1.35 ? 1 : 0.5];
+    }),
+  );
+
+const lines = (reach: number): [number, number][] =>
+  Array.from({ length: 2 * reach + 1 }, (_, i) => [i - reach, 0]);
+
+const grid = (reach: number): [number, number][] =>
+  lines(reach).flatMap(([m]) =>
+    lines(reach).map(([n]): [number, number] => [m, n]),
+  );
+
+const arc = (
+  r_in: number,
+  r_out: number,
+  start_deg = 0,
+  span_deg = 360,
+): SourceArc => ({ r_in, r_out, start_deg, span_deg });
+
+/** 방향 사인. NA 1.35에 σ를 곱한 값이다. */
+const ANNULAR = [arc(0.945, 1.215)];
+const SMALL_CIRCLE = [arc(0, 0.405)];
+const SOURCES: [string, SourceArc[], number][] = [
+  ["원형", [arc(0, 1.215)], 1],
+  ["환형", ANNULAR, 2],
+  ["다이폴", [arc(0.945, 1.215, -45, 90), arc(0.945, 1.215, 135, 90)], 2],
+  [
+    "쿼드러폴",
+    [0, 90, 180, 270].map((at) => arc(0.945, 1.215, at + 25, 40)),
+    4,
+  ],
+];
+
+const at = (o: { x: number; y: number }) => `${o.x},${o.y}`;
+
+const CASES = [
+  {
+    name: "기본 밀집 선과 환형",
+    spacing: 1.608,
+    flat: coreOrders(1.608, lines(2)),
+    arcs: ANNULAR,
+    images: 3,
+    dots: 0,
+  },
+  {
+    name: "피치 400 nm의 선",
+    spacing: 0.4825,
+    flat: coreOrders(0.4825, lines(5)),
+    arcs: ANNULAR,
+    images: 1,
+    dots: 6,
+  },
+  {
+    name: "상이 겹치는 콘택 격자",
+    spacing: 1.608,
+    flat: coreOrders(1.608, grid(2)),
+    arcs: ANNULAR,
+    images: 1,
+    dots: 4,
+  },
+  {
+    name: "상이 겹치지 않는 작은 원형 광원",
+    spacing: 1.608,
+    flat: coreOrders(1.608, grid(2)),
+    arcs: SMALL_CIRCLE,
+    images: 5,
+    dots: 0,
+  },
+];
+
+describe("orderMarks", () => {
+  it.each(CASES)("$name: 윤곽과 기호를 더하면 그리는 차수 전부이고 겹치지 않는다", ({
+    spacing,
+    flat,
+    arcs,
+    images,
+    dots,
+  }) => {
+    const marks = orderMarks({ orders: flat, spacing }, arcs);
+    expect([marks.images.length, marks.dots.length]).toEqual([images, dots]);
+    const drawn = selectOrders(flat);
+    expect(marks.images.length + marks.dots.length).toBe(drawn.length);
+    const both = [...marks.images, ...marks.dots];
+    expect(new Set(both.map(at)).size).toBe(both.length);
+    expect(both.map(at).sort()).toEqual(drawn.map(at).sort());
+    // 상태는 그대로 넘어온다.
+    for (const mark of both) {
+      expect(mark.state).toBe(drawn.find((o) => at(o) === at(mark))?.state);
+    }
+  });
+
+  it.each(CASES)("$name: 윤곽을 그리는 차수는 2D의 imagedOrders 가운데 3D가 그리는 것이다", ({
+    spacing,
+    flat,
+    arcs,
+  }) => {
+    const chosen = imagedOrders(
+      readOrders(flat),
+      spacing,
+      outerRadius(arcs),
+    ).map(at);
+    const want = selectOrders(flat)
+      .map(at)
+      .filter((key) => chosen.includes(key));
+    expect(orderMarks({ orders: flat, spacing }, arcs).images.map(at)).toEqual(
+      want,
+    );
+  });
+});
+
+/** 닫힌 꺾은선의 수: 선분의 끝이 그 고리의 첫 점이면 고리 하나가 끝난다. */
+function loops(list: number[]): number {
+  let count = 0;
+  let first: number[] | null = null;
+  for (const [a, b] of segments(list)) {
+    first ??= a;
+    if (near(b, first)) {
+      count++;
+      first = null;
+    }
+  }
+  expect(first, "닫히지 않은 고리가 있다").toBeNull();
+  return count;
+}
+
+const ORDERS = [
+  { x: 0, y: 0, state: "full" },
+  { x: 1.608, y: 0, state: "partial" },
+  { x: 0, y: 0.8, state: "full" },
+] as const;
+
+describe("orderOutlines", () => {
+  it.each(SOURCES)(
+    "%s: 고리는 sourceOutlines의 점을 차수의 중심으로 옮긴 것이다",
+    (_, arcs, rings) => {
+      const out = orderOutlines(ORDERS, arcs, GEOMETRY);
+      const [cx, cy, cz] = GEOMETRY.apertureCenter;
+      const want = ORDERS.flatMap(({ x, y }) =>
+        sourceOutlines(arcs, K).flatMap(({ outer, hole }) =>
+          [outer, ...(hole ? [hole] : [])].flatMap((ring) =>
+            ring.flatMap((p, i) =>
+              [p, ring[(i + 1) % ring.length]].flatMap(([u, v]) => [
+                // 웨이퍼 +y는 뒤쪽(-z)이다.
+                cx + x * K + u,
+                cy,
+                cz - y * K - v,
+              ]),
+            ),
+          ),
+        ),
+      );
+      expect(out).toHaveLength(want.length);
+      for (const [i, v] of want.entries()) expect(out[i]).toBeCloseTo(v, 9);
+      expect(loops(out)).toBe(ORDERS.length * rings);
+    },
+  );
+
+  it("호를 나누는 각을 두 배로 하면 원의 점이 절반이다", () => {
+    const fine = orderOutlines(ORDERS, ANNULAR, GEOMETRY);
+    const coarse = orderOutlines(ORDERS, ANNULAR, GEOMETRY, 10);
+    expect(coarse.length).toBe(fine.length / 2);
+    expect(loops(coarse)).toBe(loops(fine));
+  });
+});
+
+describe("pupilZone", () => {
+  const aperture = 0.17;
+  const barrel = 0.222;
+
+  it("조리개 안은 pass, 경통 안은 dim, 그 밖은 none이고 경계는 안쪽에 든다", () => {
+    expect(
+      [0, aperture, aperture + 1e-9, barrel, barrel + 1e-9].map((r) =>
+        pupilZone(r, aperture, barrel),
+      ),
+    ).toEqual(["pass", "pass", "dim", "dim", "none"]);
+  });
+
+  /** 윤곽의 점마다의 구역 */
+  function zones(x: number) {
+    const na = GEOMETRY.naMax;
+    const [cx, , cz] = GEOMETRY.apertureCenter;
+    const out = orderOutlines(
+      [{ x, y: 0, state: "full" }],
+      ANNULAR,
+      GEOMETRY,
+    );
+    return segments(out).map(([p]) =>
+      pupilZone(Math.hypot(p[0] - cx, p[2] - cz), na * K, barrel),
+    );
+  }
+
+  it("광원의 바깥 반지름이 NA보다 작은 0차는 모든 점이 pass다", () => {
+    expect(new Set(zones(0))).toEqual(new Set(["pass"]));
+  });
+
+  it("중심이 NA의 세 배인 차수는 pass인 점이 없다", () => {
+    const far = zones(3 * GEOMETRY.naMax);
+    expect(far.length).toBeGreaterThan(0);
+    expect(far).not.toContain("pass");
   });
 });
