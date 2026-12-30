@@ -29,12 +29,16 @@ const TEST_IDS = {
 /** 문장의 id. 방향과 위치가 장면 상자 밖에 있어도 같은 문장을 가리킨다. */
 const SENTENCE_ID = "section-sentence";
 
-/** 단면의 문장: 어느 선의 단면이고 레지스트가 남는 구간이 몇 곳인가. 워커의 답이 올 때 다시 읽는다. */
+/**
+ * 단면의 문장: 어느 선의 단면이고 레지스트가 남는 구간이 몇 곳인가. 워커의 답이 올 때 다시 읽는다.
+ * 계산되지 않음에서는 단면을 그리지 않으므로 문장도 없다. 지난 표본의 구간 수를 읽지 않는다.
+ */
 function useSentence(): string | null {
   useSimStore((s) => s.cutVersion);
   useSimStore((s) => s.resultVersion);
+  const notComputed = useSimStore((s) => s.violations.length > 0);
   const cut = getCut();
-  if (!cut) return null;
+  if (!cut || notComputed) return null;
   // `intervals`는 `from, to` 쌍을 이어 붙인 배열이라 구간의 수는 길이의 절반이다.
   return t("section.sr", {
     axis: cut.orientation === "horizontal" ? "y" : "x",

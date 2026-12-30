@@ -523,3 +523,23 @@ test("(22) 패턴을 바꾸고 새 결과가 오기 전에는 그려 둔 결과�
   await expect(scene(page)).toHaveAttribute("data-azimuth", "-75.0");
   await expect.poll(() => label.boundingBox()).not.toEqual(before.box);
 });
+
+test("(23) 계산되지 않는 값이면 단면의 문장이 지난 결과의 구간 수를 읽지 않는다", async ({
+  page,
+}) => {
+  await open(page, SECTION);
+  const lines = await count(page, "data-resist-polygons");
+  await expect.poll(() => sentence(page)).toBe(said("y", 0, lines));
+
+  await commit(page, "cd", "9999");
+  await expect(scene(page)).toHaveAttribute(
+    "data-result-state",
+    "not-computed",
+  );
+  await expect(scene(page)).not.toHaveAttribute("data-section-intervals", /.*/);
+  // 단면이 없으므로 토글과 위치 입력의 설명에도 구간의 수가 없다.
+  await expect.poll(() => sentence(page)).toBe("");
+
+  await commit(page, "cd", "60");
+  await expect.poll(() => sentence(page)).toBe(said("y", 0, lines));
+});
