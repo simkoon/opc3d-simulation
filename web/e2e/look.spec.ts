@@ -121,3 +121,12 @@ test("(3) 장비 단계에만 1 m 격자의 바닥이 있다", async ({ page }) 
   await idle(page);
   await expect(scene(page)).toHaveAttribute("data-floor-grid", "1");
 });
+
+test("(4) 심선은 두 구간이고 L 형상에서도 여섯 부품을 그린다", async ({
+  page,
+}) => {
+  await open(page);
+  await expect(scene(page)).toHaveAttribute("data-core-runs", "2");
+  await open(page, "./?p=l_shape");
+  await expect(scene(page)).toHaveAttribute("data-parts", "6");
+});

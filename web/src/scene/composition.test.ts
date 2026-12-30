@@ -7,13 +7,16 @@ import {
   Mesh,
   MeshBasicMaterial,
   PerspectiveCamera,
+  Ray,
   Raycaster,
   Vector3,
 } from "three";
 import { describe, expect, it } from "vitest";
-import { FOV_DEG, poseToLookAt, stationPose } from "./controls";
+import { FOV_DEG, poseToLookAt, type Station, stationPose } from "./controls";
+import { CORE_RADIUS } from "./dimensions";
 import {
   buildParts,
+  coreRuns,
   labelAnchors,
   type PartGeometry,
   reticlePatternRect,
@@ -28,10 +31,14 @@ const BADGE = { right: 321, bottom: 51 };
 const scene = buildParts();
 const all = [...scene.parts, scene.support];
 
-function overviewCamera(width = WIDTH, height = HEIGHT): PerspectiveCamera {
+function overviewCamera(
+  width = WIDTH,
+  height = HEIGHT,
+  station: Station = "overview",
+): PerspectiveCamera {
   const aspect = width / height;
   const { position, target } = poseToLookAt(
-    stationPose("overview", { halfWidthNm: 1, halfHeightNm: 1 }, aspect),
+    stationPose(station, { halfWidthNm: 1, halfHeightNm: 1 }, aspect),
   );
   const camera = new PerspectiveCamera(FOV_DEG, aspect, 0.1, 50);
   camera.position.set(...position);
@@ -200,4 +207,94 @@ describe("좁은 화면(390 x 844의 장면 상자 358 x 405)의 기본 시점",
       }
     }
   });
+});
+
+// 계산 결과가 놓이는 자리가 가장 잘 보여야 한다(D-42 L5). 반투명한 물과 유리도 가리는 것으로 센다. 색이
+// 섞이면 2D와 다른 색이 된다.
+describe("무늬의 가운데를 가리는 것이 없다", () => {
+  const linspace = (half: number, count: number) =>
+    Array.from(
+      { length: count },
+      (_, i) => -half + (2 * half * i) / (count - 1),
+    );
+
+  /** 무늬 자리의 [x, z] 상대 좌표를 장면의 점으로 */
+  const on = (rect: typeof waferPatternRect, x: number, z: number) =>
+    new Vector3(rect.center[0] + x, rect.center[1], rect.center[2] + z);
+
+  /** 가운데 정사각(한 변의 60%)과 두 축의 띠(폭 30%, 끝에서 끝까지) */
+  function middle(): Vector3[] {
+    const half = waferPatternRect.side / 2;
+    const points: Vector3[] = [];
+    for (const x of linspace(0.6 * half, 7)) {
+      for (const z of linspace(0.6 * half, 7)) {
+        points.push(on(waferPatternRect, x, z));
+      }
+    }
+    for (const narrow of linspace(0.3 * half, 5)) {
+      for (const long of linspace(half, 15)) {
+        points.push(on(waferPatternRect, narrow, long));
+        points.push(on(waferPatternRect, long, narrow));
+      }
+    }
+    return points;
+  }
+
+  it.each(["overview", "stage"] as const)(
+    "%s 정거장에서 웨이퍼 무늬의 가운데와 두 축의 띠가 후드, 물, 렌즈에 가리지 않는다",
+    (station) => {
+      const from = overviewCamera(WIDTH, HEIGHT, station);
+      const material = new MeshBasicMaterial({ side: DoubleSide });
+      const blockers = scene.parts
+        .filter((p) => p.id === "hood" || p.id === "lens")
+        .flatMap((p) => p.faces.map((f) => new Mesh(f.geometry, material)));
+      const raycaster = new Raycaster();
+      const blocked: string[] = [];
+      for (const point of middle()) {
+        const toPoint = point.clone().sub(from.position);
+        raycaster.set(from.position, toPoint.clone().normalize());
+        raycaster.far = toPoint.length() - 1e-4;
+        if (raycaster.intersectObjects(blockers).length > 0) {
+          blocked.push(`${point.x.toFixed(3)},${point.z.toFixed(3)}`);
+        }
+      }
+      expect(blocked).toEqual([]);
+    },
+  );
+
+  it.each(["overview", "reticle", "stage"] as const)(
+    "%s 정거장에서 두 무늬가 심선에 가리지 않는다",
+    (station) => {
+      const from = overviewCamera(WIDTH, HEIGHT, station).position;
+      const hidden: string[] = [];
+      for (const rect of [reticlePatternRect, waferPatternRect]) {
+        // 5 x 5 칸의 가운데
+        const steps = linspace((rect.side / 2) * 0.8, 5);
+        for (const x of steps) {
+          for (const z of steps) {
+            const point = on(rect, x, z);
+            const length = from.distanceTo(point);
+            const sight = new Ray(from, point.clone().sub(from).normalize());
+            for (const run of coreRuns()) {
+              for (let i = 1; i < run.length; i += 1) {
+                const nearest = new Vector3();
+                const gap = sight.distanceSqToSegment(
+                  new Vector3(...run[i - 1]),
+                  new Vector3(...run[i]),
+                  nearest,
+                );
+                if (
+                  gap < CORE_RADIUS * CORE_RADIUS &&
+                  from.distanceTo(nearest) < length - 1e-4
+                ) {
+                  hidden.push(`${point.x.toFixed(3)},${point.y.toFixed(3)}`);
+                }
+              }
+            }
+          }
+        }
+      }
+      expect(hidden).toEqual([]);
+    },
+  );
 });

@@ -22,6 +22,11 @@ export const NOTCH_DRAW_MM = 5;
 /** 가운데 필드에 그리는 무늬 자리 표시의 한 변. 그림에만 쓰는 값이고 실제보다 크다. 단위 mm. */
 export const PATTERN_MARK_MM = 4;
 
+/** 빛의 심선의 반지름. 그림에만 쓰는 값이다. 단위 m. */
+export const CORE_RADIUS = 0.008;
+/** 심선이 레티클 판의 위에서 끊기는 높이. 무늬를 가로지르지 않는다. 단위 m. */
+export const CORE_GAP_RETICLE_M = 0.06;
+
 /** 바닥의 접촉 그림자를 굽는 넓이 [가로, 두께, 깊이]. 장비의 발자국이다. 그림에만 쓰는 값이다. 단위 m. */
 export const FLOOR_SIZE_M: [number, number, number] = [2, 0.04, 0.9];
 /** 접촉 그림자의 가운데 x. 왼쪽의 레이저까지 든다. */

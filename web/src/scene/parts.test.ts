@@ -16,6 +16,7 @@ import {
   beamPath,
   beamPoints,
   buildParts,
+  coreRuns,
   type FaceRole,
   HEIGHTS,
   type PartGeometry,
@@ -442,8 +443,78 @@ describe("잘린 면의 방향", () => {
           triangles += 1;
         }
       }
-      // 후드의 잘린 면은 아직 body다(Task 3).
-      if (id !== "hood") expect(triangles).toBeGreaterThan(0);
+      expect(triangles).toBeGreaterThan(0);
     },
   );
+});
+
+// 웨이퍼 무늬의 위를 비운다(D-42 L5).
+describe("띄운 후드와 끊긴 심선", () => {
+  const ring = () =>
+    part("hood").faces.filter((f) =>
+      ["body", "body-dim", "cut"].includes(f.role),
+    );
+
+  it("후드 고리는 웨이퍼에서 3 cm 이상 뜨고 앞을 자른 면이 축을 지난다", () => {
+    expect(boxOf(ring()).min.y).toBeGreaterThanOrEqual(HEIGHTS.wafer + 0.03);
+    expect(boxOf(part("hood").faces).max.z).toBeCloseTo(0, 3);
+  });
+
+  it("물의 면은 고리의 바닥 위에만 있고 자른 평면을 채우지 않는다", () => {
+    const water = faces("hood", "water");
+    expect(water.length).toBeGreaterThan(0);
+    expect(boxOf(water).min.y).toBeGreaterThanOrEqual(
+      boxOf(ring()).min.y - 1e-6,
+    );
+    for (const face of water) {
+      const at = vertices(face);
+      const index = face.geometry.getIndex();
+      if (!index) throw new Error("index가 없다");
+      for (let i = 0; i < index.count; i += 3) {
+        const triangle = [0, 1, 2].map((k) => at[index.getX(i + k)]);
+        expect(triangle.some((v) => Math.abs(v.z) > 1e-6)).toBe(true);
+      }
+    }
+  });
+
+  it("후드의 모서리선은 웨이퍼 윗면까지 내려오고 무늬의 가운데를 가로지르지 않는다", () => {
+    const position = part("hood").edges.getAttribute("position");
+    const points = Array.from({ length: position.count }, (_, i) =>
+      new Vector3().fromBufferAttribute(position, i),
+    );
+    const bottom = Math.min(...points.map((p) => p.y));
+    expect(bottom).toBeLessThanOrEqual(HEIGHTS.wafer + 0.002);
+    // 웨이퍼 위의 선에 축의 평면을 가로지르는 지름이 없다.
+    for (let i = 0; i < points.length; i += 2) {
+      const [a, b] = [points[i], points[i + 1]];
+      if (a.y > HEIGHTS.wafer + 0.002 || b.y > HEIGHTS.wafer + 0.002) continue;
+      expect(a.distanceTo(b)).toBeLessThan(0.05);
+    }
+  });
+
+  it("후드의 잘린 면은 cut이다", () => {
+    expect(faces("hood", "cut").length).toBeGreaterThan(0);
+  });
+
+  it("심선의 구간은 둘이고 레티클 무늬의 위에서 끊겨 판 아래에서 이어져 렌즈의 끝에서 끝난다", () => {
+    const { laser, elbow, fold, pupil, nose } = beamPoints;
+    const runs = coreRuns();
+    expect(runs).toHaveLength(2);
+    const [first, second] = runs;
+    expect(first.slice(0, -1)).toEqual([laser, elbow, fold]);
+    const stop = first[first.length - 1];
+    expect([stop[0], stop[2]]).toEqual([0, 0]);
+    expect(stop[1]).toBeGreaterThanOrEqual(HEIGHTS.plateTop + 0.05);
+    expect(stop[1]).toBeLessThan(fold[1]);
+    const start = second[0];
+    expect([start[0], start[2]]).toEqual([0, 0]);
+    expect(start[1]).toBeLessThanOrEqual(
+      boxOf(part("reticle").faces).min.y + 1e-6,
+    );
+    expect(second.slice(1)).toEqual([pupil, nose]);
+    // 렌즈의 끝 아래, 웨이퍼까지는 심선이 없다.
+    for (const at of runs.flat()) {
+      expect(at[1]).toBeGreaterThanOrEqual(HEIGHTS.nose);
+    }
+  });
 });
