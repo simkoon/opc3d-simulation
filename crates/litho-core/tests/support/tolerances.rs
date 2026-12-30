@@ -130,3 +130,7 @@ pub const CONTOUR_ANALYTIC_NM: f64 = 1e-3;
 /// it; at a diffusion of 20 nm, where the amplitude is smallest, that moves the width by about
 /// 0.012 nm. Over it, do not widen: the anchor of the threshold does not hold; C-12, C-16.
 pub const ANCHOR_WIDTH_NM: f64 = 0.05;
+
+/// Area inside the target outline of the L shape against the chrome of its mask raster
+/// (`SimOutput.mask`, the display grid), relative. Not yet measured; C-12.
+pub const TARGET_VS_RASTER_REL: f64 = 0.0;

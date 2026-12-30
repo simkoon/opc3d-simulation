@@ -12,6 +12,7 @@
 //! * `read_*`: the contour read from the image that a `Simulator` holds.
 //! * `cut_*`: the resist on a cut line and the diffused intensity along it and at a point.
 //! * `limit_*`: the doses at which a window with no printed shape starts to have one.
+//! * `target_*`: the outline of the drawn layout.
 //!
 //! The default dense L/S 120/60 image is two-beam, `I = a + b·cos(2πx/120)`: only
 //! the 0th and the ±1st orders reach it. A cut at the mean `a` leaves a line of half
@@ -25,20 +26,22 @@ mod support;
 
 use litho_core::presets::RESIST_THRESHOLD;
 use litho_core::resist::contour::{extract, intervals};
+use litho_core::resist::target::target_outlines;
 use litho_core::resist::{
     CONTOUR_MAX_NODES_PER_AXIS, CONTOUR_STEP_NM, Contours, Polygon, ResistLine, ResistRead,
     ResistState, Window,
 };
 use litho_core::{
     Axis, BandLimited, CUT_POINTS, Complex64, CutOrientation, LithoError, OpticsInput, ParamField,
-    PresetId, Quality, Scenario, SimOutput, Simulator, optics_catalog, preset_catalog, simulate,
+    PresetId, Quality, Scenario, SimOutput, Simulator, mask_of, optics_catalog, preset_catalog,
+    simulate,
 };
 use proptest::prelude::*;
 use std::f64::consts::{PI, TAU};
 use support::summary::{self, Entry};
 use support::tolerances::{
     ANCHOR_WIDTH_NM, CONTOUR_ANALYTIC_NM, CONTOUR_RESIDUAL_ABS, DIFFUSION_ATTENUATION_REL,
-    THRESHOLD_ANCHOR_ABS,
+    TARGET_VS_RASTER_REL, THRESHOLD_ANCHOR_ABS,
 };
 
 const REQ: &str = "RES-01";
@@ -1585,5 +1588,257 @@ fn limit_default_contact_array_opens_one_dose_step_above_c14() {
             state,
             "dose {value}"
         );
+    }
+}
+
+/// Outlines with their points rounded to 1e-6 nm, so that sums like `30 - 600` compare.
+fn rounded(lines: &[Vec<[f64; 2]>]) -> Vec<Vec<[f64; 2]>> {
+    let round = |v: f64| (v * 1e6).round() / 1e6;
+    lines
+        .iter()
+        .map(|line| line.iter().map(|&[x, y]| [round(x), round(y)]).collect())
+        .collect()
+}
+
+fn closed(line: &[[f64; 2]]) -> bool {
+    line.first() == line.last()
+}
+
+/// The x of every outline that is one vertical segment over the whole height of `window`.
+fn upright_edges(lines: &[Vec<[f64; 2]>], window: Window) -> Vec<f64> {
+    let mut xs: Vec<f64> = lines
+        .iter()
+        .map(|line| {
+            assert_eq!(line.len(), 2, "{line:?}");
+            assert_eq!(line[0][0], line[1][0], "not vertical: {line:?}");
+            let (low, high) = (line[0][1].min(line[1][1]), line[0][1].max(line[1][1]));
+            assert_eq!((low, high), (window.y0, window.y1), "{line:?}");
+            line[0][0]
+        })
+        .collect();
+    xs.sort_by(f64::total_cmp);
+    xs
+}
+
+#[test]
+fn target_of_dense_ls_is_the_upright_edges_of_every_line() {
+    let window = square_window(600.0);
+    let got = rounded(&target_outlines(&Scenario::of(PresetId::DenseLs), window));
+    // x = +-30 + 120 k inside the window: -570, -510, .. 570.
+    let expected: Vec<f64> = (0..20).map(|i| -570.0 + 60.0 * f64::from(i)).collect();
+    assert_eq!(upright_edges(&got, window), expected);
+}
+
+#[test]
+fn target_of_the_contact_array_is_squares_cut_by_the_window_c17() {
+    let got = rounded(&target_outlines(
+        &Scenario::of(PresetId::ContactArray),
+        square_window(600.0),
+    ));
+    let (whole, cut): (Vec<_>, Vec<_>) = got.iter().partition(|line| closed(line));
+    // Holes at 120 k: nine per axis are whole, the ones at +-600 are halves or a quarter.
+    assert_eq!((whole.len(), cut.len()), (81, 40));
+    for line in whole {
+        assert_eq!(line.len(), 5, "{line:?}");
+        for axis in [0, 1] {
+            let values: Vec<f64> = line.iter().map(|p| p[axis]).collect();
+            let low = values.iter().copied().fold(f64::INFINITY, f64::min);
+            let high = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            assert_eq!(high - low, 60.0, "{line:?}");
+            assert_eq!((low + 30.0).rem_euclid(120.0), 0.0, "{line:?}");
+        }
+        // Counter-clockwise, like an outer ring of a contour.
+        assert_eq!(area(&line[..4]), 3600.0, "{line:?}");
+    }
+    for line in cut {
+        assert!(line.len() == 4 || line.len() == 3, "{line:?}");
+        for &[x, y] in [line[0], line[line.len() - 1]].iter() {
+            assert!(x.abs() == 600.0 || y.abs() == 600.0, "{line:?}");
+        }
+    }
+}
+
+#[test]
+fn target_of_an_isolated_pattern_is_cut_by_the_window_c17() {
+    let window = square_window(600.0);
+    let line = rounded(&target_outlines(&Scenario::of(PresetId::IsoLine), window));
+    assert_eq!(upright_edges(&line, window), [-30.0, 30.0]);
+    // The line runs through the tile: a window of the whole tile has no end of it either.
+    let tile = square_window(2048.0);
+    let whole = rounded(&target_outlines(&Scenario::of(PresetId::IsoLine), tile));
+    assert_eq!(upright_edges(&whole, tile), [-30.0, 30.0]);
+
+    // Line end: the two lines with their tips closed, open towards the window edge.
+    let got = rounded(&target_outlines(&Scenario::of(PresetId::LineEnd), window));
+    assert_eq!(got.len(), 2, "{got:?}");
+    let mut tips = Vec::new();
+    for line in &got {
+        assert_eq!(line.len(), 4, "{line:?}");
+        assert!(!closed(line));
+        let tip = line[1][1];
+        assert_eq!(line[2][1], tip, "{line:?}");
+        assert_eq!((line[1][0] - line[2][0]).abs(), 60.0);
+        for end in [line[0], line[3]] {
+            assert_eq!(end[1], 600.0 * tip.signum(), "{line:?}");
+        }
+        tips.push(tip);
+    }
+    tips.sort_by(f64::total_cmp);
+    assert_eq!(tips, [-50.0, 50.0]);
+}
+
+/// Area of a closed outline, which repeats its first point at the end.
+fn outline_area(line: &[[f64; 2]]) -> f64 {
+    assert!(closed(line), "{line:?}");
+    area(&line[..line.len() - 1])
+}
+
+fn l_shape(cd: f64) -> Scenario {
+    Scenario {
+        cd_nm: Some(cd),
+        ..Scenario::of(PresetId::LShape)
+    }
+}
+
+#[test]
+fn target_of_the_l_shape_is_one_hexagon() {
+    for cd in [10.0, 60.0, 61.0, 200.0] {
+        let got = target_outlines(&l_shape(cd), square_window(600.0));
+        assert_eq!(got.len(), 1, "{got:?}");
+        let line = &got[0];
+        assert_eq!(line.len(), 7, "{line:?}");
+        // The corners of the union: no vertex pair along the edge the two arms share.
+        let mut corners: Vec<[f64; 2]> = line[..6].to_vec();
+        corners.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+        assert_eq!(
+            corners,
+            [
+                [-cd, -cd],
+                [-cd, 500.0],
+                [0.0, 0.0],
+                [0.0, 500.0],
+                [250.0, -cd],
+                [250.0, 0.0],
+            ]
+        );
+        let rects: f64 = mask_of(&l_shape(cd))
+            .expect("valid")
+            .rects()
+            .iter()
+            .map(|r| r.width() * r.height())
+            .sum();
+        assert!(
+            (outline_area(line) - rects).abs() <= 1e-9,
+            "{} against {rects}",
+            outline_area(line)
+        );
+    }
+}
+
+#[test]
+fn target_area_of_the_l_shape_is_the_chrome_of_the_raster_c11() {
+    let mut worst = 0.0f64;
+    for cd in [10.0, 60.0, 61.0, 133.0, 200.0] {
+        let s = l_shape(cd);
+        let out = simulate(&s).expect("valid");
+        let [lx, ly] = out.meta.tile_nm;
+        let pixel = lx * ly / out.mask.len() as f64;
+        let chrome: f64 = out.mask.iter().map(|&v| 1.0 - f64::from(v)).sum::<f64>() * pixel;
+        let got = target_outlines(&s, square_window(600.0));
+        let error = (outline_area(&got[0]) / chrome - 1.0).abs();
+        println!("L CD {cd}: outline against raster {error:.3e}");
+        worst = worst.max(error);
+    }
+    summary::record(Entry::at_most(
+        "resist_target_vs_raster_rel",
+        REQ,
+        "max relative difference of the L target outline area and the chrome of the mask raster",
+        worst,
+        TARGET_VS_RASTER_REL,
+        "C-11: 면적 커버리지 래스터의 크롬 넓이는 도형의 넓이다. 타깃 윤곽이 그려진 도형과 같은지 본다",
+    ));
+    assert!(worst <= TARGET_VS_RASTER_REL, "{worst:.2e}");
+}
+
+#[test]
+fn target_never_runs_along_the_window_edge_c17() {
+    let window = |x0, x1, y0, y1| Window::new(x0, x1, y0, y1).expect("a valid window");
+    // Sides that fall on edges of the drawn shapes, inside and beyond the tile.
+    let windows = [
+        square_window(600.0),
+        square_window(30.0),
+        square_window(2048.0),
+        square_window(3000.0),
+        window(-30.0, 90.0, -50.0, 50.0),
+        window(-60.0, 0.0, 0.0, 500.0),
+        window(-90.0, 250.0, -60.0, 1550.0),
+    ];
+    for preset in PRESETS {
+        let mut drawn = 0;
+        for w in windows {
+            for line in target_outlines(&Scenario::of(preset), w) {
+                assert!(line.len() >= 2, "{line:?}");
+                for pair in line.windows(2) {
+                    let [a, b] = [pair[0], pair[1]];
+                    assert!(a != b, "{preset:?} {w:?}: {a:?} twice");
+                    for (axis, side) in [(0, w.x0), (0, w.x1), (1, w.y0), (1, w.y1)] {
+                        assert!(
+                            !(a[axis] == side && b[axis] == side),
+                            "{preset:?} {w:?}: {pair:?}"
+                        );
+                    }
+                }
+                for [x, y] in line {
+                    assert!(w.x0 <= x && x <= w.x1 && w.y0 <= y && y <= w.y1);
+                    drawn += 1;
+                }
+            }
+        }
+        assert!(drawn > 0, "{preset:?}");
+    }
+}
+
+#[test]
+fn target_of_a_window_that_has_no_contour_is_empty() {
+    let s = Scenario::of(PresetId::ContactArray);
+    for w in [
+        Window {
+            x0: f64::NAN,
+            x1: 1.0,
+            y0: 0.0,
+            y1: 1.0,
+        },
+        square_window(1.0e12),
+    ] {
+        assert_eq!(target_outlines(&s, w), Vec::<Vec<[f64; 2]>>::new());
+    }
+    let invalid = Scenario {
+        cd_nm: Some(-1.0),
+        ..s
+    };
+    assert!(target_outlines(&invalid, square_window(600.0)).is_empty());
+}
+
+#[test]
+fn target_comes_with_the_resist_read() {
+    for preset in PRESETS {
+        let s = Scenario {
+            cd_nm: Some(50.0),
+            ..Scenario::of(preset)
+        };
+        let mut simulator = computed(&s);
+        let read = read_of(&mut simulator);
+        assert!(!read.target.is_empty(), "{preset:?}");
+        assert_eq!(read.target, target_outlines(&s, read.contours.window));
+        // The dose does not move the drawn shape.
+        let low = Scenario {
+            optics: OpticsInput {
+                dose: Some(0.8),
+                ..OpticsInput::default()
+            },
+            ..s
+        };
+        simulator.compute(&low, Quality::Final).expect("valid");
+        assert_eq!(read_of(&mut simulator).target, read.target);
     }
 }
