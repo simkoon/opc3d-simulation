@@ -542,3 +542,33 @@ test("(17) 390px에서도 라벨이 컨트롤에 깔리거나 서로 겹치지 �
   await expectAllInside(page);
   await expectNoOverlap(page);
 });
+
+const distance = async (page: Page) =>
+  Number(await scene(page).getAttribute("data-distance"));
+
+test("(18) 라벨 위의 휠과 끌기는 장면의 것이고, 끈 것은 선택이 아니다", async ({
+  page,
+}) => {
+  await open(page);
+  const azimuth = await scene(page).getAttribute("data-azimuth");
+  const box = await boxOf(label(page, "lens"));
+  const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+
+  const before = await distance(page);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.wheel(0, -100);
+  await expect.poll(() => distance(page)).toBeLessThan(before);
+  await idle(page);
+
+  // 라벨에서 시작해 30px를 끌고 라벨 위에서 놓아도 회전이다.
+  const turned = await boxOf(label(page, "lens"));
+  const start = { x: turned.x + 4, y: turned.y + turned.height / 2 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 30, start.y, { steps: 5 });
+  await page.mouse.up();
+  await idle(page);
+  await expect(scene(page)).not.toHaveAttribute("data-azimuth", `${azimuth}`);
+  await expect(scene(page)).toHaveAttribute("data-at", "overview");
+  await selected(page, null);
+});
