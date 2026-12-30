@@ -25,6 +25,7 @@ import {
   barrelArc,
   barrelInnerRadius,
   beamPath,
+  beamPoints,
   type Point3,
   reticlePatternRect,
   sourceCenter,
@@ -73,13 +74,14 @@ function merge(geometries: BufferGeometry[]): BufferGeometry {
   return merged;
 }
 
-const [laser, fold, reticle, pupil, nose, wafer] = beamPath;
+const { laser, elbow, fold, reticle, pupil, nose, wafer } = beamPoints;
 
 /** NA와 상관없는 심선과 조명의 원뿔 */
 function fixed() {
   return {
     core: merge([
-      between(laser, fold, CORE_RADIUS, CORE_RADIUS),
+      between(laser, elbow, CORE_RADIUS, CORE_RADIUS),
+      between(elbow, fold, CORE_RADIUS, CORE_RADIUS),
       between(fold, reticle, CORE_RADIUS, CORE_RADIUS),
       between(reticle, pupil, CORE_RADIUS, CORE_RADIUS),
     ]),
@@ -187,10 +189,12 @@ export function BeamPath({
     const element = box.current;
     if (!element) return;
     element.dataset.beam = ratio === null ? "0" : "1";
+    element.dataset.beamPoints = String(beamPath.length);
     if (ratio !== null) element.dataset.aperture = ratio.toFixed(3);
     invalidate();
     return () => {
       delete element.dataset.beam;
+      delete element.dataset.beamPoints;
       delete element.dataset.aperture;
     };
   }, [box, ratio, invalidate]);

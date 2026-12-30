@@ -140,7 +140,7 @@ const RETICLE_DIMENSION: Dimension = {
 
 /** 부품 라벨이 점에서 떨어지는 쪽과 거리(px). 치수 라벨 둘의 높이를 비켜 선다. */
 const CALLOUTS: Record<PartId, NonNullable<Anchor["callout"]>> = {
-  laser: { side: "left", dx: 24, dy: 0 },
+  laser: { side: "left", dx: 40, dy: 0 },
   illuminator: { side: "right", dx: 40, dy: 0 },
   reticle: { side: "right", dx: 56, dy: 16 },
   lens: { side: "right", dx: 72, dy: 0 },

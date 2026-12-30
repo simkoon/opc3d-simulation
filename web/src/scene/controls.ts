@@ -153,7 +153,8 @@ export function stationPose(
         distance: 2.7 * Math.max(1, OVERVIEW_ASPECT / aspect),
       };
     case "laser":
-      return partPose("laser", -30, 20, 1.9);
+      // 캐비닛의 중심을 보면서 위의 관의 굽이까지 담으려면 위에서 내려다본다.
+      return partPose("laser", -30, 55, 2.6);
     case "source":
       return partPose("illuminator", -20, 18, 1.4);
     case "reticle":

@@ -45,7 +45,7 @@ export interface PartGeometry {
 
 export interface SceneParts {
   parts: PartGeometry[];
-  /** 부품이 공중에 뜨지 않게 받치는 기둥과 다리. 부품이 아니라 라벨도 정거장도 없다. */
+  /** 부품이 공중에 뜨지 않게 받치는 기둥과 팔. 부품이 아니라 라벨도 정거장도 없다. */
   support: PartGeometry;
 }
 
@@ -80,7 +80,7 @@ const TAPER_TOP = 0.47;
 const BARREL_TOP = 0.91;
 const LENS_TOP = 0.955;
 const PLATE_TOP = 1.015;
-/** 빛이 꺾이는 높이. 레이저의 출구와 같다. */
+/** 빛이 꺾이는 높이. 관의 굽이와 조명계 안의 접는 거울이 이 높이에 있다. */
 const BEAM_HEIGHT = 1.365;
 
 const LENS_RADIUS = PARTS.lens.radius ?? 0.24;
@@ -90,10 +90,13 @@ const WATER_RADIUS = 0.058;
 const WAFER_RADIUS = metres(WAFER_DIAMETER_MM) / 2;
 const PLATE = metres(RETICLE_SIDE_MM);
 const TUBE_RADIUS = 0.04;
+/** 관의 굽이를 덮는 상자의 반 변 */
+const ELBOW_HALF = 0.06;
 
 const [LASER_X, LASER_Y, LASER_Z] = PARTS.laser.center;
 const [LASER_W, LASER_H, LASER_D] = PARTS.laser.size;
-const LASER_OUT: Point3 = [LASER_X + LASER_W / 2, BEAM_HEIGHT, LASER_Z];
+/** 캐비닛 윗면의 빛이 나가는 곳. z는 광축과 같아 빛의 길이 한 평면에 남는다. */
+const LASER_OUT: Point3 = [LASER_X, LASER_Y + LASER_H / 2, 0];
 
 /** 퓨필(조리개 고리)의 자리. 고리는 NA를 따라 빔이 그린다. */
 export const apertureCenter: Point3 = [0, 0.625, 0];
@@ -113,15 +116,21 @@ export const waferPatternRect: PatternRect = {
   center: [0, WAFER_TOP + 0.001, 0],
   side: metres(WAFER_PATTERN_SIDE_MM),
 };
-/** 빛의 길의 꼭짓점: 레이저, 조명계의 꺾임, 레티클, 퓨필, 후드, 웨이퍼 */
-export const beamPath: readonly Point3[] = [
-  LASER_OUT,
-  [0, BEAM_HEIGHT, 0],
-  [0, PLATE_TOP, 0],
-  apertureCenter,
-  [0, NOSE_Y, 0],
-  [0, WAFER_TOP, 0],
-];
+/**
+ * 빛의 길의 이름 붙은 점. 캐비닛에서 올라가 관의 굽이(`elbow`)에서 꺾이고, 조명계 안의 거울(`fold`)에서
+ * 다시 꺾여 광축을 따라 내려간다. 쓰는 쪽은 배열의 순번이 아니라 이름으로 읽는다.
+ */
+export const beamPoints = {
+  laser: LASER_OUT,
+  elbow: [LASER_OUT[0], BEAM_HEIGHT, LASER_OUT[2]],
+  fold: [0, BEAM_HEIGHT, 0],
+  reticle: [0, PLATE_TOP, 0],
+  pupil: apertureCenter,
+  nose: [0, NOSE_Y, 0],
+  wafer: [0, WAFER_TOP, 0],
+} satisfies Record<string, Point3>;
+/** 빛의 길의 꼭짓점을 빛의 순서로 */
+export const beamPath: readonly Point3[] = Object.values(beamPoints);
 
 interface Arc {
   start: number;
@@ -296,65 +305,114 @@ function assemble(
   return { id, faces: [...faces, ...clear], edges };
 }
 
+/** 바닥에 선 캐비닛. 굽, 문짝의 이음매, 손잡이, 방열 홈이 있고 윗면의 목에서 빛이 나간다. */
 function laser(segments: number): PartGeometry {
   const front = LASER_Z + LASER_D / 2;
-  // 앞면의 방열 홈
-  const slats = [-2, -1, 0, 1, 2].map((i) =>
-    box(
-      [LASER_W * 0.72, 0.016, 0.012],
-      [LASER_X - LASER_W * 0.04, LASER_Y + i * 0.038, front + 0.006],
-    ),
+  const left = LASER_X - LASER_W / 2;
+  const floor = LASER_Y - LASER_H / 2;
+  const top = LASER_Y + LASER_H / 2;
+  const plinth = 0.04;
+  const collar = 0.02;
+  // 몸체의 위아래
+  const [low, high] = [floor + plinth, top - collar];
+  const tall = high - low;
+  const port = new CylinderGeometry(
+    TUBE_RADIUS * 1.4,
+    TUBE_RADIUS * 1.4,
+    collar,
+    segments / 2,
+  ).translate(LASER_OUT[0], top - collar / 2, LASER_OUT[2]);
+  const onFront = (w: number, h: number, x: number, y: number, deep = 0.006) =>
+    box([w, h, deep], [x, y, front]);
+  // 두 문짝과 위의 판을 가르는 이음매
+  const seams = [
+    onFront(0.008, tall * 0.78, LASER_X, low + tall * 0.4),
+    onFront(LASER_W * 0.92, 0.008, LASER_X, low + tall * 0.81),
+  ];
+  const handles = [-0.022, 0.022].map((dx) =>
+    onFront(0.012, 0.09, LASER_X + dx, low + tall * 0.52, 0.02),
   );
-  // 빛이 나가는 목
-  const port = new CylinderGeometry(0.058, 0.058, 0.03, segments / 2)
-    .rotateZ(-Math.PI / 2)
-    .translate(LASER_OUT[0] + 0.015, LASER_OUT[1], LASER_OUT[2]);
+  // 오른쪽 문 아래와 왼쪽 옆면의 방열 홈
+  const slats = [0, 1, 2, 3].flatMap((i) => {
+    const y = low + 0.06 + i * 0.032;
+    return [
+      onFront(LASER_W * 0.3, 0.012, LASER_X + LASER_W * 0.25, y),
+      box([0.006, 0.012, LASER_D * 0.6], [left, y, LASER_Z]),
+    ];
+  });
   return assemble("laser", {
-    body: [box([LASER_W, LASER_H, LASER_D], [LASER_X, LASER_Y, LASER_Z]), port],
-    "body-dim": slats,
+    body: [
+      box([LASER_W, tall, LASER_D], [LASER_X, low + tall / 2, LASER_Z]),
+      port,
+    ],
+    "body-dim": [
+      box(
+        [LASER_W - 0.03, plinth, LASER_D - 0.03],
+        [LASER_X, floor + plinth / 2, LASER_Z],
+      ),
+      ...seams,
+      ...handles,
+      ...slats,
+    ],
   });
 }
 
-/** 레이저에서 조명계의 왼쪽 벽까지. 앞을 잘라 안의 빛이 보인다. */
+/**
+ * 빔 전달관. 캐비닛 윗면에서 위로 올라가는 구간, 굽이의 덮개, 조명계의 왼쪽 벽까지 가는 가로 구간이다.
+ * 셋 다 카메라 쪽(+z) 절반을 잘라 안의 심선이 보인다.
+ */
 function tube(segments: number): PartGeometry {
-  const [illuminatorW] = PARTS.illuminator.size;
-  const [x0, y, z0] = [LASER_OUT[0] + 0.03, LASER_OUT[1], LASER_OUT[2]];
-  // 레이저의 출구에서 꺾임점을 향하는 직선이 왼쪽 벽과 만나는 곳
-  const x1 = -illuminatorW / 2;
-  const slope = -LASER_Z / -LASER_OUT[0];
-  const z1 = z0 + (x1 - LASER_OUT[0]) * slope;
-  const length = Math.hypot(x1 - x0, z1 - z0);
-  const angle = Math.atan2(z1 - z0, x1 - x0);
-  const lay = (g: BufferGeometry) =>
-    g
-      .rotateZ(-Math.PI / 2)
-      .rotateY(-angle)
-      .translate((x0 + x1) / 2, y, (z0 + z1) / 2);
-  const half = (radius: number, flip: boolean) =>
-    lay(
-      shell(radius, radius, -length / 2, length / 2, BACK, segments / 2, flip),
+  const [x, y0, z] = beamPoints.laser;
+  const [, y] = beamPoints.elbow;
+  const wall = -PARTS.illuminator.size[0] / 2;
+  const s = ELBOW_HALF;
+  const half = segments / 2;
+  // 원점의 세로축을 도는 반쪽 관을 두고 놓는다. 눕혀도(z축 회전) 뒤쪽 절반은 뒤에 남는다.
+  const upright = (g: BufferGeometry, at: number) => g.translate(x, at, z);
+  const level = (g: BufferGeometry, at: number) =>
+    g.rotateZ(-Math.PI / 2).translate(at, y, z);
+  const pipe = (length: number, radius: number, flip: boolean) =>
+    shell(radius, radius, -length / 2, length / 2, BACK, half, flip);
+  // 이음 고리
+  const flange = () =>
+    new CylinderGeometry(
+      TUBE_RADIUS * 1.35,
+      TUBE_RADIUS * 1.35,
+      0.022,
+      half,
+      1,
+      true,
+      BACK.start,
+      BACK.length,
     );
-  // 양끝의 이음 고리
-  const flange = (at: number) =>
-    lay(
-      new CylinderGeometry(
-        TUBE_RADIUS * 1.35,
-        TUBE_RADIUS * 1.35,
-        0.022,
-        segments / 2,
-        1,
-        true,
-        BACK.start,
-        BACK.length,
-      ).translate(0, at, 0),
-    );
+  const rise = y - s - y0;
+  const run = wall - (x + s);
+  // 굽이의 덮개: 뒤, 위, 바깥쪽의 판. 앞과 빛이 드나드는 두 면은 열려 있다.
+  const t = 0.012;
+  const cover = [
+    box([2 * s, 2 * s, t], [x, y, z - s + t / 2]),
+    box([2 * s, t, s - t], [x, y + s - t / 2, z - (s - t) / 2]),
+    box([t, 2 * s - t, s - t], [x - s + t / 2, y - t / 2, z - (s - t) / 2]),
+  ];
+  // 빛을 옆으로 꺾는 거울
+  const mirror = new BoxGeometry(0.1, 0.008, 0.045)
+    .rotateZ(Math.PI / 4)
+    .translate(x, y, z - 0.045 / 2);
   return assemble("tube", {
     body: [
-      half(TUBE_RADIUS, false),
-      flange(-length / 2 + 0.011),
-      flange(length / 2 - 0.011),
+      upright(pipe(rise, TUBE_RADIUS, false), y0 + rise / 2),
+      level(pipe(run, TUBE_RADIUS, false), wall - run / 2),
+      upright(flange(), y0 + 0.011),
+      upright(flange(), y - s - 0.011),
+      level(flange(), x + s + 0.011),
+      level(flange(), wall - 0.011),
+      ...cover,
+      mirror,
     ],
-    "body-dim": [half(TUBE_RADIUS * 0.88, true)],
+    "body-dim": [
+      upright(pipe(rise, TUBE_RADIUS * 0.88, true), y0 + rise / 2),
+      level(pipe(run, TUBE_RADIUS * 0.88, true), wall - run / 2),
+    ],
   });
 }
 
@@ -407,7 +465,7 @@ function illuminator(segments: number): PartGeometry {
   // 빛을 아래로 꺾는 거울
   const mirror = new BoxGeometry(0.1, 0.008, 0.09)
     .rotateZ(-Math.PI / 4)
-    .translate(...beamPath[1]);
+    .translate(...beamPoints.fold);
   // 광원 원판을 잡는 고리
   const [, sy] = sourceCenter;
   const holder = annulus(
@@ -609,7 +667,7 @@ function stage(segments: number): PartGeometry {
   });
 }
 
-/** 뒤의 기둥과 부품마다의 받침, 레이저의 다리. 빛과 열린 면을 가리지 않는 뒤쪽에 둔다. */
+/** 뒤의 기둥과 부품마다의 받침. 빛과 열린 면을 가리지 않는 뒤쪽에 둔다. */
 function support(): PartGeometry {
   const z = -0.34;
   const columnTop = 1.26;
@@ -617,19 +675,6 @@ function support(): PartGeometry {
   const arm = (y: number, to: number, width: number) =>
     box([width, 0.045, to - (z + 0.04)], [0, y, (to + z + 0.04) / 2]);
   const foot = box([0.36, 0.035, 0.2], [0, 0.0175, z]);
-  // 레이저를 받치는 바닥의 장과 다리 둘
-  const under = LASER_Y - LASER_H / 2;
-  const cabinet = 0.5;
-  const base = box([0.4, cabinet, 0.26], [LASER_X, cabinet / 2, LASER_Z]);
-  const posts = [-0.14, 0.14].map((dx) =>
-    box(
-      [0.04, under - cabinet, 0.04],
-      [LASER_X + dx, (under + cabinet) / 2, LASER_Z],
-    ),
-  );
-  const seams = [0.17, 0.33].map((y) =>
-    box([0.34, 0.01, 0.008], [LASER_X, y, LASER_Z + 0.134]),
-  );
   return assemble("support", {
     "body-dim": [
       column,
@@ -637,9 +682,6 @@ function support(): PartGeometry {
       arm(1.19, -PARTS.illuminator.size[2] / 2, 0.12),
       arm(0.975, -PARTS.reticle.size[2] / 2, 0.12),
       arm(0.7, -LENS_RADIUS, 0.12),
-      base,
-      ...posts,
-      ...seams,
     ],
   });
 }
@@ -649,7 +691,11 @@ function support(): PartGeometry {
  * 그 부품이 잡힌다.
  */
 export const labelAnchors: Readonly<Record<PartId, Point3>> = {
-  laser: [LASER_X - LASER_W / 2, LASER_Y, LASER_Z + LASER_D / 2],
+  laser: [
+    LASER_X - LASER_W / 2 + 0.03,
+    LASER_Y + LASER_H / 4,
+    LASER_Z + LASER_D / 2,
+  ],
   illuminator: [
     PARTS.illuminator.size[0] / 2,
     PARTS.illuminator.center[1],

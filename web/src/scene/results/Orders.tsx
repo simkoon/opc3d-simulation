@@ -43,7 +43,7 @@ import {
   orderSegments,
   selectOrders,
 } from "../orders";
-import { apertureCenter, apertureMaxRadius, beamPath } from "../parts";
+import { apertureCenter, apertureMaxRadius, beamPoints } from "../parts";
 import { makeDataTexture, spectrumBytes } from "../textures";
 import {
   CONE_OPACITY,
@@ -51,7 +51,7 @@ import {
   type SceneColors,
 } from "../tokens";
 
-const [, , RETICLE, , , WAFER] = beamPath;
+const { reticle: RETICLE, wafer: WAFER } = beamPoints;
 
 /** 통과한 차수의 선 굵기(px) */
 const SOLID_WIDTH = 2;

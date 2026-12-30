@@ -46,8 +46,8 @@ export interface Part {
  * (composition.test.ts).
  */
 export const PARTS: Readonly<Record<PartId, Part>> = {
-  /** ArF 엑시머 레이저(광원 종류는 IMG-02). 상자. 왼쪽 뒤. */
-  laser: { id: "laser", center: [-0.7, 1.3, -0.18], size: [0.5, 0.26, 0.32] },
+  /** ArF 엑시머 레이저(광원 종류는 IMG-02). 바닥에 선 캐비닛. 왼쪽. */
+  laser: { id: "laser", center: [-0.6, 0.36, -0.1], size: [0.36, 0.72, 0.36] },
   /** 조명계. 앞이 열린 상자. */
   illuminator: {
     id: "illuminator",
