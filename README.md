@@ -67,7 +67,7 @@ GitHub Actions의 `verify` job과 같은 순서(`cargo fmt`, `clippy`, `cargo te
 - **OPC Studio와는 기본 광학 조건에서만 비교한다.** 골든은 ICCAD-13 커널 뱅크 하나로 계산한 SOCS 경로에만 있다. 이 경로는 화면의 광학 값을 받지 않으므로, 조명, NA, 디포커스를 바꾼 결과는 OPC Studio와 비교한 적이 없다. 커널이 전제하는 광원과 타일 길이는 확인하지 못했다([docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-09, A10).
 - **광학은 바꿀 수 있고, 항목마다 확인한 조건이 다르다.** 바꿀 수 있는 것은 조명 여섯 형태(원형, 환형, 다이폴 X·Y, 쿼드러폴 C-quad·Quasar), 바깥쪽 σ 0.30~0.95, 안쪽 σ 0~0.90(바깥쪽보다 0.01 이상 작아야 한다), 극 열림각 15~90°, NA 0.60~1.35, 디포커스 −200~200 nm, 도즈 0.50~1.50이다. 파장 193 nm와 액침 굴절률 1.44는 고정이다. 기본값(NA 1.35, 환형 σ 0.7/0.9, 디포커스 0) 밖에서 확인한 것은 위에 적은 광원 형태, 디포커스, 해상 한계, 통과 비율, 고립 패턴, 구적의 시험 조건과 미리보기 비교의 조건이다. 2광속 간섭, 대칭·이동·방향, 서브픽셀 CD, 통계 극값의 정확도, 치수 범위를 훑는 색 범위 항목은 기본 광학에서 잰 것이다.
 - **도즈는 영상을 바꾸지 않고 그래프의 임계선(임계값 ÷ 도즈)만 옮긴다.** 임계값 0.3131은 기본 광학 조건의 밀집 선 120/60이 도즈 1.0에서 60 nm로 찍히게 맞춘 값이다. 실제 레지스트를 재서 맞춘 값은 아니다. 광학 조건을 바꾸면 이 기준은 성립하지 않는다([docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-14).
-- **검증한 것은 aerial image 계산이다.** 벡터 결상과 편광, 두꺼운 마스크, 레지스트, 렌즈 수차는 모델에 없다. OPC와 3D 장면은 아직 없고 검증 대상도 아니다.
+- **검증한 것은 aerial image 계산과 인쇄 컨투어의 위치다.** 레지스트는 임계값과 가우시안 확산의 단순 모델이다. 확산 뒤 세기가 임계값 ÷ 도즈 이하인 곳에 레지스트가 남는다. 확산 길이(기본 5 nm)와 두께(90 nm)는 재어 맞춘 값이 아니라 예시 값이고, 두께는 계산에 들어가지 않는다. 깊이 방향의 변화, 현상, 쓰러짐은 모델에 없다. 컨투어 위치의 검증은 이 모델 안에서의 계산 정확도(`resist_*`)이고 실제 웨이퍼와 비교한 것이 아니며, 고립 패턴은 가운데 ±600 nm 안에서만 확인했다([docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-16, C-17). 벡터 결상과 편광, 두꺼운 마스크, 렌즈 수차는 모델에 없다. OPC와 3D 장면은 아직 없고 검증 대상도 아니다.
 - **색 범위는 고정이다.** 히트맵은 0부터 상한(`AERIAL_DISPLAY_MAX`)까지의 고정 범위다. 테스트가 매번 **기본 광학에서** 스캔 최댓값이 상한보다 작은지 확인한다. 다른 광학(조명, NA, 디포커스)에서는 상한을 넘는 강도가 나올 수 있다. 예를 들어 구멍이 큰 접점 배열을 좁은 원형 조명으로 비출 때다. 그 값은 `preset_scan.other_optics_max`에 통과 기준 없이 보고만 한다(접점 배열의 기본 치수와 큰 구멍 두 치수에서 여섯 조명 형태, NA 0.60과 1.35, 디포커스 0과 200 nm, 바깥 시그마의 최솟값과 기본값을 조합한 144점을 미리보기 품질로 계산한 값이며, 범위 전체의 최댓값이 아니다). 넘으면 앱은 범례, 통계 칸, 컷라인 그래프에 넘었다고 표시하고, 통계의 최댓값은 잘리지 않은 숫자다. 스캔이 훑은 것은 컨트롤마다 로그 간격 8개 값의 조합, 프리셋마다 그 가운데 가장 밝은 세 점에서 1 nm까지 좁힌 좌표 패턴 탐색, 그리고 코드 리뷰에서 찾은 점 하나다. 그 사이의 모든 치수를 계산한 것은 아니므로 "범위 전체의 최댓값"이 아니라 "이 스캔이 찾은 최댓값"이다. 그 값과 점은 아래 표의 `preset_scan.max_intensity`에 있고, 거친 스캔점에서 출발한 탐색만으로 코드 리뷰가 찾은 점의 값 이상에 닿았는지는 `preset_scan.search_reaches_known_peak`에 있다. 상한을 넘는 강도가 나오는 조건이면 그 픽셀은 범위의 맨 위 색으로 그려진다.
 - **아주 작은 접점은 화면에서 거의 검게 보인다.** 이 스캔에서 가장 밝은 픽셀이 색 한 칸(상한 ÷ 255)보다 어두운 점은 접점 배열의 CD 10 nm 전부와 피치 200 nm 이상의 CD 19 nm였다. 구멍이 빛을 거의 통과시키지 않는 실제 결과이고 계산 오류가 아니다. CD 10 nm 점들은 CD를 11 nm로 바꿔도 모든 픽셀이 색 번호 0이라 화면이 달라지지 않는다. 피치 200 nm 이상의 CD 19 nm 점들은 다르다. 화면 색의 반올림은 반 칸부터 다음 색이 되므로 구멍 근처의 일부 픽셀이 색 번호 1이고, CD를 20 nm로 바꾸면 구멍 근처의 일부 픽셀 색이 한 칸 달라진다. 그래서 절대 변화의 하한(`preset_scan.field_sensitivity_min`)은 가장 밝은 픽셀이 색 한 칸 이상인 점에 적용한다. 색 한 칸보다 어둡지만 보이는 점은 색이 바뀌는 픽셀이 있는지를 보고(`preset_scan.dim_point_changed_pixels_min`), 두 영상의 모든 픽셀이 색 번호 0인 점만 뺀다(그 수는 `preset_scan.sub_visible_points`).
 - **통계 칸의 최소·최대 강도는 타일 전체 극값을 구한 값이다.** 표시 격자 표본의 극값이 아니라, 패턴 중심 강도와 같은 대역 제한 영상의 계산 타일 전체 극값이다. 정의의 정본은 [docs/CONVENTIONS.md](docs/CONVENTIONS.md) C-13이다. 최소 <= 중심 <= 최대는 구성상 성립하고, 거친 스캔점(다섯 프리셋의 컨트롤마다 로그 간격 8개 값의 조합, 프리셋마다 많아야 60개)과 색 범위 항목의 패턴 탐색이 계산한 점에서의 확인이 `preset_scan.stats_order`에 있다. 정확도는 오라클 시나리오 15개에서 잰 것이다(`stats_extrema.*`). 접점 배열의 네 치수에서는 f64 기준 구현의 극값과도 비교한다(`contact_hard_points_*`). 극값을 구할 때 쓰는 건너뛰기와 주기 축소는 추정과 근사이며, 거친 스캔점 전부에서 전수 다듬기와 비교한 가장 큰 차가 `preset_scan.pruned_vs_exhaustive_max`에 있다. 다듬는 후보 수에는 상한이 있고, 오라클 시나리오 15개와 색 범위 스캔이 계산하는 점에서 거기에 닿지 않음을 테스트가 매번 확인한다. 허용 범위에는 상한에 닿는 치수도 있다(예: 접점 배열 피치 880 nm, CD 10 nm). 앱 화면은 상한에 닿았는지를 보이지 않고, 그런 두 치수에서 값이 전수 다듬기와 같은지는 `preset_scan.capped_points_vs_exhaustive_max`에 있다. 위에 적은 점들 밖의 치수에서 정확도, 건너뛰기·주기 축소의 영향, 상한은 테스트가 확인하지 않는다.
@@ -94,7 +94,7 @@ node scripts/update-readme-validation.mjs --check                               
 
 표는 `scripts/update-readme-validation.mjs`가 `target/validation/summary.json`에서 만든다. 손으로 고치지 않는다. 실측값은 유효숫자 2자리이고 기계마다 끝자리가 다를 수 있어서, CI는 항목 id와 허용오차만 요약과 비교한다.
 
-#### 통과 기준 (146개)
+#### 통과 기준 (148개)
 
 | 항목 | 요구사항 | 측정량 | 허용오차 | 실측값 | 근거 |
 |---|---|---|---|---|---|
@@ -210,10 +210,12 @@ node scripts/update-readme-validation.mjs --check                               
 | `raster.subpixel_edge_step` | PHYS-03 | max \|change of boundary-pixel coverage - 0.25\| for a 1 nm edge move on 4 nm pixels | ≤ 1e-6 | 0 | 면적 커버리지 래스터: 4 nm 픽셀에서 에지를 1 nm 옮길 때 경계 픽셀이 정확히 0.25 바뀐다 |
 | `resist_anchor_dense_ls_width_nm` | RES-01 | max \|printed width - 60 nm\| of dense L/S 120/60 over diffusion 0, 5, 10, 20 nm, nm | ≤ 5e-2 | 0.015 | D-34: 기본 광학, 도즈 1.0에서 결상부터 컨투어까지 거친 선폭. 임계값이 영상의 평균이라 선폭은 주기의 절반이고 확산은 평균을 바꾸지 않는다 |
 | `resist_contour_2d_nm` | RES-01 | max \|I - level\| / \|grad I\| over two-dimensional lattice contours, nm | ≤ 1e-3 | 2.2e-5 | C-17: I = a + b (cos ux + cos uy) 의 컨투어 점에서 닫힌 식의 세기 차를 기울기로 나눈 거리 |
+| `resist_contour_end_to_end_nm` | RES-01 | max \|contour x - two-beam closed form\| from mask through imaging, P 90 to 140 nm, nm | ≤ 5e-2 | 0.026 | 마스크 → Abbe → 확산 → 컨투어. 차이는 광원 구적 오차 ÷ 에지의 기울기다 |
 | `resist_contour_residual` | RES-01 | max \|I - level\| over contour points by an independent f64 sum, clear field = 1 | ≤ 1e-5 | 4.1e-8 | C-17: 컨투어의 모든 점은 확산한 대역 제한 영상에서 임계선 위에 있다. 시험 파일의 f64 푸리에 합으로 다시 읽는다 |
 | `resist_contour_three_beam_nm` | RES-01 | max \|contour x - closed form\| over three-beam images with diffusion, nm | ≤ 1e-3 | 1.3e-5 | C-17: I = \|a0 + 2 a1 cos u\|^2 의 인쇄 에지는 cos u의 2차 방정식의 근이다. 확산은 1차와 2차 고조파를 따로 줄인다 |
 | `resist_contour_two_beam_nm` | RES-01 | max \|contour x - closed form\| over two-beam images with diffusion and dose, nm | ≤ 1e-3 | 3.6e-6 | C-17: I = a + b cos 의 인쇄 에지는 acos((t - a) / (b g1))의 자리다. t = 임계값 / 도즈, g1은 확산의 감쇠 |
 | `resist_diffusion_attenuation_rel` | RES-01 | max relative error of the diffused amplitude and mean | ≤ 1e-6 | 1.7e-7 | C-16: 확산은 대역 제한 영상에 가우시안을 합성곱한 것이라 주파수 f의 코사인은 exp(-2 pi^2 sigma^2 f^2)배가 되고 평균은 그대로다 |
+| `resist_target_vs_raster_rel` | RES-01 | max relative difference of the L target outline area and the chrome of the mask raster | ≤ 1e-7 | 3.5e-9 | C-11: 면적 커버리지 래스터의 크롬 넓이는 도형의 넓이다. 타깃 윤곽이 그려진 도형과 같은지 본다 |
 | `resist_threshold_anchor_mean` | RES-01 | \|image mean - RESIST_THRESHOLD\|, clear field = 1 | ≤ 1e-4 | 4.4e-5 | D-34: 기본 광학의 밀집 L/S 120/60 영상 평균이 임계값이다. 도즈 1.0에서 이 패턴이 설계 치수로 찍히는 근거 |
 | `resist_threshold_anchor_two_beam` | RES-01 | \|(max + min)/2 - image mean\|, clear field = 1 | ≤ 1e-4 | 4e-9 | D-34: a + b·cos 꼴이면 최댓값과 최솟값의 가운데가 평균이고, 평균에서 자른 선은 주기의 절반이다 |
 | `source_second_moment` | PHYS-05 | max \|weighted mean of sigma^2 - (sigma_in^2 + sigma_out^2)/2\| | ≤ 1e-12 | 4e-14 | C-08: equal-area ring midpoints give the annulus second moment exactly |
@@ -245,7 +247,7 @@ node scripts/update-readme-validation.mjs --check                               
 | `two_beam_ref_p90_cd45` | PHYS-05 | max \|f64 reference - closed form\|, P = 90 nm, CD = 45 nm, S = 8640 | ≤ 3e-3 | 3.2e-4 | O-3; measured 1.6e-4 .. 3.8e-4 in the research prototype |
 | `units_and_grid_pixel_ratio` | PHYS-05 | max pixel / (lambda / (4 NA)) over eight periodic pitches | ≤ 1 | 1 | C-10: the pixel never exceeds lambda/(4 NA) = 35.74 nm |
 
-#### 보고 전용 (40개)
+#### 보고 전용 (50개)
 
 | 항목 | 측정량 | 실측값 | 근거 |
 |---|---|---|---|
@@ -287,6 +289,16 @@ node scripts/update-readme-validation.mjs --check                               
 | `preset_scan.sub_visible_points` | scan points where every display pixel of both pictures (CD and CD changed by 1 nm) has colour index 0 (lut.ts), so the screen does not change; excluded from the sensitivity checks; their weakest relative intensity change per nm of CD is 0.31 | 8 | 다섯 프리셋의 허용 치수 범위 전체를 로그 간격 8값(컨트롤마다)으로 훑은 결정적 스캔점 |
 | `quadrature_reference_doubled_contact` | \|reference S 49152 - S 98304\| at contact 594/446, conventional 0.95, NA 0.60, z 0 nm | 5.2e-4 | report: how far the dense reference itself still moves |
 | `quadrature_reference_doubled_l_shape` | \|reference S 12288 - S 24576\| at L 90, conventional 0.95, NA 1.35, z 200 nm | 1.9e-4 | report: how far the dense reference itself still moves |
+| `resist_contact_opens_at_dose` | dose above which the default contact array 120/60 starts to open, diffusion 5 nm | 1.2 | D-34: 임계값 / 확산 뒤 세기의 창 안 최댓값. 도즈 1.0에서는 전면에 레지스트가 남는다 |
+| `resist_contour_ms_contact_array` | native time of one +-600 nm contour and target read, contact_array, median of 5, ms | 3.3 | 확산 계수를 만든 뒤의 읽기. 잰 기계의 값이고 통과 기준이 아니다 |
+| `resist_contour_ms_dense_ls` | native time of one +-600 nm contour and target read, dense_ls, median of 5, ms | 5.4 | 확산 계수를 만든 뒤의 읽기. 잰 기계의 값이고 통과 기준이 아니다 |
+| `resist_contour_ms_iso_line` | native time of one +-600 nm contour and target read, iso_line, median of 5, ms | 15 | 확산 계수를 만든 뒤의 읽기. 잰 기계의 값이고 통과 기준이 아니다 |
+| `resist_contour_ms_l_shape` | native time of one +-600 nm contour and target read, l_shape, median of 5, ms | 21 | 확산 계수를 만든 뒤의 읽기. 잰 기계의 값이고 통과 기준이 아니다 |
+| `resist_contour_ms_line_end` | native time of one +-600 nm contour and target read, line_end, median of 5, ms | 26 | 확산 계수를 만든 뒤의 읽기. 잰 기계의 값이고 통과 기준이 아니다 |
+| `resist_printed_width_dense_ls_nm` | printed width of the drawn 60 nm line of dense_ls at y = 0 nm, default settings, nm | 60 | D-34: 임계값은 밀집 L/S 120/60에 맞춘 것이고 다른 패턴의 폭은 보정한 값이 아니다. 기록만 한다 |
+| `resist_printed_width_iso_line_nm` | printed width of the drawn 60 nm line of iso_line at y = 0 nm, default settings, nm | 38 | D-34: 임계값은 밀집 L/S 120/60에 맞춘 것이고 다른 패턴의 폭은 보정한 값이 아니다. 기록만 한다 |
+| `resist_printed_width_l_shape_nm` | printed width of the drawn 60 nm line of l_shape at y = 250 nm, default settings, nm | 39 | D-34: 임계값은 밀집 L/S 120/60에 맞춘 것이고 다른 패턴의 폭은 보정한 값이 아니다. 기록만 한다 |
+| `resist_printed_width_line_end_nm` | printed width of the drawn 60 nm line of line_end at y = 400 nm, default settings, nm | 38 | D-34: 임계값은 밀집 L/S 120/60에 맞춘 것이고 다른 패턴의 폭은 보정한 값이 아니다. 기록만 한다 |
 | `stats_extrema.display_sample_gap_max` | largest distance between the display-grid sample extrema and the dense oracle (clear field = 1); at 접점 배열 피치 160, CD 90 | 6.7e-3 | 오라클 시나리오 15개에서 잰 값 (C-13) |
 | `stats_extrema.polished_max` | largest number of candidates polished for one extremum (min or max); at 고립 라인 CD 40 | 52 | 오라클 시나리오 15개 (C-13) |
 
@@ -297,8 +309,8 @@ node scripts/update-readme-validation.mjs --check                               
 | 프리셋 | 광원점 수 | 중앙값(ms) |
 |---|---|---|
 | `dense_ls` | 6120 | 3 |
-| `iso_line` | 6120 | 37 |
-| `line_end` | 1140 | 190 |
+| `iso_line` | 6120 | 38 |
+| `line_end` | 1140 | 192 |
 | `contact_array` | 12288 | 3 |
-| `l_shape` | 1140 | 121 |
+| `l_shape` | 1140 | 127 |
 <!-- validation:end -->
