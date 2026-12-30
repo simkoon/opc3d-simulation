@@ -53,9 +53,10 @@ describe("buildParts", () => {
       const { labelAnchor, faces: all } = part(id);
       expect(labelAnchor, id).toBeDefined();
       const box = boxOf(all).expandByScalar(1e-6);
-      expect(box.containsPoint(new Vector3(...(labelAnchor ?? [NaN]))), id).toBe(
-        true,
-      );
+      expect(
+        box.containsPoint(new Vector3(...(labelAnchor ?? [NaN]))),
+        id,
+      ).toBe(true);
     }
     expect(part("tube").labelAnchor).toBeUndefined();
     expect(scene.support.labelAnchor).toBeUndefined();
