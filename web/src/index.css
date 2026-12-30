@@ -43,6 +43,8 @@
   /* 장비의 명도 세 단계: 받침과 바닥(base), 하우징(body), 잘린 면(cut). cut은 조명 없이 칠한다. */
   --color-scene-cut: #ccd4e0;
   --color-scene-base: #1f2631;
+  --color-scene-chrome: #9aa5b6;
+  --color-scene-quartz: #18202b;
 
   --motion-fast: 100ms;
   --motion-base: 160ms;

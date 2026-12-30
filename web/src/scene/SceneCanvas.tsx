@@ -33,6 +33,7 @@ import { type ResultState, resultState } from "./resultState";
 import { thicknessBar } from "./results/Resist";
 import { useSectionCut } from "./results/Section";
 import { keepsSolid } from "./steady";
+import { MASK_EDGE } from "./textures";
 import {
   decideTier,
   initialTier,
@@ -247,6 +248,8 @@ interface Drawn {
   orders: number | null;
   sourceArcs: number | null;
   spectrum: number | null;
+  /** 마스크를 크롬과 석영으로 가르는 투과율. 마스크를 그리지 않는 장면에서는 null */
+  maskEdge: number | null;
 }
 
 /** 그린 프레임의 상태와 결과. 결과를 그리지 않는 단계에서는 `result`가 null이다. */
@@ -269,6 +272,7 @@ const DRAWN_ATTRIBUTES = [
   "data-orders",
   "data-source-arcs",
   "data-spectrum",
+  "data-mask-edge",
   "data-gl-textures",
   "data-gl-geometries",
 ] as const;
@@ -294,6 +298,7 @@ function writeDrawn(
           drawn.orders,
           drawn.sourceArcs,
           drawn.spectrum,
+          drawn.maskEdge,
           memory.textures,
           memory.geometries,
         ]
@@ -423,6 +428,10 @@ function useDrawn(
             : null,
       sourceArcs: optics?.source.length ?? null,
       spectrum: content ? Number(content.kind === "continuous") : null,
+      maskEdge:
+        (scene === "machine" || scene === "mask") && result.mask
+          ? MASK_EDGE
+          : null,
     };
   }, [result, scene, show, sectionIntervals]);
 }

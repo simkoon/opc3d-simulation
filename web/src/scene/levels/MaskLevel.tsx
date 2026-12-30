@@ -68,7 +68,11 @@ export function MaskLevel({
       <Plate halfNm={halfNm} colors={colors} />
       {result && (
         <>
-          <MaskMap result={result} dimmed={state === "not-computed"} />
+          <MaskMap
+            result={result}
+            colors={colors}
+            dimmed={state === "not-computed"}
+          />
           <ResultFrame
             side={patternSize(result.meta)}
             shown={state === "preview" || state === "computing"}

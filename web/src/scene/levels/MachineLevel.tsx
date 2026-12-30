@@ -372,7 +372,7 @@ function Results({
     <>
       <Light result={result} colors={colors} dimmed={dimmed} />
       <OnRect rect={reticlePatternRect} result={result}>
-        <MaskMap result={result} dimmed={dimmed} />
+        <MaskMap result={result} colors={colors} dimmed={dimmed} />
         <ResultFrame side={side} shown={stale} colors={colors} />
       </OnRect>
       <OnRect rect={waferPatternRect} result={result}>

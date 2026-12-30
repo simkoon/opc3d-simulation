@@ -18,6 +18,8 @@ export const SCENE_COLOR_NAMES = [
   "scene-resist-cut",
   "scene-cut",
   "scene-base",
+  "scene-chrome",
+  "scene-quartz",
   "beam",
   "overlay-before",
   "overlay-line",
