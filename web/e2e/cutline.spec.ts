@@ -716,15 +716,36 @@ test("(19b) 새 패턴의 결과를 기다리는 동안 앞 패턴의 선을 잡
 test.describe("터치", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 780 } });
 
-  /** 손가락으로 (x, y)에서 위로 px만큼 민다. */
+  /**
+   * 손가락으로 (x, y)에서 위로 px만큼 민다. Input.synthesizeScrollGesture는 리눅스의 헤드리스
+   * Chromium에서 아무것도 움직이지 않아 손가락 이벤트를 직접 보낸다.
+   */
   async function swipeUp(page: Page, x: number, y: number, px: number) {
     const cdp = await page.context().newCDPSession(page);
-    await cdp.send("Input.synthesizeScrollGesture", {
-      x,
-      y,
-      yDistance: -px,
-      gestureSourceType: "touch",
-    });
+    const touch = (
+      type: "touchStart" | "touchMove" | "touchEnd",
+      touchPoints: { x: number; y: number }[],
+    ) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+    await touch("touchStart", [{ x, y }]);
+    for (let moved = 5; moved <= px; moved += 5) {
+      await touch("touchMove", [{ x, y: y - moved }]);
+    }
+    await touch("touchEnd", []);
+    // 관성으로 더 움직이는 동안 다음 손가락을 대지 않게, 10프레임 동안 자리가 같을 때까지 기다린다.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          let last = window.scrollY;
+          let still = 0;
+          const frame = () => {
+            still = window.scrollY === last ? still + 1 : 0;
+            last = window.scrollY;
+            if (still >= 10) resolve();
+            else requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        }),
+    );
     await cdp.detach();
   }
 
