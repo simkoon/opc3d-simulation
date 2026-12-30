@@ -12,6 +12,7 @@ import {
 } from "react";
 import { formatDim } from "../i18n/format";
 import { t } from "../i18n/t";
+import { partOfStation } from "../state/parts";
 import { levelOf, type Station } from "../state/viewState";
 import { useSimStore } from "../store/simStore";
 import { type DimLabel, DimLabels } from "../ui/DimLabels";
@@ -362,6 +363,13 @@ export default function SceneCanvas({
     shown !== null && shown.resistHeight !== null,
   );
   const drawn = useMemo(() => ({ state, result: shown }), [state, shown]);
+  // 선택된 부품은 지금 보는 곳의 부품이다(시험용 속성).
+  const part = partOfStation(at);
+  useEffect(() => {
+    const element = box.current;
+    if (part) element?.setAttribute("data-selected-part", part);
+    return () => element?.removeAttribute("data-selected-part");
+  }, [box, part]);
   return (
     <>
       <div ref={wrapper} data-testid="scene-view" className="h-full w-full">

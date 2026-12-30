@@ -1,0 +1,176 @@
+// 장비 부품의 라벨(D-28, D-37, 02.1-UI-SPEC "Part Selection"). 장면 위에 겹치는 보통의 DOM 목록이고 빛의
+// 순서가 DOM 순서이자 Tab 순서다. 자리는 장면이 프레임마다 투영해 쓴다. 3D를 누르지 않아도 여기에서
+// 모든 부품에 닿는다. `scene/`을 가져오지 않는다.
+
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { formatDim } from "../i18n/format";
+import { t } from "../i18n/t";
+import { registerLabel } from "../state/labels";
+import {
+  onHoverPart,
+  PART_IDS,
+  type PartId,
+  partOfStation,
+  selectPart,
+  setFocusPart,
+  setHoverPart,
+} from "../state/parts";
+import { levelOf } from "../state/viewState";
+import { useSimStore } from "../store/simStore";
+import { goToPart } from "./choosePart";
+import { focusRing } from "./ParamRow";
+
+const NAMES = {
+  laser: "part.laser",
+  illuminator: "part.illuminator",
+  reticle: "part.reticle",
+  lens: "part.lens",
+  hood: "part.hood",
+  stage: "part.stage",
+} as const;
+
+/** 값을 끼우지 않는 설명 */
+const DESCRIPTIONS = {
+  illuminator: "part.illuminator.desc",
+  reticle: "part.reticle.desc",
+  lens: "part.lens.desc",
+  stage: "part.stage.desc",
+} as const;
+
+/** 파장과 굴절률은 코어가 준 결과의 값이다. 결과 전에는 아직 모르므로 설명이 없다. */
+function usePartDescription(id: PartId): string | null {
+  const lambda = useSimStore((s) => s.meta?.optics.lambda_nm);
+  const n = useSimStore((s) => s.meta?.optics.immersion_n);
+  if (id === "laser") {
+    return lambda === undefined
+      ? null
+      : t("part.laser.desc", { lambda: formatDim(lambda) });
+  }
+  if (id === "hood") {
+    return n === undefined ? null : t("part.hood.desc", { n: formatDim(n) });
+  }
+  return t(DESCRIPTIONS[id]);
+}
+
+/**
+ * 고른 칸은 면과 테두리와 `accent` 글자다. 자리는 장면이 `translate`로 쓰므로 `press`의 `scale`과 겹치지
+ * 않는다. 강제 색에서는 바탕이 사라져 선택을 `Highlight` 테두리로 남긴다.
+ */
+const labelClass = `press pointer-events-auto absolute top-0 left-0 h-11 cursor-pointer whitespace-nowrap rounded-sm border border-line bg-overlay-chip px-2 py-0 text-label font-semibold text-ink hover:bg-raised data-hover:bg-raised aria-[current=true]:border-accent aria-[current=true]:bg-accent-soft aria-[current=true]:text-accent compact:h-6 forced-colors:aria-[current=true]:border-2 forced-colors:aria-[current=true]:border-[Highlight] ${focusRing}`;
+
+function PartLabel({
+  id,
+  selected,
+  hovered,
+}: {
+  id: PartId;
+  selected: boolean;
+  hovered: boolean;
+}) {
+  const element = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(
+    () =>
+      element.current
+        ? registerLabel(`part-${id}`, element.current)
+        : undefined,
+    [id],
+  );
+  const description = usePartDescription(id);
+  const descriptionId = `part-${id}-desc`;
+  return (
+    <li>
+      <button
+        ref={element}
+        type="button"
+        data-testid={`part-${id}`}
+        data-hover={hovered ? "" : undefined}
+        aria-current={selected ? "true" : undefined}
+        aria-describedby={description ? descriptionId : undefined}
+        // 자리를 잡기 전에는 보이지 않는다.
+        style={{ visibility: "hidden" }}
+        onClick={() => {
+          goToPart(id);
+          selectPart(id);
+        }}
+        // 터치에는 호버가 없다.
+        onPointerEnter={(e) => {
+          if (e.pointerType !== "touch") setHoverPart(id);
+        }}
+        onPointerLeave={() => setHoverPart(null)}
+        onFocus={() => setFocusPart(id)}
+        onBlur={() => setFocusPart(null)}
+        className={labelClass}
+      >
+        {t(NAMES[id])}
+      </button>
+      {description && (
+        <span id={descriptionId} className="sr-only">
+          {description}
+        </span>
+      )}
+    </li>
+  );
+}
+
+/** 라벨에서 부품까지의 선. 두 끝은 장면이 쓴다. */
+function Leader({ id }: { id: PartId }) {
+  const element = useRef<SVGLineElement>(null);
+  useLayoutEffect(
+    () =>
+      element.current
+        ? registerLabel(`part-${id}-leader`, element.current)
+        : undefined,
+    [id],
+  );
+  return (
+    <line
+      ref={element}
+      style={{ visibility: "hidden" }}
+      strokeWidth={1}
+      className="stroke-scene-edge forced-colors:stroke-[CanvasText]"
+    />
+  );
+}
+
+function Parts({ selected }: { selected: PartId | null }) {
+  const [hovered, setHovered] = useState<PartId | null>(null);
+  useEffect(() => onHoverPart(setHovered), []);
+  // 다른 축척으로 가면 가리키던 것이 남지 않는다.
+  useEffect(
+    () => () => {
+      setHoverPart(null);
+      setFocusPart(null);
+    },
+    [],
+  );
+  return (
+    <>
+      <svg
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 h-full w-full"
+      >
+        {PART_IDS.map((id) => (
+          <Leader key={id} id={id} />
+        ))}
+      </svg>
+      {/* 목록 자신은 자리를 갖지 않는다. 버튼의 자리는 장면 상자가 기준이다. */}
+      <ul aria-label={t("part.list_aria")} className="m-0 list-none p-0">
+        {PART_IDS.map((id) => (
+          <PartLabel
+            key={id}
+            id={id}
+            selected={selected === id}
+            hovered={hovered === id}
+          />
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/** 장비 단계에만 있다. */
+export function PartList() {
+  const at = useSimStore((s) => s.view.at);
+  if (levelOf(at) !== "machine") return null;
+  return <Parts selected={partOfStation(at)} />;
+}

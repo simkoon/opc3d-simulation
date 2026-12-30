@@ -64,3 +64,38 @@ export function clampCenter(
   const half = width / 2 + margin;
   return Math.max(half, Math.min(boxWidth - half, x));
 }
+
+type Rect = { left: number; top: number; width: number; height: number };
+
+/**
+ * 가운데가 (x, y)인 라벨이 `taken`의 어느 것에도 겹치지 않는 가장 가까운 y. 가로는 옮기지 않는다. 빈
+ * 자리가 없으면 상자 안의 y를 그대로 준다.
+ */
+export function freeY(
+  x: number,
+  y: number,
+  label: { width: number; height: number },
+  taken: readonly Rect[],
+  boxHeight: number,
+  gap = 4,
+): number {
+  const half = label.height / 2;
+  const clamp = (v: number) =>
+    Math.max(half + gap, Math.min(boxHeight - half - gap, v));
+  const beside = taken.filter(
+    (r) =>
+      x - label.width / 2 < r.left + r.width && x + label.width / 2 > r.left,
+  );
+  const free = (v: number) =>
+    v === clamp(v) &&
+    beside.every(
+      (r) => v - half >= r.top + r.height + gap || v + half <= r.top - gap,
+    );
+  const wanted = clamp(y);
+  if (free(wanted)) return wanted;
+  const found = beside
+    .flatMap((r) => [r.top - gap - half, r.top + r.height + gap + half])
+    .filter(free)
+    .sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted))[0];
+  return found ?? wanted;
+}

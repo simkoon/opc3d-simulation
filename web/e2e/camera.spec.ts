@@ -216,7 +216,19 @@ test("(7) 장면 밖의 방향키는 카메라를 돌리지 않고 Tab은 갇히
   await scene(page).focus();
   await page.keyboard.press("Tab");
   await expect(scene(page)).not.toBeFocused();
-  // 상자 안의 순서는 표시 토글(고른 칸), 다음 버튼, 시점 버튼이다. 전체 시점에는 다음 버튼이 없다.
+  // 상자 안의 순서는 부품 라벨(빛의 순서), 표시 토글(고른 칸), 다음 버튼, 시점 버튼이다. 전체 시점에는
+  // 다음 버튼이 없다.
+  for (const part of [
+    "laser",
+    "illuminator",
+    "reticle",
+    "lens",
+    "hood",
+    "stage",
+  ]) {
+    await expect(page.getByTestId(`part-${part}`)).toBeFocused();
+    await page.keyboard.press("Tab");
+  }
   await expect(page.getByTestId("show-light")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByTestId("rotate-left")).toBeFocused();

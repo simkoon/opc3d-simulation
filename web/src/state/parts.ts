@@ -1,0 +1,68 @@
+// 장비의 부품과 정거장의 대응(D-28, 02.1-UI-SPEC "Part Selection"). 라벨 버튼(`ui/`)과 3D 형상(`scene/`)이
+// 함께 쓰므로 three와 React를 가져오지 않는 여기에 둔다. 선택된 부품은 따로 저장하지 않는다. 지금 보는
+// 곳(`view.at`)의 부품이다.
+
+import type { Station } from "./viewState";
+
+/** 빛이 지나는 순서다. 라벨의 DOM 순서이자 Tab 순서다. */
+export const PART_IDS = [
+  "laser",
+  "illuminator",
+  "reticle",
+  "lens",
+  "hood",
+  "stage",
+] as const;
+
+export type PartId = (typeof PART_IDS)[number];
+
+export function stationOfPart(id: PartId): Station {
+  return id === "illuminator" ? "source" : id;
+}
+
+/** 부품이 없는 곳(장비 전체, nm와 mm의 단계)은 null이다. */
+export function partOfStation(at: Station): PartId | null {
+  return PART_IDS.find((id) => stationOfPart(id) === at) ?? null;
+}
+
+/**
+ * 지금 가리키는 부품. 포인터를 움직일 때마다 바뀔 수 있어 스토어에 두지 않는다. 늦게 듣는 쪽도 지금
+ * 값을 받는다.
+ */
+function pointed() {
+  let current: PartId | null = null;
+  const listeners = new Set<(id: PartId | null) => void>();
+  return {
+    set(id: PartId | null): void {
+      if (id === current) return;
+      current = id;
+      for (const listener of listeners) listener(id);
+    },
+    on(listener: (id: PartId | null) => void): () => void {
+      listeners.add(listener);
+      listener(current);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
+/** 형상이나 라벨 위의 포인터. 둘의 호버가 함께 켜진다. */
+export const { set: setHoverPart, on: onHoverPart } = pointed();
+/** 라벨의 포커스. 형상의 모서리선이 알려 준다. */
+export const { set: setFocusPart, on: onFocusPart } = pointed();
+
+const selections = new Set<(id: PartId) => void>();
+
+/** 부품을 골랐다. 카메라를 옮기는 것은 부른 쪽이고, 여기는 컨트롤로 가는 쪽에 알린다. */
+export function selectPart(id: PartId): void {
+  for (const listener of selections) listener(id);
+}
+
+export function onSelectPart(listener: (id: PartId) => void): () => void {
+  selections.add(listener);
+  return () => {
+    selections.delete(listener);
+  };
+}

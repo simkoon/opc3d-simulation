@@ -16,6 +16,7 @@ import { levelOf, type Station } from "../state/viewState";
 import { useSimStore } from "../store/simStore";
 import { NextLevelButton } from "./NextLevelButton";
 import { focusRing } from "./ParamRow";
+import { PartList } from "./PartList";
 import { ScaleBadge } from "./ScaleBadge";
 import { ScaleLadder } from "./ScaleLadder";
 import { SceneBoundary, SceneError, SceneLoading } from "./SceneFallback";
@@ -99,6 +100,8 @@ export function SceneScreen() {
       <div
         ref={box}
         data-testid="scene"
+        // 장면이 라벨의 자리를 잡을 때 겹침을 찾는 상자다.
+        data-label-host=""
         role="group"
         aria-label={t("scene.aria")}
         aria-describedby={keysId}
@@ -125,6 +128,7 @@ export function SceneScreen() {
               onBusy={setBusy}
               onWheelBlocked={showHint}
             />
+            <PartList />
             {/* 장면이 올라온 뒤에만 보인다. 위쪽 겹침: 왼쪽 위의 축척 배지, 오른쪽 위의 상태 칩,
                 그 아래 가운데의 말. 600px보다 좁으면 한 열로 쌓여 겹치지 않는다. */}
             <div className="pointer-events-none absolute inset-x-0 top-0 grid grid-cols-1 items-start gap-2 p-2 min-[600px]:grid-cols-[1fr_auto]">

@@ -39,6 +39,8 @@ export interface PartGeometry {
   faces: Face[];
   /** 모서리선. 점 둘이 선분 하나다. */
   edges: BufferGeometry;
+  /** 라벨의 지시선이 닿는 점. 부품 여섯에만 있다. */
+  labelAnchor?: Point3;
 }
 
 export interface SceneParts {
@@ -642,18 +644,37 @@ function support(): PartGeometry {
   });
 }
 
+/**
+ * 지시선이 닿는 점. 부품의 겉에서 처음 시점의 카메라에 보이고, 윤곽선에서 안쪽이라 그 자리를 누르면
+ * 그 부품이 잡힌다.
+ */
+export const labelAnchors: Readonly<Record<PartId, Point3>> = {
+  laser: [LASER_X - LASER_W / 2, LASER_Y, LASER_Z + LASER_D / 2],
+  illuminator: [
+    PARTS.illuminator.size[0] / 2,
+    PARTS.illuminator.center[1],
+    PARTS.illuminator.size[2] / 4,
+  ],
+  reticle: [PARTS.reticle.size[0] / 2, 0.975, PARTS.reticle.size[2] / 4],
+  lens: [LENS_RADIUS * 0.85, PARTS.lens.center[1], 0],
+  hood: [HOOD_RADIUS * 0.7, HOOD_Y.bottom + 0.02, 0],
+  stage: [PARTS.stage.size[0] * 0.45, 0.09, PARTS.stage.size[2] / 4],
+};
+
 /** 장비의 형상을 만든다. 만든 geometry는 부른 쪽이 dispose한다. */
 export function buildParts(segments: number = SEGMENTS): SceneParts {
-  return {
-    parts: [
-      laser(segments),
-      tube(segments),
-      illuminator(segments),
-      reticle(),
-      lens(segments),
-      hood(segments),
-      stage(segments),
-    ],
-    support: support(),
-  };
+  const parts = [
+    laser(segments),
+    tube(segments),
+    illuminator(segments),
+    reticle(),
+    lens(segments),
+    hood(segments),
+    stage(segments),
+  ].map((part) =>
+    part.id === "tube" || part.id === "support"
+      ? part
+      : { ...part, labelAnchor: labelAnchors[part.id] },
+  );
+  return { parts, support: support() };
 }

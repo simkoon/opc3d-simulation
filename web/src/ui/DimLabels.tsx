@@ -29,7 +29,8 @@ function Label({ id, text }: DimLabel) {
       data-testid={id}
       // 자리를 잡기 전에는 보이지 않는다. 뒤의 visibility와 transform은 LabelProjector가 쓴다.
       style={{ visibility: "hidden" }}
-      className="pointer-events-none absolute top-0 left-0 rounded-sm border border-line bg-overlay-chip px-2 text-label whitespace-nowrap text-ink"
+      // 부품 라벨의 지시선 위에 그린다.
+      className="pointer-events-none absolute top-0 left-0 z-[1] rounded-sm border border-line bg-overlay-chip px-2 text-label whitespace-nowrap text-ink"
     >
       {text}
     </span>

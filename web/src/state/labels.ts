@@ -1,10 +1,13 @@
 // 장면 위에 겹치는 DOM 라벨의 등록부(D-37). DOM은 `ui/`가 그리고 자리는 `scene/`이 프레임마다
 // 쓴다. 프레임마다 읽으므로 React 상태에 넣지 않는다. three를 가져오지 않는다.
 
-const labels = new Map<string, HTMLElement>();
+/** 글자 상자이거나 부품 라벨의 지시선(SVG)이다. */
+export type LabelElement = HTMLElement | SVGElement;
+
+const labels = new Map<string, LabelElement>();
 const listeners = new Set<() => void>();
 
-export function registerLabel(id: string, element: HTMLElement): () => void {
+export function registerLabel(id: string, element: LabelElement): () => void {
   labels.set(id, element);
   for (const listener of listeners) listener();
   return () => {
@@ -13,7 +16,7 @@ export function registerLabel(id: string, element: HTMLElement): () => void {
   };
 }
 
-export function getLabels(): ReadonlyMap<string, HTMLElement> {
+export function getLabels(): ReadonlyMap<string, LabelElement> {
   return labels;
 }
 

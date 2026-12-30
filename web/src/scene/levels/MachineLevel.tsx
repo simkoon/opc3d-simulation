@@ -3,9 +3,13 @@
 //
 // 레티클 위의 마스크 무늬와 웨이퍼 위의 결과 무늬는 실제보다 크게 그린다. 돋보기 창이나 떠 있는 삽화를
 // 만들지 않는다(D-31).
+//
+// 부품 여섯은 누를 수 있다(D-28). 라벨 버튼과 같은 선택이고, 6px 넘게 끈 것은 회전이다. 호버와 선택은
+// 모서리선만 바꾼다.
 
-import { useFrame } from "@react-three/fiber";
-import { type RefObject, useEffect, useMemo, useRef } from "react";
+import { Line } from "@react-three/drei";
+import { type ThreeEvent, useFrame, useThree } from "@react-three/fiber";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import {
   LineBasicMaterial,
   type Material,
@@ -13,8 +17,18 @@ import {
   MeshPhysicalMaterial,
   MeshStandardMaterial,
 } from "three";
+import {
+  onFocusPart,
+  onHoverPart,
+  PART_IDS,
+  type PartId,
+  partOfStation,
+  selectPart,
+  setHoverPart,
+} from "../../state/parts";
 import type { Show } from "../../state/viewState";
 import { useSimStore } from "../../store/simStore";
+import { goToPart } from "../../ui/choosePart";
 import { BeamPath } from "../BeamPath";
 import { fitRect } from "../coords";
 import { type Dimension, DimLine, labelPoint } from "../DimLine";
@@ -30,6 +44,7 @@ import type { Anchor } from "../LabelProjector";
 import {
   buildParts,
   type FaceRole,
+  labelAnchors,
   type PartGeometry,
   type PatternRect,
   reticlePatternRect,
@@ -86,12 +101,17 @@ function materials(colors: SceneColors) {
     color: colors["scene-edge"],
     toneMapped: false,
   });
+  // 가리키거나 포커스가 온 부품
+  const edgeInk = new LineBasicMaterial({
+    color: colors.ink,
+    toneMapped: false,
+  });
   // 바닥은 조명 없이 어둡게 둔다. 장비보다 밝으면 장비가 묻힌다.
   const floor = new MeshBasicMaterial({
     color: colors["scene-body-dim"],
     toneMapped: false,
   });
-  return { face, edge, floor };
+  return { face, edge, edgeInk, floor };
 }
 
 // 치수선은 무늬 자리의 높이(판과 원판의 윗면 바로 위)에 긋는다.
@@ -115,11 +135,110 @@ const RETICLE_DIMENSION: Dimension = {
   offset: [0.34, 0, 0],
 };
 
-/** 라벨이 서는 곳 */
+/** 부품 라벨이 점에서 떨어지는 쪽과 거리(px). 치수 라벨 둘의 높이를 비켜 선다. */
+const CALLOUTS: Record<PartId, NonNullable<Anchor["callout"]>> = {
+  laser: { side: "left", dx: 24, dy: 0 },
+  illuminator: { side: "right", dx: 40, dy: 0 },
+  reticle: { side: "right", dx: 56, dy: 16 },
+  lens: { side: "right", dx: 72, dy: 0 },
+  hood: { side: "right", dx: 72, dy: -40 },
+  stage: { side: "right", dx: 56, dy: 16 },
+};
+
+/** 라벨이 서는 곳. 치수 라벨이 먼저 서고 부품 라벨이 비킨다. */
 export const MACHINE_ANCHORS: readonly Anchor[] = [
-  WAFER_DIMENSION,
-  RETICLE_DIMENSION,
-].map((d) => ({ id: d.id, position: labelPoint(d) }));
+  ...[WAFER_DIMENSION, RETICLE_DIMENSION].map((d) => ({
+    id: d.id,
+    position: labelPoint(d),
+  })),
+  ...PART_IDS.map((id) => ({
+    id: `part-${id}`,
+    position: labelAnchors[id],
+    callout: CALLOUTS[id],
+  })),
+];
+
+/** 모서리선은 누르는 대상이 아니다. 선의 잡는 폭이 1 m라 빈 곳을 눌러도 잡힌다. */
+const noRaycast = () => null;
+
+/** 6px 넘게 움직인 뒤의 click은 회전이다. */
+const CLICK_SLOP_PX = 6;
+
+/** 선택된 부품의 2px 모서리선 */
+function SelectedEdges({ part, color }: { part: PartGeometry; color: string }) {
+  const points = useMemo(() => {
+    const position = part.edges.getAttribute("position");
+    return Array.from(
+      { length: position.count },
+      (_, i): [number, number, number] => [
+        position.getX(i),
+        position.getY(i),
+        position.getZ(i),
+      ],
+    );
+  }, [part]);
+  return (
+    <Line
+      points={points}
+      segments
+      color={color}
+      lineWidth={2}
+      toneMapped={false}
+      raycast={noRaycast}
+    />
+  );
+}
+
+/** 호버는 마우스처럼 떠 있을 수 있는 포인터에만 있다. */
+const HOVER_QUERY = "(hover: hover) and (pointer: fine)";
+
+/** 부품의 누르기와 가리키기. 앞의 부품 하나만 받는다. */
+function usePartPointer() {
+  const canvas = useThree((s) => s.gl.domElement);
+  const current = useRef<PartId | null>(null);
+  const leave = useRef(() => {
+    current.current = null;
+    canvas.style.cursor = "";
+    setHoverPart(null);
+  });
+  // 장면이 바뀌면 벗어난 알림이 오지 않는다.
+  useEffect(() => {
+    const out = leave.current;
+    return () => {
+      if (current.current) out();
+    };
+  }, []);
+  return (id: PartId) => ({
+    onClick: (event: ThreeEvent<MouseEvent>) => {
+      event.stopPropagation();
+      if (event.delta > CLICK_SLOP_PX) return;
+      goToPart(id);
+      selectPart(id);
+    },
+    onPointerOver: (event: ThreeEvent<PointerEvent>) => {
+      event.stopPropagation();
+      if (!window.matchMedia(HOVER_QUERY).matches) return;
+      current.current = id;
+      canvas.style.cursor = "pointer";
+      setHoverPart(id);
+    },
+    onPointerOut: () => {
+      if (current.current === id) leave.current();
+    },
+  });
+}
+
+/** 가리키는 부품과 라벨의 포커스가 있는 부품 */
+function usePointedParts(): ReadonlySet<PartId | null> {
+  const invalidate = useThree((s) => s.invalidate);
+  const [hovered, setHovered] = useState<PartId | null>(null);
+  const [focused, setFocused] = useState<PartId | null>(null);
+  useEffect(() => onHoverPart(setHovered), []);
+  useEffect(() => onFocusPart(setFocused), []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 모서리선이 바뀌면 한 번 그린다.
+  useEffect(() => invalidate(), [hovered, focused, invalidate]);
+  return new Set([hovered, focused]);
+}
 
 /** 화면에 부품으로 세는 것. 빔 전달관과 받침은 부품이 아니다. */
 const partCount = (parts: readonly PartGeometry[]) =>
@@ -218,6 +337,9 @@ export function MachineLevel({
   state: ResultState;
 }) {
   const show = useSimStore((s) => s.view.show);
+  const selected = useSimStore((s) => partOfStation(s.view.at));
+  const pointed = usePointedParts();
+  const pointer = usePartPointer();
   const scene = useMemo(() => buildParts(), []);
   const all = useMemo(() => [...scene.parts, scene.support], [scene]);
   const material = useMemo(() => materials(colors), [colors]);
@@ -236,6 +358,7 @@ export function MachineLevel({
     () => () => {
       for (const m of Object.values(material.face)) m.dispose();
       material.edge.dispose();
+      material.edgeInk.dispose();
       material.floor.dispose();
     },
     [material],
@@ -269,23 +392,33 @@ export function MachineLevel({
       >
         <boxGeometry args={FLOOR_SIZE_M} />
       </mesh>
-      {all.map((part) => (
-        <group key={part.id} name={part.id}>
-          {part.faces.map((face) => (
-            <mesh
-              key={face.geometry.uuid}
-              geometry={face.geometry}
-              material={material.face[face.role]}
+      {all.map((part) => {
+        // 빔 전달관과 받침은 부품이 아니다.
+        const id = PART_IDS.find((p) => p === part.id);
+        return (
+          <group key={part.id} name={part.id} {...(id && pointer(id))}>
+            {part.faces.map((face) => (
+              <mesh
+                key={face.geometry.uuid}
+                geometry={face.geometry}
+                material={material.face[face.role]}
+                dispose={null}
+              />
+            ))}
+            <lineSegments
+              geometry={part.edges}
+              material={
+                id && pointed.has(id) ? material.edgeInk : material.edge
+              }
+              raycast={noRaycast}
               dispose={null}
             />
-          ))}
-          <lineSegments
-            geometry={part.edges}
-            material={material.edge}
-            dispose={null}
-          />
-        </group>
-      ))}
+            {id && id === selected && (
+              <SelectedEdges part={part} color={colors.ink} />
+            )}
+          </group>
+        );
+      })}
       <DimLine
         dimension={WAFER_DIMENSION}
         tick={0.02}

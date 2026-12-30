@@ -2,6 +2,10 @@
 // 결과에도 들어가지 않는다. 공개된 일반 값(근거는 02.1-RESEARCH D의 표)과 그림에만 쓰는 값을 여기 한
 // 곳에 둔다. 특정 제조사의 형상이나 치수를 옮기지 않는다(D-28). three를 가져오지 않는다.
 
+import type { PartId } from "../state/parts";
+
+export type { PartId };
+
 /** 웨이퍼의 지름. 양산에 쓰는 공개 표준 크기다(SEMI M1, Wikipedia "Wafer (electronics)"). 단위 mm. */
 export const WAFER_DIAMETER_MM = 300;
 /** 레티클의 한 변. 6인치 정사각 기판(152.4 mm)이다(Wikipedia "Stepper"). 단위 mm. */
@@ -22,10 +26,6 @@ export const PATTERN_MARK_MM = 4;
 export const FLOOR_SIZE_M: [number, number, number] = [2, 0.04, 0.9];
 /** 바닥 평판의 가운데 x. 왼쪽의 레이저까지 받친다. */
 export const FLOOR_X_M = -0.35;
-
-/** 부품의 id. 화면 라벨의 testid와 같다(02.1-UI-SPEC). 정거장 `source`는 `illuminator`를 본다. */
-export type PartId =
-  "laser" | "illuminator" | "reticle" | "lens" | "hood" | "stage";
 
 export interface Part {
   id: PartId;

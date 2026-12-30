@@ -20,6 +20,22 @@ export const ko = {
     "3D 장면을 불러오지 못했습니다. 연결을 확인한 뒤 다시 시도하세요.",
   "scene.retry": "3D 장면 다시 불러오기",
   "scene.to_analysis": "2D 분석 보기",
+  "part.list_aria": "장비 부품",
+  "part.laser": "ArF 레이저",
+  "part.illuminator": "조명계",
+  "part.reticle": "레티클 스테이지",
+  "part.lens": "투영 렌즈",
+  "part.hood": "액침 후드",
+  "part.stage": "웨이퍼 스테이지",
+  "part.laser.desc": (p: { lambda: string }) =>
+    `파장 ${p.lambda} nm의 빛을 냅니다. 고정된 값입니다.`,
+  "part.illuminator.desc": "광원 모양을 정합니다. 누르면 조명 형태로 갑니다.",
+  "part.reticle.desc": "마스크 패턴을 올립니다. 누르면 패턴 선택으로 갑니다.",
+  "part.lens.desc": "회절광을 받아 웨이퍼에 상을 맺습니다. 누르면 NA로 갑니다.",
+  "part.hood.desc": (p: { n: string }) =>
+    `렌즈와 웨이퍼 사이를 물로 채웁니다. 굴절률 ${p.n}, 고정된 값입니다.`,
+  "part.stage.desc": "웨이퍼를 올립니다. 누르면 디포커스로 갑니다.",
+
   "scene.keys":
     "방향키로 돌리고 +와 −로 확대합니다. Home은 처음 시점, Esc는 장비 전체입니다.",
   // 시점
