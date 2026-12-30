@@ -6,7 +6,6 @@
 import { useEffect, useMemo } from "react";
 import { BoxGeometry, EdgesGeometry } from "three";
 import { computeView } from "../../render/view";
-import { useSimStore } from "../../store/simStore";
 import { LEVEL_VIEW } from "../controls";
 import { LAYER_STEP, waferToScene } from "../coords";
 import { DimLine } from "../DimLine";
@@ -58,35 +57,27 @@ export function MaskLevel({
   result: SceneResult | null;
   state: ResultState;
 }) {
-  const halfNm = useSimStore((s) =>
-    s.meta ? computeView("roi", s.meta).halfWidth : null,
-  );
-  if (halfNm === null) return null;
-  const bar = result && floorBar("dim-mask-bar", result.meta);
+  if (!result) return null;
+  const halfNm = computeView("roi", result.meta).halfWidth;
+  const bar = floorBar("dim-mask-bar", result.meta);
   return (
     <group>
       <Plate halfNm={halfNm} colors={colors} />
-      {result && (
-        <>
-          <MaskMap
-            result={result}
-            colors={colors}
-            dimmed={state === "not-computed"}
-          />
-          <ResultFrame
-            side={patternSize(result.meta)}
-            shown={state === "preview" || state === "computing"}
-            colors={colors}
-          />
-        </>
-      )}
-      {bar && (
-        <DimLine
-          dimension={bar.dimension}
-          tick={bar.tick}
-          color={colors["scene-edge"]}
-        />
-      )}
+      <MaskMap
+        result={result}
+        colors={colors}
+        dimmed={state === "not-computed"}
+      />
+      <ResultFrame
+        side={patternSize(result.meta)}
+        shown={state === "preview" || state === "computing"}
+        colors={colors}
+      />
+      <DimLine
+        dimension={bar.dimension}
+        tick={bar.tick}
+        color={colors["scene-edge"]}
+      />
       <directionalLight position={[-20, 40, 30]} intensity={2.5} />
     </group>
   );

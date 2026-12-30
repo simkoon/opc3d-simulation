@@ -13,6 +13,7 @@ import {
 } from "react";
 import { formatDim } from "../i18n/format";
 import { t } from "../i18n/t";
+import { computeView, ROI_MIN_HALF_WIDTH_NM } from "../render/view";
 import { partOfStation } from "../state/parts";
 import { levelOf, type Station } from "../state/viewState";
 import { takeRendererName } from "../state/webgl";
@@ -73,16 +74,16 @@ const ANCHORS: Partial<Record<SceneKey, readonly Anchor[]>> = {
 const NO_ANCHORS: readonly Anchor[] = [];
 
 /**
- * 그려진 장면의 라벨 자리. 같은 창에서는 같은 목록이다. `solid`는 두께 라벨의 자리만 정한다. 바닥 치수선은
+ * 그려진 장면의 라벨 자리. 같은 창에서는 같은 목록이다. 창은 그려 둔 결과의 것(`meta`)이다. `solid`는 두께 라벨의 자리만 정한다. 바닥 치수선은
  * 입체가 없어도(전면에서 없어짐) 잘린 면 밑에 있다.
  */
 function useAnchors(
   scene: SceneKey,
+  meta: SceneResult["meta"] | null,
   solid: boolean,
   state: ResultState,
   hasResist: boolean,
 ): readonly Anchor[] {
-  const meta = useSimStore((s) => s.meta);
   const show = useSimStore((s) => s.view.show);
   const cut = useSectionCut();
   // 단면은 인쇄 패턴 단계에서 빛의 지도가 아닐 때만 있다(`PatternLevel`과 같은 값).
@@ -528,6 +529,7 @@ export default function SceneCanvas({
   const shown = useDrawn(result, sceneOf(drawnLevel), intervals);
   const anchors = useAnchors(
     sceneOf(drawnLevel),
+    result?.meta ?? null,
     shown !== null && shown.resistHeight !== null,
     state,
     !!result?.resist,
@@ -567,6 +569,11 @@ export default function SceneCanvas({
             onSection={setIntervals}
           />
           <CameraRig
+            halfNm={
+              result
+                ? computeView("roi", result.meta).halfWidth
+                : ROI_MIN_HALF_WIDTH_NM
+            }
             box={box}
             wrapper={wrapper}
             level={drawnLevel}
@@ -583,7 +590,7 @@ export default function SceneCanvas({
         </Canvas>
       </div>
       {/* 캔버스의 형제다. 장면을 바꾸는 opacity 전환과 캔버스의 포인터 처리에 들지 않는다. */}
-      <DimLabels labels={dimLabels(at)} />
+      <DimLabels labels={dimLabels(at)} meta={result?.meta ?? null} />
     </>
   );
 }

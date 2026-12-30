@@ -1,9 +1,10 @@
 // 치수선의 값(D-31, D-37). 장면 위에 겹치는 보통의 글자이고 포인터를 가로채지 않는다. 등록만 하면 자리는
 // 장면이 투영해 쓴다. 장비와 웨이퍼의 글자는 장면이 치수에서 지어 넘기고, nm 단계의 바닥 치수선 값은
-// 여기에서 결과의 메타로 짓는다. 600px보다 좁으면 두께의 값은 장면 위에 자리가 없어 캔버스 아래의 글
+// 여기에서 장면이 그려 둔 결과의 메타로 짓는다. 600px보다 좁으면 두께의 값은 장면 위에 자리가 없어 캔버스 아래의 글
 // (`ThicknessNote`)이다. `scene/`을 가져오지 않는다.
 
 import { useLayoutEffect, useRef } from "react";
+import type { Meta } from "../compute/types";
 import { formatAxisTick, formatDim } from "../i18n/format";
 import { t } from "../i18n/t";
 import { scaleBarLength } from "../render/ticks";
@@ -63,10 +64,9 @@ export function ThicknessNote() {
  * 무늬는 배율을 곱한 레티클 위의 nm다. 인쇄 패턴의 레지스트 표시에는 두께(코어의 예시 값)가 더해진다.
  * 결과 전에는 없다.
  */
-function useBarLabels(): DimLabel[] {
+function useBarLabels(meta: Meta | null): DimLabel[] {
   const level = useSimStore((s) => levelOf(s.view.at));
   const show = useSimStore((s) => s.view.show);
-  const meta = useSimStore((s) => s.meta);
   const phone = useMedia(PHONE_QUERY);
   if (!meta || (level !== "pattern" && level !== "mask")) return [];
   const barNm = scaleBarLength(2 * computeView("roi", meta).halfWidth);
@@ -93,8 +93,15 @@ function useBarLabels(): DimLabel[] {
       ];
 }
 
-export function DimLabels({ labels }: { labels: readonly DimLabel[] }) {
-  const bars = useBarLabels();
+export function DimLabels({
+  labels,
+  meta,
+}: {
+  labels: readonly DimLabel[];
+  /** 장면이 그려 둔 결과의 메타. 바닥 치수의 값은 그려진 선의 것이다. */
+  meta: Meta | null;
+}) {
+  const bars = useBarLabels(meta);
   return [...labels, ...bars].map((label) => (
     <Label key={label.id} {...label} />
   ));

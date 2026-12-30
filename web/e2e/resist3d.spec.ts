@@ -427,3 +427,47 @@ test("(20) 남은 레지스트가 없는 단면에서도 바닥 치수 라벨은
   expect(Math.abs(empty.x - solid.x)).toBeLessThan(1);
   expect(Math.abs(empty.y - solid.y)).toBeLessThan(1);
 });
+
+test("(21) 앞의 입체를 두는 동안에는 라벨과 카메라도 그려 둔 창의 것이다", async ({
+  page,
+}) => {
+  // 선폭 200의 콘택 배열은 피치를 300에서 늘려도 미리보기의 점이 6000개를 넘어 앞의 입체가 남고, 새 결과의 창은 더
+  // 넓다. 거리, 라벨의 자리, 라벨의 값이 그 새 창을 따르면 그려진 입체와 어긋난다.
+  await open(page, `${SECTION}&p=contact_array&pitch=300&cd=200&dose=1.5`);
+  await expect.poll(() => count(page, "data-resist-holes")).toBeGreaterThan(0);
+  const label = inScene(page, "dim-pattern-bar");
+  await expect(label).toBeVisible();
+  const read = async () => ({
+    distance: await scene(page).getAttribute("data-distance"),
+    window: await scene(page).getAttribute("data-resist-window"),
+    text: await label.textContent(),
+    box: await label.boundingBox(),
+  });
+  const before = await read();
+  const drawn = await version(page);
+
+  const slider = page.getByTestId("control-pitch-slider");
+  const thumb = slider.getByRole("slider");
+  await thumb.scrollIntoViewIfNeeded();
+  const track = await slider.boundingBox();
+  const knob = await thumb.boundingBox();
+  if (!track || !knob) throw new Error("피치 슬라이더의 위치를 읽지 못했다");
+  const y = knob.y + knob.height / 2;
+  await page.mouse.move(knob.x + knob.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(knob.x + knob.width / 2 + track.width * 0.15, y, {
+    steps: 3,
+  });
+  await expect(scene(page)).toHaveAttribute("data-result-state", "preview");
+  // 새 창이 거리를 옮긴다면 그다음 프레임들에 적힌다.
+  await page.waitForTimeout(500);
+  expect(await version(page)).toBe(drawn);
+  expect(await read()).toEqual(before);
+
+  await page.mouse.up();
+  await expect(scene(page)).toHaveAttribute("data-result-state", "final");
+  await expect.poll(() => version(page)).toBeGreaterThan(drawn);
+  await expect
+    .poll(async () => (await read()).distance)
+    .not.toBe(before.distance);
+});

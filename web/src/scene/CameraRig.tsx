@@ -12,7 +12,6 @@ import {
   useRef,
 } from "react";
 import { Vector3 } from "three";
-import { computeView, ROI_MIN_HALF_WIDTH_NM } from "../render/view";
 import { type CameraCommand, onCamera } from "../state/cameraBus";
 import { type Level, levelOf, type Station } from "../state/viewState";
 import { useSimStore } from "../store/simStore";
@@ -74,6 +73,7 @@ const radians = (deg: number) => (deg * Math.PI) / 180;
 const degrees = (rad: number) => (rad * 180) / Math.PI;
 
 export function CameraRig({
+  halfNm,
   box,
   wrapper,
   level,
@@ -83,6 +83,11 @@ export function CameraRig({
   onWheelBlocked,
   onFrameSample,
 }: {
+  /**
+   * 그려 둔 결과의 관심 영역 반폭(nm). 무늬 단계의 거리를 정한다. 결과 전에는 가장 작은 창이다. 스토어의
+   * 지금 값을 읽지 않는다: 앞의 입체를 두는 동안에는 카메라도 그 창에 머문다.
+   */
+  halfNm: number;
   /** 장면 상자. 도착할 때 시험용 속성을 여기에 적는다. */
   box: RefObject<HTMLDivElement | null>;
   /** 캔버스를 감싼 요소. 장면을 바꾸는 순간을 opacity로 가린다. */
@@ -107,11 +112,6 @@ export function CameraRig({
   // 컨트롤은 캔버스에 붙인다. 기본(R3F가 감싼 div)이면 거기의 touch-action이 캔버스의 것을 가린다.
   const canvas = useThree((s) => s.gl.domElement);
   const at = useSimStore((s) => s.view.at);
-  // 무늬 단계의 거리는 결과의 관심 영역 창이 정한다. 결과 전에는 가장 작은 창으로 본다.
-  const halfNm = useSimStore((s) =>
-    s.meta ? computeView("roi", s.meta).halfWidth : ROI_MIN_HALF_WIDTH_NM,
-  );
-
   const half = useRef(halfNm);
   half.current = halfNm;
   // 좁은 화면에서 장비 전체를 담는 거리에 쓴다. 크기가 바뀐다고 지금 시점을 옮기지는 않는다.

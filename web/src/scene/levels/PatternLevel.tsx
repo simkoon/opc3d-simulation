@@ -84,22 +84,19 @@ export function PatternLevel({
   /** 그린 단면의 구간 수를 알린다. */
   onSection: (intervals: number | null) => void;
 }) {
-  const halfNm = useSimStore((s) =>
-    s.meta ? computeView("roi", s.meta).halfWidth : null,
-  );
   const show = useSimStore((s) => s.view.show);
   const cut = useSectionCut();
-  const clip = useSectionClip(cut);
-  if (halfNm === null) return null;
+  const clip = useSectionClip(cut, result?.meta ?? null);
+  if (!result) return null;
   const { unitNm } = LEVEL_VIEW.pattern;
-  const side = (2 * halfNm) / unitNm;
+  const side = patternSize(result.meta);
   const dimmed = state === "not-computed";
   // 계산되지 않음에서는 컨투어가 없다(2D와 같다). 창이 비지 않게 흐린 빛의 지도를 둔다.
-  const light = showsLightMap(show, state, !!result?.resist);
+  const light = showsLightMap(show, state, !!result.resist);
   const section = !light && clip ? cut : null;
-  const bar = result && floorBar("dim-pattern-bar", result.meta, section);
+  const bar = floorBar("dim-pattern-bar", result.meta, section);
   const thickness =
-    !light && result?.resist && result.resist.state !== "all_removed"
+    !light && result.resist && result.resist.state !== "all_removed"
       ? thicknessBar(result.meta, cut)
       : null;
   return (
@@ -115,18 +112,12 @@ export function PatternLevel({
           />
         </mesh>
       )}
-      {result &&
-        (light ? (
-          <LightMap
-            result={result}
-            colors={colors}
-            showTarget
-            dimmed={dimmed}
-          />
-        ) : (
-          <Resist result={result} colors={colors} dimmed={dimmed} clip={clip} />
-        ))}
-      {result && !light && clip && (
+      {light ? (
+        <LightMap result={result} colors={colors} showTarget dimmed={dimmed} />
+      ) : (
+        <Resist result={result} colors={colors} dimmed={dimmed} clip={clip} />
+      )}
+      {!light && clip && (
         <Section
           result={result}
           colors={colors}
@@ -134,20 +125,16 @@ export function PatternLevel({
           onIntervals={onSection}
         />
       )}
-      {result && (
-        <ResultFrame
-          side={patternSize(result.meta)}
-          shown={state === "preview" || state === "computing"}
-          colors={colors}
-        />
-      )}
-      {bar && (
-        <DimLine
-          dimension={bar.dimension}
-          tick={bar.tick}
-          color={colors["scene-edge"]}
-        />
-      )}
+      <ResultFrame
+        side={side}
+        shown={state === "preview" || state === "computing"}
+        colors={colors}
+      />
+      <DimLine
+        dimension={bar.dimension}
+        tick={bar.tick}
+        color={colors["scene-edge"]}
+      />
       {thickness && (
         <DimLine
           dimension={thickness.dimension}

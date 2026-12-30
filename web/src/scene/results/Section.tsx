@@ -31,9 +31,14 @@ export function useSectionCut(): CutPosition | null {
   );
 }
 
-/** 컷라인의 단면 평면. 창의 중심을 원점에 둔 장면의 좌표다. 단면이 아니면 null이다. */
-export function useSectionClip(cut: CutPosition | null): Plane[] | null {
-  const meta = useSimStore((s) => s.meta);
+/**
+ * 컷라인의 단면 평면. 창의 중심을 원점에 둔 장면의 좌표다. 창은 그려 둔 결과의 것이다. 단면이 아니면
+ * null이다.
+ */
+export function useSectionClip(
+  cut: CutPosition | null,
+  meta: SceneResult["meta"] | null,
+): Plane[] | null {
   const invalidate = useThree((s) => s.invalidate);
   // 같은 평면의 값을 고친다. 재질은 배열이 그대로라 다시 만들지 않는다.
   const planes = useMemo(() => [new Plane()], []);
