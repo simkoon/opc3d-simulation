@@ -400,3 +400,42 @@ test("(10) 붙은 캔버스 위에서 휠을 돌리면 페이지가 밀린다", 
   await expect(page.getByTestId("wheel-hint")).toBeVisible();
   await expect(scene(page)).toHaveAttribute("data-distance", distance ?? "");
 });
+
+test("(11) 390px에서 단계 띠의 이름이 두 줄이 되어도 광축의 선 아래 칸 안에 선다", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  const cells = page.getByTestId("rail").locator("button");
+  await expect(cells).toHaveCount(5);
+  const rows = await cells.evaluateAll((buttons) =>
+    buttons.map((button) => {
+      const [axis, name] = button.querySelectorAll(":scope > span");
+      const cell = button.getBoundingClientRect();
+      const text = name.getBoundingClientRect();
+      return {
+        id: button.getAttribute("data-testid"),
+        lines: Math.round(text.height / 16),
+        underAxis: text.top - axis.getBoundingClientRect().bottom,
+        inside: cell.bottom - text.bottom,
+      };
+    }),
+  );
+  // 폭 390px에서 "Aerial image"는 두 줄이다. 이 검사가 보는 경우가 실제로 있어야 한다.
+  expect(rows.find((r) => r.id === "rail-aerial")?.lines).toBe(2);
+  for (const row of rows) {
+    expect(row.underAxis, `${row.id}: 광축 아래`).toBeGreaterThanOrEqual(-0.5);
+    expect(row.inside, `${row.id}: 칸 안`).toBeGreaterThanOrEqual(-0.5);
+  }
+});
+
+test("(12) 버튼은 빠르게 두 번 눌러도 확대되지 않고, 부품 라벨의 세로 끌기는 스크롤이다", async ({
+  page,
+}) => {
+  await open(page);
+  const touchAction = (id: string) =>
+    page.getByTestId(id).evaluate((el) => getComputedStyle(el).touchAction);
+  expect(await touchAction("zoom-in")).toBe("manipulation");
+  expect(await touchAction("ladder-wafer")).toBe("manipulation");
+  expect(await touchAction("part-lens")).toBe("pan-y");
+});
