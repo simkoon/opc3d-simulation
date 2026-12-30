@@ -16,6 +16,9 @@ export const ko = {
   "scene.aria": "스캐너 3D 장면",
   "scene.stale": "이전 결과",
   "scene.loading": "3D 장면을 불러오는 중…",
+  "scene.tier_low": "이 기기에서는 화질을 낮춰 그립니다. 계산 값은 같습니다.",
+  "webgl.lost": "3D 그리기가 멈췄습니다. 다시 그리거나 2D 분석을 보세요.",
+  "webgl.redraw": "다시 그리기",
   "scene.load_failed":
     "3D 장면을 불러오지 못했습니다. 연결을 확인한 뒤 다시 시도하세요.",
   "scene.retry": "3D 장면 다시 불러오기",

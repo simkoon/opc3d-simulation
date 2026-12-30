@@ -4,6 +4,7 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import {
   type RefObject,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -14,8 +15,10 @@ import { formatDim } from "../i18n/format";
 import { t } from "../i18n/t";
 import { partOfStation } from "../state/parts";
 import { levelOf, type Station } from "../state/viewState";
+import { takeRendererName } from "../state/webgl";
 import { useSimStore } from "../store/simStore";
 import { type DimLabel, DimLabels } from "../ui/DimLabels";
+import { useMedia } from "../ui/useMedia";
 import { CameraRig } from "./CameraRig";
 import { FOV_DEG, type SceneKey, sceneOf } from "./controls";
 import { UNIT_NM } from "./coords";
@@ -30,6 +33,14 @@ import { type ResultState, resultState } from "./resultState";
 import { thicknessBar } from "./results/Resist";
 import { useSectionCut } from "./results/Section";
 import { keepsSolid } from "./steady";
+import {
+  decideTier,
+  initialTier,
+  maxDpr,
+  type Tier,
+  type TierSettings,
+  tierSettings,
+} from "./tier";
 import { readSceneColors, type SceneColors } from "./tokens";
 import { type SceneResult, useSceneResult } from "./useResult";
 
@@ -44,6 +55,7 @@ const LEVEL_COMPONENTS: Record<
     result: SceneResult | null;
     state: ResultState;
     onSection: (intervals: number | null) => void;
+    settings: TierSettings;
   }) => React.ReactNode
 > = {
   machine: MachineLevel,
@@ -112,24 +124,109 @@ function dimLabels(at: Station): DimLabel[] {
   }
 }
 
+/** 화질과 그에 딸린 것을 적는 속성 */
+const PROBE_ATTRIBUTES = [
+  "data-frames",
+  "data-tier",
+  "data-environment",
+  "data-contact-shadow",
+];
+
 /**
- * 장면 상자에 상태를 적는다. `data-tier`는 첫 프레임 뒤에 한 번, `data-frames`는 프레임을 그릴 때마다
- * 1씩 오른다(시험용. demand 루프가 쉬는지 본다).
+ * 장면 상자에 상태를 적는다. `data-frames`는 프레임을 그릴 때마다 1씩 오른다(demand 루프가 쉬는지 본다).
+ * 화질 단계와, 지금 장면에 환경 맵과 접촉 그림자가 있는가는 그린 프레임의 뒤에 적는다. 모두 시험용이고
+ * `data-tier`는 주석 한 줄의 근거이기도 하다.
  */
-function FrameProbe({ box }: { box: RefObject<HTMLDivElement | null> }) {
+function FrameProbe({
+  box,
+  tier,
+}: {
+  box: RefObject<HTMLDivElement | null>;
+  tier: Tier;
+}) {
+  const invalidate = useThree((s) => s.invalidate);
   const frames = useRef(0);
   const pending = useRef(0);
-  useEffect(() => () => cancelAnimationFrame(pending.current), []);
+  const current = useRef(tier);
+  current.current = tier;
+  // 단계가 바뀌면 적을 프레임이 하나는 있어야 한다.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 단계가 바뀔 때마다 그린다.
+  useEffect(() => invalidate(), [tier, invalidate]);
+  useEffect(() => {
+    const element = box.current;
+    return () => {
+      cancelAnimationFrame(pending.current);
+      pending.current = 0;
+      for (const name of PROBE_ATTRIBUTES) element?.removeAttribute(name);
+    };
+  }, [box]);
   // useFrame은 그리기 직전이다. 그다음 프레임에 적으면 그림이 올라간 뒤다.
-  useFrame(() => {
+  useFrame(({ scene }) => {
     frames.current += 1;
     box.current?.setAttribute("data-frames", String(frames.current));
-    if (frames.current > 1) return;
+    if (pending.current) return;
     pending.current = requestAnimationFrame(() => {
-      box.current?.setAttribute("data-tier", "high");
+      pending.current = 0;
+      const element = box.current;
+      if (!element) return;
+      element.setAttribute("data-tier", current.current);
+      element.setAttribute("data-environment", scene.environment ? "1" : "0");
+      element.setAttribute(
+        "data-contact-shadow",
+        scene.getObjectByName("contact-shadow") ? "1" : "0",
+      );
     });
   });
   return null;
+}
+
+/** context를 잃은 뒤 브라우저가 돌려주기를 기다리는 시간(ms). 그 뒤에는 다시 그리기를 사람에게 맡긴다. */
+export const CONTEXT_RESTORE_WAIT_MS = 3000;
+
+/**
+ * WebGL context의 손실과 복구. three가 `webglcontextlost`의 기본 동작을 막고 복구 뒤에 GL 상태를 다시
+ * 만든다. 구운 것(환경 맵, 접촉 그림자)과 텍스처는 `onRestored`가 장면을 다시 마운트해 올린다.
+ */
+function ContextGuard({
+  onRestored,
+  onLost,
+}: {
+  onRestored: () => void;
+  /** 기다려도 돌아오지 않았다. */
+  onLost: () => void;
+}) {
+  const canvas = useThree((s) => s.gl.domElement);
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    let timer = 0;
+    const lost = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(onLost, CONTEXT_RESTORE_WAIT_MS);
+    };
+    const restored = () => {
+      clearTimeout(timer);
+      onRestored();
+      invalidate();
+    };
+    canvas.addEventListener("webglcontextlost", lost);
+    canvas.addEventListener("webglcontextrestored", restored);
+    return () => {
+      clearTimeout(timer);
+      canvas.removeEventListener("webglcontextlost", lost);
+      canvas.removeEventListener("webglcontextrestored", restored);
+    };
+  }, [canvas, invalidate, onLost, onRestored]);
+  return null;
+}
+
+/**
+ * 이 페이지의 화질. 소프트웨어 렌더러면 처음부터 `low`다(D-41). 한 번 낮춘 뒤에는 2D에 다녀오거나 다시
+ * 그려도 올리지 않는다.
+ */
+let pageTier: Tier | null = null;
+function currentTier(): Tier {
+  if (pageTier === null) pageTier = initialTier(takeRendererName());
+  return pageTier;
 }
 
 /** 장면에 그린 결과의 요약. 시험용 속성이 된다. */
@@ -335,12 +432,38 @@ export default function SceneCanvas({
   onArrive,
   onBusy,
   onWheelBlocked,
+  onTier,
+  onContextLost,
 }: {
   box: RefObject<HTMLDivElement | null>;
   onArrive: (at: Station) => void;
   onBusy: (busy: boolean) => void;
   onWheelBlocked: () => void;
+  /** 지금의 화질. 낮으면 캔버스 아래에 한 줄을 적는다. */
+  onTier: (tier: Tier) => void;
+  /** context를 잃고 돌아오지 않았다. */
+  onContextLost: () => void;
 }) {
+  const [tier, setTier] = useState(currentTier);
+  // 안티에일리어싱은 context를 만들 때 정해지고 바꿀 수 없다. 뒤에 낮아지면 그대로 둔다.
+  const [glOptions] = useState(() => ({ antialias: currentTier() === "high" }));
+  const coarse = useMedia("(pointer: coarse)");
+  const narrow = useMedia("(max-width: 899.98px)");
+  // `low`로 시작했으면 잴 것이 없다. 한 번 정하면 더 재지 않는다.
+  const [measuring, setMeasuring] = useState(() => currentTier() === "high");
+  const onFrameSample = useCallback((intervals: number[]) => {
+    const decided = decideTier(intervals);
+    if (decided === null) return;
+    setMeasuring(false);
+    if (decided === "low") {
+      pageTier = decided;
+      setTier(decided);
+    }
+  }, []);
+  useEffect(() => onTier(tier), [tier, onTier]);
+  // context가 돌아올 때마다 오른다. 장면을 새로 마운트해 구운 것과 텍스처를 다시 올린다.
+  const [restores, setRestores] = useState(0);
+  const onRestored = useCallback(() => setRestores((n) => n + 1), []);
   // 색은 실행 때 CSS 변수에서 한 번 읽는다.
   const [colors] = useState(() =>
     readSceneColors(getComputedStyle(document.documentElement)),
@@ -376,7 +499,8 @@ export default function SceneCanvas({
         <Canvas
           flat
           frameloop="demand"
-          dpr={[1, 2]}
+          dpr={[1, maxDpr({ tier, coarse, narrow })]}
+          gl={glOptions}
           camera={CAMERA}
           onCreated={({ gl }) => {
             // 단면이 재질의 `clippingPlanes`를 쓴다.
@@ -387,6 +511,8 @@ export default function SceneCanvas({
         >
           <color attach="background" args={[colors.page]} />
           <Level
+            key={restores}
+            settings={tierSettings(tier)}
             colors={colors}
             box={box}
             result={result}
@@ -401,9 +527,11 @@ export default function SceneCanvas({
             onArrive={onArrive}
             onBusy={onBusy}
             onWheelBlocked={onWheelBlocked}
+            onFrameSample={measuring ? onFrameSample : null}
           />
           <LabelProjector anchors={anchors} />
-          <FrameProbe box={box} />
+          <FrameProbe box={box} tier={tier} />
+          <ContextGuard onRestored={onRestored} onLost={onContextLost} />
           <ResultProbe box={box} drawn={drawn} />
         </Canvas>
       </div>

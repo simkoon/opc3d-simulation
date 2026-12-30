@@ -81,6 +81,7 @@ export function CameraRig({
   onArrive,
   onBusy,
   onWheelBlocked,
+  onFrameSample,
 }: {
   /** 장면 상자. 도착할 때 시험용 속성을 여기에 적는다. */
   box: RefObject<HTMLDivElement | null>;
@@ -94,6 +95,11 @@ export function CameraRig({
   onBusy: (busy: boolean) => void;
   /** 페이지가 휠을 가져갔다. */
   onWheelBlocked: () => void;
+  /**
+   * 이동이나 끌기 하나가 끝나면 그동안의 프레임 간격(ms)을 넘긴다. 첫 값에는 쉬던 시간이 들어 있다.
+   * null이면 재지 않는다.
+   */
+  onFrameSample: ((intervalsMs: number[]) => void) | null;
 }) {
   const controls = useRef<CameraControlsImpl>(null);
   const camera = useThree((s) => s.camera);
@@ -131,6 +137,12 @@ export function CameraRig({
   const holding = useRef(false);
   /** 손을 뗐다. 다음 프레임에 알린다. */
   const released = useRef(false);
+  /** 지금 이동에서 모은 프레임 간격 */
+  const intervals = useRef<number[]>([]);
+  /** 새 장면이 올라가는 중. 셰이더를 컴파일하느라 멈춘 시간은 재지 않는다. */
+  const mounting = useRef(false);
+  /** 새 장면이 올라간 뒤의 첫 간격은 버린다. */
+  const skipInterval = useRef(false);
 
   /** 입력을 받거나 끈다. 컨트롤의 setter가 touch-action을 고쳐 쓰므로 다시 덮는다. */
   const setInput = useCallback(
@@ -148,6 +160,7 @@ export function CameraRig({
     clearTimeout(enableTimer.current);
     setInput(true);
     swapping.current = false;
+    mounting.current = false;
     rested.current = false;
     arriving.current = null;
   }, [setInput]);
@@ -304,12 +317,15 @@ export function CameraRig({
         return;
       }
       swapping.current = true;
+      mounting.current = true;
       setInput(false);
       go(arrivalPose(poseOf(station)), false);
       // 새 장면이 올라가고 한 번 그려진 뒤에 켠다.
       frame.current = requestAnimationFrame(() => {
         frame.current = requestAnimationFrame(() => {
           swapping.current = false;
+          mounting.current = false;
+          skipInterval.current = true;
           show("1", true);
           c.smoothTime = SMOOTH_TIME_S / 2;
           go(poseOf(station), true);
@@ -583,7 +599,16 @@ export function CameraRig({
   );
 
   // 컨트롤의 갱신(우선순위 -1) 다음, 그리기 직전이다.
-  useFrame(() => {
+  useFrame((_, delta) => {
+    // 화질을 정하는 측정(D-33): 카메라가 움직이는 동안의 간격만 모은다.
+    if (onFrameSample === null) intervals.current = [];
+    else if (goal.current !== null || holding.current) {
+      if (skipInterval.current) skipInterval.current = false;
+      else if (!mounting.current) intervals.current.push(delta * 1000);
+    } else if (intervals.current.length > 0) {
+      onFrameSample(intervals.current);
+      intervals.current = [];
+    }
     const station = arriving.current;
     if (station !== null) {
       arriving.current = null;

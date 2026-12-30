@@ -103,6 +103,20 @@ export function SceneScreen({
     event.preventDefault();
   };
 
+  // 지금의 화질(장면이 알린다). context를 잃고 돌아오지 않았으면 캔버스 자리에 다음 할 일을 둔다.
+  const [tier, setTier] = useState<"high" | "low" | null>(null);
+  const [lost, setLost] = useState(false);
+  const onContextLost = useCallback(() => setLost(true), []);
+  const redraw = () => {
+    setLost(false);
+    setArrived(null);
+    setBusy(false);
+    // 캔버스를 새로 만든다. 값, 결과, 보기 상태는 스토어에 있다.
+    setAttempt((n) => n + 1);
+    // 누른 버튼이 사라지므로 장면 상자에 포커스를 둔다.
+    box.current?.focus({ preventScroll: true });
+  };
+
   const retry = () => {
     load().then(
       () => {
@@ -143,46 +157,56 @@ export function SceneScreen({
         data-section={view.section ? "1" : "0"}
         className={`relative h-[clamp(260px,48dvh,480px)] w-full overflow-hidden rounded-lg border border-line bg-page xl:h-[clamp(360px,calc(100dvh-176px),820px)] ${focusRing}`}
       >
-        <SceneBoundary
-          key={attempt}
-          fallback={
-            <SceneError onRetry={retry} onAnalysis={() => setScreen("2d")} />
-          }
-        >
-          <Suspense fallback={<SceneLoading />}>
-            <Scene
-              box={box}
-              onArrive={onArrive}
-              onBusy={setBusy}
-              onWheelBlocked={showHint}
-            />
-            <PartList />
-            {/* 장면이 올라온 뒤에만 보인다. 위쪽 겹침: 왼쪽 위의 축척 배지, 오른쪽 위의 상태 칩,
-                그 아래 가운데의 말. 600px보다 좁으면 한 열로 쌓여 겹치지 않는다. */}
-            <div className="pointer-events-none absolute inset-x-0 top-0 grid grid-cols-1 items-start gap-2 p-2 min-[600px]:grid-cols-[1fr_auto]">
-              <ScaleBadge />
-              <SceneStatus />
-            </div>
-            {/* 아래 줄. 600px부터는 세 칸이라 가운데(다음 버튼)가 상자의 가운데에 선다. 그보다 좁으면
-                시점 버튼 왼쪽에 표시 토글과 다음 버튼이 위아래로 선다. 다음 버튼은 시점 버튼을 뺀
-                나머지의 가운데다. 어느 폭에서도 겹치지 않는다. */}
-            <div className="pointer-events-none absolute inset-x-2 bottom-2 grid grid-cols-[1fr_auto] items-end gap-2 min-[600px]:grid-cols-[1fr_auto_1fr]">
-              <div className="col-start-1 row-start-1 flex flex-wrap items-end gap-2">
-                <ShowToggle />
-                <SectionControls />
+        {lost ? (
+          <SceneError
+            lost
+            onRetry={redraw}
+            onAnalysis={() => setScreen("2d")}
+          />
+        ) : (
+          <SceneBoundary
+            key={attempt}
+            fallback={
+              <SceneError onRetry={retry} onAnalysis={() => setScreen("2d")} />
+            }
+          >
+            <Suspense fallback={<SceneLoading />}>
+              <Scene
+                box={box}
+                onArrive={onArrive}
+                onBusy={setBusy}
+                onWheelBlocked={showHint}
+                onTier={setTier}
+                onContextLost={onContextLost}
+              />
+              <PartList />
+              {/* 장면이 올라온 뒤에만 보인다. 위쪽 겹침: 왼쪽 위의 축척 배지, 오른쪽 위의 상태 칩,
+                  그 아래 가운데의 말. 600px보다 좁으면 한 열로 쌓여 겹치지 않는다. */}
+              <div className="pointer-events-none absolute inset-x-0 top-0 grid grid-cols-1 items-start gap-2 p-2 min-[600px]:grid-cols-[1fr_auto]">
+                <ScaleBadge />
+                <SceneStatus />
               </div>
-              <div className="relative col-start-1 row-start-2 flex justify-center min-[600px]:col-start-2 min-[600px]:row-start-1">
-                <WheelHint state={hint} />
-                <NextLevelButton
-                  onLast={() => box.current?.focus({ preventScroll: true })}
-                />
+              {/* 아래 줄. 600px부터는 세 칸이라 가운데(다음 버튼)가 상자의 가운데에 선다. 그보다 좁으면
+                  시점 버튼 왼쪽에 표시 토글과 다음 버튼이 위아래로 선다. 다음 버튼은 시점 버튼을 뺀
+                  나머지의 가운데다. 어느 폭에서도 겹치지 않는다. */}
+              <div className="pointer-events-none absolute inset-x-2 bottom-2 grid grid-cols-[1fr_auto] items-end gap-2 min-[600px]:grid-cols-[1fr_auto_1fr]">
+                <div className="col-start-1 row-start-1 flex flex-wrap items-end gap-2">
+                  <ShowToggle />
+                  <SectionControls />
+                </div>
+                <div className="relative col-start-1 row-start-2 flex justify-center min-[600px]:col-start-2 min-[600px]:row-start-1">
+                  <WheelHint state={hint} />
+                  <NextLevelButton
+                    onLast={() => box.current?.focus({ preventScroll: true })}
+                  />
+                </div>
+                <div className="col-start-2 row-span-2 row-start-1 flex justify-end min-[600px]:col-start-3 min-[600px]:row-span-1">
+                  <ViewButtons />
+                </div>
               </div>
-              <div className="col-start-2 row-span-2 row-start-1 flex justify-end min-[600px]:col-start-3 min-[600px]:row-span-1">
-                <ViewButtons />
-              </div>
-            </div>
-          </Suspense>
-        </SceneBoundary>
+            </Suspense>
+          </SceneBoundary>
+        )}
         <p id={summaryId} data-testid="scene-summary" className="sr-only">
           {summary}
         </p>
@@ -192,7 +216,7 @@ export function SceneScreen({
       </div>
       <LegendBelow />
       <SectionBelow />
-      <SceneNotes partNote={partNote} />
+      <SceneNotes partNote={partNote} lowQuality={tier === "low"} />
     </div>
   );
 }

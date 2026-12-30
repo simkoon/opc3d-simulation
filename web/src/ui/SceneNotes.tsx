@@ -7,9 +7,12 @@ import { useSimStore } from "../store/simStore";
 
 export function SceneNotes({
   partNote,
+  lowQuality,
 }: {
   /** 고른 부품에 바꿀 값이 없을 때 그 부품의 설명. 둘째 줄을 대신한다. */
   partNote: string | null;
+  /** 화질을 낮춰 그리는 중이다(D-33, D-41). */
+  lowQuality: boolean;
 }) {
   const at = useSimStore((s) => s.view.at);
   const show = useSimStore((s) => s.view.show);
@@ -36,6 +39,7 @@ export function SceneNotes({
       <p className="m-0 flex flex-wrap gap-x-2">
         <span>{t("note.conceptual")}</span>
         <span>{t("note.beam")}</span>
+        {lowQuality && <span>{t("scene.tier_low")}</span>}
       </p>
       {partNote && <p className="m-0">{partNote}</p>}
       {orientation && <p className="m-0">{t("note.orientation")}</p>}

@@ -18,10 +18,12 @@ export function SceneLoading() {
 interface SceneErrorProps {
   onRetry: () => void;
   onAnalysis: () => void;
+  /** 그리던 중에 context를 잃었다. 아니면 3D 코드를 불러오지 못한 것이다. */
+  lost?: boolean;
 }
 
 /** 무엇이 안 됐는지와 다음에 할 일 둘 */
-export function SceneError({ onRetry, onAnalysis }: SceneErrorProps) {
+export function SceneError({ onRetry, onAnalysis, lost }: SceneErrorProps) {
   return (
     <div
       role="alert"
@@ -29,7 +31,7 @@ export function SceneError({ onRetry, onAnalysis }: SceneErrorProps) {
       className="flex size-full flex-col items-center justify-center gap-4 p-4 text-center"
     >
       <p className="m-0 max-w-[480px] text-body text-error">
-        {t("scene.load_failed")}
+        {t(lost ? "webgl.lost" : "scene.load_failed")}
       </p>
       <div className="flex flex-wrap justify-center gap-2">
         <button
@@ -38,7 +40,7 @@ export function SceneError({ onRetry, onAnalysis }: SceneErrorProps) {
           onClick={onRetry}
           className={`${buttonClass} h-11 px-4 font-semibold compact:h-7`}
         >
-          {t("scene.retry")}
+          {t(lost ? "webgl.redraw" : "scene.retry")}
         </button>
         <button
           type="button"

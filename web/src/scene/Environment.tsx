@@ -1,12 +1,23 @@
-// 장비 단계의 빛: 코드로 만든 방을 한 번 구운 환경 반사, 방향광 하나, 바닥의 접촉 그림자(D-30,
-// 02.1-UI-SPEC "재질과 조명"). 내려받는 파일이 없다. 환경은 배경으로 그리지 않는다. 장비 단계에서만
-// 마운트한다.
+// 장비 단계의 빛: 방향광 하나, 코드로 만든 방을 한 번 구운 환경 반사, 바닥의 접촉 그림자(D-30,
+// 02.1-UI-SPEC "재질과 조명"). 낮은 화질에서는 환경과 그림자 대신 반구광 하나다(D-33, D-41). 내려받는
+// 파일이 없다. 환경은 배경으로 그리지 않는다. 장비 단계에서만 마운트한다.
 
-import { ContactShadows } from "@react-three/drei";
-import { useThree } from "@react-three/fiber";
-import { memo, useEffect } from "react";
-import { PMREMGenerator } from "three";
+import { useFrame, useThree } from "@react-three/fiber";
+import { memo, useEffect, useMemo, useRef } from "react";
+import {
+  Mesh,
+  MeshBasicMaterial,
+  MeshDepthMaterial,
+  OrthographicCamera,
+  PlaneGeometry,
+  PMREMGenerator,
+  ShaderMaterial,
+  UniformsUtils,
+  WebGLRenderTarget,
+} from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { HorizontalBlurShader } from "three/examples/jsm/shaders/HorizontalBlurShader.js";
+import { VerticalBlurShader } from "three/examples/jsm/shaders/VerticalBlurShader.js";
 import { FLOOR_SIZE_M, FLOOR_X_M } from "./dimensions";
 import type { SceneColors } from "./tokens";
 
@@ -20,21 +31,162 @@ const ENVIRONMENT_SIZE = 128;
 const ENVIRONMENT_BLUR = 0;
 /** 방을 돌려 밝은 창이 웨이퍼의 거울 방향에 오게 한다(y축, rad). */
 const ENVIRONMENT_YAW = 0.6;
-/**
- * 접촉 그림자의 크기. drei `ContactShadows`는 이 배열이 새것이면 렌더 타깃과 형상을 다시 만들고 옛것을
- * 버리지 않는다.
- */
-const SHADOW_SCALE: [number, number] = [FLOOR_SIZE_M[0], FLOOR_SIZE_M[2]];
+/** 환경이 없을 때 그 자리를 채우는 반구광의 세기 */
+const HEMISPHERE_INTENSITY = 2.4;
+
+/** 접촉 그림자: 바닥 평판 크기, 바닥 위 높이, 올려다보는 거리(m), 텍스처 크기(px), 흐림, 진하기 */
+const SHADOW = {
+  width: FLOOR_SIZE_M[0],
+  depth: FLOOR_SIZE_M[2],
+  y: 0.001,
+  far: 1.8,
+  resolution: 512,
+  blur: 2.2,
+  opacity: 0.85,
+};
 
 /**
- * `memo`: 결과가 바뀌어 장비 단계가 다시 그려져도 여기는 다시 렌더하지 않는다. `ContactShadows`는
- * 렌더할 때마다 그림자를 다시 굽는다.
+ * 바닥의 접촉 그림자를 한 번 굽는다. 아래에서 올려다본 깊이를 두 번 흐린 것이다. drei `ContactShadows`는
+ * 만든 렌더 타깃과 형상을 버리지 않아 장비 단계를 나갈 때마다 GPU에 쌓인다. 여기는 만든 것을 모두 버린다.
  */
-export const Environment = memo(function Environment({
-  colors,
-}: {
-  colors: SceneColors;
-}) {
+function createShadow(color: string) {
+  const { width, depth, resolution, far, opacity } = SHADOW;
+  const target = () => {
+    const t = new WebGLRenderTarget(resolution, resolution);
+    t.texture.generateMipmaps = false;
+    return t;
+  };
+  const shadow = target();
+  const scratch = target();
+  const geometry = new PlaneGeometry(width, depth).rotateX(Math.PI / 2);
+  const depthMaterial = new MeshDepthMaterial();
+  depthMaterial.depthTest = false;
+  depthMaterial.depthWrite = false;
+  depthMaterial.onBeforeCompile = (shader) => {
+    // 가까울수록 진하고 토큰의 색으로 칠한다.
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "vec4( vec3( 1.0 - fragCoordZ ), opacity );",
+      `vec4( vec3( ${glsl(color)} ) * fragCoordZ * 2.0, 1.0 - fragCoordZ );`,
+    );
+  };
+  const blurMaterial = (
+    source: typeof HorizontalBlurShader | typeof VerticalBlurShader,
+  ) =>
+    new ShaderMaterial({
+      uniforms: UniformsUtils.clone(source.uniforms),
+      vertexShader: source.vertexShader,
+      fragmentShader: source.fragmentShader,
+      depthTest: false,
+    });
+  const horizontal = blurMaterial(HorizontalBlurShader);
+  const vertical = blurMaterial(VerticalBlurShader);
+  const surface = new MeshBasicMaterial({
+    map: shadow.texture,
+    opacity,
+    transparent: true,
+    depthWrite: false,
+  });
+  const camera = new OrthographicCamera(
+    -width / 2,
+    width / 2,
+    depth / 2,
+    -depth / 2,
+    0,
+    far,
+  );
+  // 흐림을 그리는 판은 올려다보는 카메라의 앞에 있어야 한다.
+  const quad = new Mesh(geometry);
+  quad.position.set(FLOOR_X_M, far / 2, 0);
+  return {
+    shadow,
+    scratch,
+    geometry,
+    depthMaterial,
+    horizontal,
+    vertical,
+    surface,
+    camera,
+    quad,
+    dispose() {
+      for (const resource of [
+        shadow,
+        scratch,
+        geometry,
+        depthMaterial,
+        horizontal,
+        vertical,
+        surface,
+      ]) {
+        resource.dispose();
+      }
+    },
+  };
+}
+
+/** `#rrggbb`를 셰이더의 vec3 값으로. 색 변환을 거치지 않고 토큰의 값 그대로 칠한다. */
+const glsl = (hex: string) =>
+  [1, 3, 5]
+    .map((i) => (Number.parseInt(hex.slice(i, i + 2), 16) / 255).toFixed(4))
+    .join(", ");
+
+function ContactShadow({ color }: { color: string }) {
+  const resources = useMemo(() => createShadow(color), [color]);
+  useEffect(() => () => resources.dispose(), [resources]);
+  const mesh = useRef<Mesh>(null);
+  const baked = useRef<typeof resources | null>(null);
+
+  // 장비는 움직이지 않으므로 한 번만 굽는다. 첫 프레임에는 형상이 모두 올라와 있다.
+  useFrame(({ gl, scene }) => {
+    if (baked.current === resources || !mesh.current) return;
+    baked.current = resources;
+    const { shadow, scratch, depthMaterial, horizontal, vertical } = resources;
+    const { camera, quad } = resources;
+    const background = scene.background;
+    const override = scene.overrideMaterial;
+    mesh.current.visible = false;
+    scene.background = null;
+    scene.overrideMaterial = depthMaterial;
+    gl.setRenderTarget(shadow);
+    gl.render(scene, camera);
+    scene.overrideMaterial = override;
+    scene.background = background;
+    mesh.current.visible = true;
+    for (const amount of [SHADOW.blur, SHADOW.blur * 0.4]) {
+      quad.material = horizontal;
+      horizontal.uniforms.tDiffuse.value = shadow.texture;
+      horizontal.uniforms.h.value = amount / 256;
+      gl.setRenderTarget(scratch);
+      gl.render(quad, camera);
+      quad.material = vertical;
+      vertical.uniforms.tDiffuse.value = scratch.texture;
+      vertical.uniforms.v.value = amount / 256;
+      gl.setRenderTarget(shadow);
+      gl.render(quad, camera);
+    }
+    gl.setRenderTarget(null);
+  });
+
+  return (
+    <group
+      name="contact-shadow"
+      position={[FLOOR_X_M, SHADOW.y, 0]}
+      rotation-x={Math.PI / 2}
+    >
+      <mesh
+        ref={mesh}
+        geometry={resources.geometry}
+        material={resources.surface}
+        scale={[1, -1, 1]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        dispose={null}
+      />
+      <primitive object={resources.camera} />
+    </group>
+  );
+}
+
+/** 코드로 만든 방을 한 번 구워 장면의 환경으로 둔다. 벗어나면 버린다. */
+function RoomReflection() {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
   const invalidate = useThree((s) => s.invalidate);
@@ -59,21 +211,32 @@ export const Environment = memo(function Environment({
     };
   }, [gl, scene, invalidate]);
 
+  return null;
+}
+
+/** `memo`: 결과가 바뀌어 장비 단계가 다시 그려져도 여기는 다시 렌더하지 않는다. */
+export const Environment = memo(function Environment({
+  colors,
+  environment,
+  contactShadows,
+}: {
+  colors: SceneColors;
+  /** 환경 반사. 끄면 반구광이다. */
+  environment: boolean;
+  contactShadows: boolean;
+}) {
   return (
     <>
       {/* 왼쪽 위 앞 */}
       <directionalLight position={[-2, 4, 3]} intensity={1.6} />
-      {/* 장비는 움직이지 않으므로 한 번만 굽는다. 바닥 윗면 바로 위다. */}
-      <ContactShadows
-        frames={1}
-        position={[FLOOR_X_M, 0.001, 0]}
-        scale={SHADOW_SCALE}
-        far={1.8}
-        blur={2.2}
-        opacity={0.85}
-        resolution={512}
-        color={colors.page}
-      />
+      {environment ? (
+        <RoomReflection />
+      ) : (
+        <hemisphereLight
+          args={[colors.ink, colors["scene-body-dim"], HEMISPHERE_INTENSITY]}
+        />
+      )}
+      {contactShadows && <ContactShadow color={colors.page} />}
     </>
   );
 });

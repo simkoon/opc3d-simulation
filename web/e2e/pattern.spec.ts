@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { ko } from "../src/i18n/ko";
+import { pretendHardwareGpu } from "./renderer";
 
 // nm 축척의 두 단계: 마스크 무늬와 인쇄 패턴(SCN-05, SCN-02). 픽셀이 아니라 장면 상자의 `data-*`와
 // DOM의 글자, 자리를 본다. 방향(2D와 3D)은 Vitest(`scene/orientation.test.ts`)가 본다.
@@ -196,31 +197,40 @@ test("(8) 계산되지 않는 값이면 인쇄 패턴 단계도 그렇게 말한
   await expect(scene(page)).toHaveAttribute("data-target-lines", "0");
 });
 
-test("(9) 두 nm 단계를 열 번 오가도 텍스처와 형상의 수가 늘지 않는다", async ({
-  page,
-}) => {
-  test.slow();
-  await open(page, "./?at=pattern");
-  const memory = async () => [
-    await attr(page, "data-gl-textures"),
-    await attr(page, "data-gl-geometries"),
-  ];
-  await expect(inScene(page, "dim-pattern-bar")).toBeVisible();
-  const first = await memory();
-  expect(Number(first[0])).toBeGreaterThan(0);
-  expect(Number(first[1])).toBeGreaterThan(0);
-  const roundTrip = async () => {
-    await goTo(page, "mask");
-    await goTo(page, "pattern");
-  };
-  await roundTrip();
-  // 마스크 판은 조명을 받는 재질이라, 처음 그릴 때 three가 내부 조명 표(dfgLUT) 텍스처 하나를 올리고
-  // 계속 든다. 그 하나를 뺀 나머지는 처음 도착했을 때의 값이다.
-  const warm = [String(Number(first[0]) + 1), first[1]];
-  await expect.poll(memory).toEqual(warm);
-  for (let i = 0; i < 9; i++) await roundTrip();
-  await expect.poll(memory).toEqual(warm);
-});
+for (const tier of ["low", "high"] as const) {
+  test(`(9) 두 nm 단계를 열 번 오가도 텍스처와 형상의 수가 늘지 않는다(${tier})`, async ({
+    page,
+  }) => {
+    test.slow();
+    if (tier === "high") {
+      await pretendHardwareGpu(page);
+      // 전환이 없어야 느린 프레임의 측정이 화질을 낮추지 않는다.
+      await page.emulateMedia({ reducedMotion: "reduce" });
+    }
+    await open(page, "./?at=pattern");
+    await expect(scene(page)).toHaveAttribute("data-tier", tier);
+    const memory = async () => [
+      await attr(page, "data-gl-textures"),
+      await attr(page, "data-gl-geometries"),
+    ];
+    await expect(inScene(page, "dim-pattern-bar")).toBeVisible();
+    const first = await memory();
+    expect(Number(first[0])).toBeGreaterThan(0);
+    expect(Number(first[1])).toBeGreaterThan(0);
+    const roundTrip = async () => {
+      await goTo(page, "mask");
+      await goTo(page, "pattern");
+    };
+    await roundTrip();
+    // 마스크 판은 조명을 받는 재질이라, 처음 그릴 때 three가 내부 조명 표(dfgLUT) 텍스처 하나를 올리고
+    // 계속 든다. 그 하나를 뺀 나머지는 처음 도착했을 때의 값이다.
+    const warm = [String(Number(first[0]) + 1), first[1]];
+    await expect.poll(memory).toEqual(warm);
+    for (let i = 0; i < 9; i++) await roundTrip();
+    await expect.poll(memory).toEqual(warm);
+    await expect(scene(page)).toHaveAttribute("data-tier", tier);
+  });
+}
 
 test("(10) 콘택 홀은 기본 도즈에서 컨투어 없이 그 사실을 말하고 도즈를 올리면 열린다", async ({
   page,

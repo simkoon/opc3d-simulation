@@ -2,6 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { ko } from "../src/i18n/ko";
 import { hold, installHold, release } from "./hold";
 import { analysis } from "./open";
+import { pretendHardwareGpu } from "./renderer";
 
 // 장면의 결과 무늬가 계산 결과에 묶여 있는가(SCN-02). 픽셀이 아니라 장면 상자의 `data-*`를 보고,
 // 컨투어의 수는 2D 화면이 같은 점으로 그린 path와 견준다. `data-result-version`은 장면이 그린 뒤에
@@ -142,22 +143,27 @@ test("(5) 콘택 홀은 기본 도즈에서 컨투어가 없고 도즈를 올리
   expect(Number(await attr(page, "data-contour-lines"))).toBeGreaterThan(0);
 });
 
-test("(6) 값을 스무 번 바꿔도 텍스처와 형상의 수가 늘지 않는다", async ({
-  page,
-}) => {
-  await open(page);
-  const memory = async () => [
-    await attr(page, "data-gl-textures"),
-    await attr(page, "data-gl-geometries"),
-  ];
-  const first = await memory();
-  expect(Number(first[0])).toBeGreaterThan(0);
-  expect(Number(first[1])).toBeGreaterThan(0);
-  for (let i = 0; i < 20; i++) {
-    await redraw(page, () => commit(page, "na", i % 2 ? "1.3" : "1.2"));
-  }
-  expect(await memory()).toEqual(first);
-});
+for (const tier of ["low", "high"] as const) {
+  test(`(6) 값을 스무 번 바꿔도 텍스처와 형상의 수가 늘지 않는다(${tier})`, async ({
+    page,
+  }) => {
+    // 환경 맵과 접촉 그림자는 `high`에만 있다. 카메라는 옮기지 않아 화질이 낮아지지 않는다.
+    if (tier === "high") await pretendHardwareGpu(page);
+    await open(page);
+    await expect(scene(page)).toHaveAttribute("data-tier", tier);
+    const memory = async () => [
+      await attr(page, "data-gl-textures"),
+      await attr(page, "data-gl-geometries"),
+    ];
+    const first = await memory();
+    expect(Number(first[0])).toBeGreaterThan(0);
+    expect(Number(first[1])).toBeGreaterThan(0);
+    for (let i = 0; i < 20; i++) {
+      await redraw(page, () => commit(page, "na", i % 2 ? "1.3" : "1.2"));
+    }
+    expect(await memory()).toEqual(first);
+  });
+}
 
 const light = (page: Page) => page.getByTestId("show-light");
 const resist = (page: Page) => page.getByTestId("show-resist");

@@ -354,9 +354,7 @@ for (const tier of ["low", "high"] as const) {
       type: "gl-memory",
       description: JSON.stringify({ tier, first, after, again }),
     });
-    console.log(
-      `gl-memory ${tier} ${JSON.stringify({ first, after, again })}`,
-    );
+    console.log(`gl-memory ${tier} ${JSON.stringify({ first, after, again })}`);
     await expect(scene(page)).toHaveAttribute("data-tier", tier);
     expect(after).toEqual(first);
     expect(again).toEqual(first);

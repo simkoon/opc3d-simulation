@@ -1,13 +1,15 @@
 import { expect, type Page, test } from "@playwright/test";
 import { ko } from "../src/i18n/ko";
 import { hold, installHold, release } from "./hold";
+import { pretendHardwareGpu } from "./renderer";
 
 // 장비 단계의 컷어웨이 모형, 캔버스 아래 주석, 빛의 길(SCN-01, SCN-02, D-28, D-30). 소프트웨어 GL에서도
-// 돈다. 픽셀이 아니라 장면 상자의 `data-*`와 DOM을 본다. 시간이 아니라 상태를 기다린다.
+// 돈다. 유리, 환경 반사, 접촉 그림자가 있는 `high`의 길을 여기에서 본다(D-41). 픽셀이 아니라 장면 상자의 `data-*`와 DOM을 본다. 시간이 아니라 상태를 기다린다.
 
 let consoleErrors: string[] = [];
 
 test.beforeEach(async ({ page }) => {
+  await pretendHardwareGpu(page);
   consoleErrors = [];
   page.on("console", (msg) => {
     if (msg.type() === "error") consoleErrors.push(msg.text());

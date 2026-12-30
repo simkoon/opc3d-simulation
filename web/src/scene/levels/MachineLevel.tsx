@@ -59,6 +59,7 @@ import { Orders } from "../results/Orders";
 import { ResistPlan } from "../results/ResistPlan";
 import { ResultFrame } from "../results/ResultFrame";
 import { SourceDisc } from "../results/SourceDisc";
+import type { TierSettings } from "../tier";
 import { GLASS_OPACITY, type SceneColors, WATER_OPACITY } from "../tokens";
 import type { SceneResult } from "../useResult";
 
@@ -69,12 +70,13 @@ const BEHIND_LINES = {
   polygonOffsetUnits: 1,
 } as const;
 
-function materials(colors: SceneColors) {
+function materials(colors: SceneColors, reflective: boolean) {
   const solid = (color: string, metalness: number, roughness: number) =>
     new MeshStandardMaterial({
       color,
-      metalness,
-      roughness,
+      // 환경 반사가 없으면 금속은 검게 가라앉는다. 비금속으로 두어 반구광을 다 받는다.
+      metalness: reflective ? metalness : 0,
+      roughness: reflective ? roughness : Math.max(roughness, 0.5),
       ...BEHIND_LINES,
     });
   const clear = { transparent: true, depthWrite: false } as const;
@@ -96,7 +98,7 @@ function materials(colors: SceneColors) {
       opacity: WATER_OPACITY,
       ...clear,
     }),
-    wafer: solid(colors["scene-wafer"], 0.75, 0.18),
+    wafer: solid(colors["scene-wafer"], 0.9, 0.15),
   };
   const edge = new LineBasicMaterial({
     color: colors["scene-edge"],
@@ -326,8 +328,11 @@ export function MachineLevel({
   box,
   result,
   state,
+  settings,
 }: {
   colors: SceneColors;
+  /** 화질 단계의 값. 형상의 분할 수, 유리와 물의 면, 환경, 접촉 그림자만 정한다. */
+  settings: TierSettings;
   /** 장면 상자. 시험용 속성을 적는다. */
   box: RefObject<HTMLDivElement | null>;
   /** 첫 결과 전에는 null이고 무늬 자리에 아무것도 없다. */
@@ -338,9 +343,15 @@ export function MachineLevel({
   const selected = useSimStore((s) => partOfStation(s.view.at));
   const pointed = usePointedParts();
   const pointer = usePartPointer();
-  const scene = useMemo(() => buildParts(), []);
+  const scene = useMemo(
+    () => buildParts(settings.cylinderSegments),
+    [settings.cylinderSegments],
+  );
   const all = useMemo(() => [...scene.parts, scene.support], [scene]);
-  const material = useMemo(() => materials(colors), [colors]);
+  const material = useMemo(
+    () => materials(colors, settings.environment),
+    [colors, settings.environment],
+  );
 
   // 명령으로 만든 것은 여기에서 버린다. 메시에는 `dispose={null}`을 준다.
   useEffect(
@@ -383,10 +394,10 @@ export function MachineLevel({
   return (
     <group>
       {/* 윗면이 y = 0이다. */}
+      {/* `dispose={null}`을 두면 자식 형상이 남아 장비 단계에 올 때마다 하나씩 쌓인다. */}
       <mesh
         position={[FLOOR_X_M, -FLOOR_SIZE_M[1] / 2, 0]}
         material={material.floor}
-        dispose={null}
       >
         <boxGeometry args={FLOOR_SIZE_M} />
       </mesh>
@@ -400,6 +411,11 @@ export function MachineLevel({
                 key={face.geometry.uuid}
                 geometry={face.geometry}
                 material={material.face[face.role]}
+                // 낮은 화질의 유리와 물은 모서리선만 그린다. 감춘 면도 누를 수는 있다.
+                visible={
+                  settings.glassFaces ||
+                  (face.role !== "glass" && face.role !== "water")
+                }
                 dispose={null}
               />
             ))}
@@ -437,7 +453,11 @@ export function MachineLevel({
           stale={state === "preview" || state === "computing"}
         />
       )}
-      <Environment colors={colors} />
+      <Environment
+        colors={colors}
+        environment={settings.environment}
+        contactShadows={settings.contactShadows}
+      />
     </group>
   );
 }
