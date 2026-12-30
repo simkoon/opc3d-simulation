@@ -4,12 +4,12 @@ import { hold, installHold, release } from "./hold";
 import { pretendHardwareGpu } from "./renderer";
 
 // 장비 단계의 컷어웨이 모형, 캔버스 아래 주석, 빛의 길(SCN-01, SCN-02, D-28, D-30). 소프트웨어 GL에서도
-// 돈다. 유리, 환경 반사, 접촉 그림자가 있는 `high`의 길을 여기에서 본다(D-41). 픽셀이 아니라 장면 상자의 `data-*`와 DOM을 본다. 시간이 아니라 상태를 기다린다.
+// 돈다. 소프트웨어 GL은 `low`로 시작하므로(D-41) 유리, 환경 반사, 접촉 그림자가 있는 `high`의 길은
+// (1)과 (5)가 렌더러 이름을 바꿔 본다. 나머지 검사의 대상은 화질 단계와 무관하다. 픽셀이 아니라 장면 상자의 `data-*`와 DOM을 본다. 시간이 아니라 상태를 기다린다.
 
 let consoleErrors: string[] = [];
 
 test.beforeEach(async ({ page }) => {
-  await pretendHardwareGpu(page);
   consoleErrors = [];
   page.on("console", (msg) => {
     if (msg.type() === "error") consoleErrors.push(msg.text());
@@ -31,7 +31,9 @@ async function open(page: Page, address = "./") {
 test("(1) 맨 주소는 콘솔 오류 없이 부품 여섯의 장비를 세운다", async ({
   page,
 }) => {
+  await pretendHardwareGpu(page);
   await open(page);
+  await expect(scene(page)).toHaveAttribute("data-tier", "high");
   await expect(scene(page)).toHaveAttribute("data-level", "machine");
   await expect(scene(page)).toHaveAttribute("data-parts", "6");
 });
@@ -148,7 +150,11 @@ test("(4) 3D 화면은 CSP를 어기지 않고 바깥으로 요청하지 않는�
 test("(5) 2D와 3D를 다섯 번 오가도 오류가 없고 장비가 다시 선다", async ({
   page,
 }) => {
+  // 장비가 설 때마다 환경을 굽고 나갈 때 버리는 `high`의 길이다. 여섯 번 세워 병렬에서는 30초에 가깝다.
+  test.slow();
+  await pretendHardwareGpu(page);
   await open(page);
+  await expect(scene(page)).toHaveAttribute("data-tier", "high");
   for (let turn = 0; turn < 5; turn += 1) {
     await page.getByTestId("screen-2d").click();
     await expect(page.getByTestId("plot-aerial")).toBeVisible();
@@ -157,6 +163,7 @@ test("(5) 2D와 3D를 다섯 번 오가도 오류가 없고 장비가 다시 선
     await expect(scene(page)).toHaveAttribute("data-camera", "idle");
     await expect(scene(page)).toHaveAttribute("data-parts", "6");
   }
+  await expect(scene(page)).toHaveAttribute("data-environment", "1");
 });
 
 /** NA 숫자 칸에 값을 넣고 확정한다. */
