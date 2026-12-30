@@ -335,9 +335,9 @@ describe("도즈", () => {
   it("영상은 그대로이고 임계선만 옮긴다", () => {
     const base = mustBeOk(compute(dense));
     const more = mustBeOk(compute({ ...dense, optics: { dose: 1.25 } }));
-    expect(base.meta.threshold).toBe(0.225);
-    expect(base.meta.threshold_over_dose).toBe(0.225);
-    expect(more.meta.threshold_over_dose).toBe(0.225 / 1.25);
+    expect(base.meta.threshold).toBe(0.3131);
+    expect(base.meta.threshold_over_dose).toBe(0.3131);
+    expect(more.meta.threshold_over_dose).toBe(0.3131 / 1.25);
     expect(more.meta.optics.dose).toBe(1.25);
     expect(more.aerial).toEqual(base.aerial);
     expect(more.stats).toEqual(base.stats);

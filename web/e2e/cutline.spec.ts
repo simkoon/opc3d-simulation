@@ -104,7 +104,7 @@ test("(1) 그래프의 x 위치와 눈금이 aerial 히트맵과 같다", async 
   await expect(page.getByTestId("axis-x-cutline")).toContainText("x (nm)");
   await expect(page.getByTestId("plot-cutline")).toHaveAttribute(
     "aria-label",
-    /^컷라인 강도 그래프, y = 0 nm\. 최소 \d\.\d{4}, 최대 \d\.\d{4}, 임계선 0\.2250\. 좌우 방향키로 값을 읽을 수 있습니다\.$/,
+    /^컷라인 강도 그래프, y = 0 nm\. 최소 \d\.\d{4}, 최대 \d\.\d{4}, 임계선 0\.3131\. 좌우 방향키로 값을 읽을 수 있습니다\.$/,
   );
 });
 
@@ -119,7 +119,7 @@ test("(3) 도즈는 임계선만 옮기고 통계, 히트맵, 곡선, 상태 칩
   page,
 }) => {
   await expect(page.getByTestId("threshold-explain")).toContainText(
-    "임계선 = 임계값 0.225 ÷ 도즈 1.00 = 0.2250",
+    "임계선 = 임계값 0.3131 ÷ 도즈 1.00 = 0.3131",
   );
   const before = {
     y: await thresholdY(page),
@@ -129,7 +129,7 @@ test("(3) 도즈는 임계선만 옮기고 통계, 히트맵, 곡선, 상태 칩
   };
   await commit(page, "dose", "1.25");
   const explain = page.getByTestId("threshold-explain");
-  for (const part of ["0.225", "1.25", "0.1800"]) {
+  for (const part of ["0.3131", "1.25", "0.2505"]) {
     await expect(explain).toContainText(part);
   }
   // 값이 작아지면 선은 아래로 간다.
@@ -494,7 +494,7 @@ test("(14) 그래프에서 컷라인 위의 값을 읽는다", async ({ page }) 
   const points = ((await curvePoints(page)) ?? "").split(" ");
   const sampled = (1 - Number(points[256].split(",")[1])) * 1.2;
   expect(Math.abs(value - sampled)).toBeLessThanOrEqual(6e-5);
-  const word = value >= 0.225 ? "임계선 위" : "임계선 아래";
+  const word = value >= 0.3131 ? "임계선 위" : "임계선 아래";
   await expect(readout).toContainText(word);
   await expect(page.getByTestId("cutline-cursor")).toBeVisible();
   // 히트맵에서 움직여도 그래프의 읽기값은 컷라인 위의 값이다.

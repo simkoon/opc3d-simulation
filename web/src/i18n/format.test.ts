@@ -104,9 +104,9 @@ describe("t", () => {
 });
 
 describe("임계값과 도즈", () => {
-  it("임계값은 3자리, 임계선은 4자리, 도즈는 2자리다", () => {
-    expect(formatThreshold(0.225)).toBe("0.225");
-    expect(formatIntensity(0.225 / 1.1)).toBe("0.2045");
+  it("임계값과 임계선은 4자리, 도즈는 2자리다", () => {
+    expect(formatThreshold(0.3131)).toBe("0.3131");
+    expect(formatIntensity(0.3131 / 1.1)).toBe("0.2846");
     expect(formatField(1, 2)).toBe("1.00");
     expect(formatField(1.25, 2)).toBe("1.25");
   });
