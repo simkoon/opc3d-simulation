@@ -154,7 +154,7 @@ export function stationPose(
       };
     case "laser":
       // 캐비닛의 중심을 보면서 위의 관의 굽이까지 담으려면 위에서 내려다본다.
-      return partPose("laser", -30, 48, 1.9);
+      return partPose("laser", -30, 56, 2);
     case "source":
       return partPose("illuminator", -20, 18, 1.4);
     case "reticle":

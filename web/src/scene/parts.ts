@@ -448,16 +448,25 @@ function illuminator(segments: number): PartGeometry {
   const t = 0.018;
   const bottom = cy - h / 2;
   const top = cy + h / 2;
-  // 아래는 빛이 나가도록 가운데를 비운 틀이다.
+  // 아래는 빛이 나가도록 가운데를 비운 틀이다. 옆 조각은 앞 끝을 안으로 물려, 위에서 내려다볼 때
+  // 레티클의 무늬를 덮지 않는다(composition.test.ts).
   const hole = 0.24;
   const side = (w - hole) / 2;
+  const rear = -d / 2 + t;
+  const lip = d / 2 - 0.09;
   const walls = [
     box([w, t, d], [0, top - t / 2, 0]),
     box([w, h - 2 * t, t], [0, cy, -d / 2 + t / 2]),
     box([t, h - 2 * t, d - t], [-w / 2 + t / 2, cy, t / 2]),
     box([t, h - 2 * t, d - t], [w / 2 - t / 2, cy, t / 2]),
-    box([side, t, d - t], [-(hole + side) / 2, bottom + t / 2, t / 2]),
-    box([side, t, d - t], [(hole + side) / 2, bottom + t / 2, t / 2]),
+    box(
+      [side, t, lip - rear],
+      [-(hole + side) / 2, bottom + t / 2, (lip + rear) / 2],
+    ),
+    box(
+      [side, t, lip - rear],
+      [(hole + side) / 2, bottom + t / 2, (lip + rear) / 2],
+    ),
     box([hole, t, side - t], [0, bottom + t / 2, -(hole + side - t) / 2]),
   ];
   // 안쪽 벽
