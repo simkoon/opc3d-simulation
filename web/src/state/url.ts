@@ -9,6 +9,7 @@
 //   pitch, cd, gap                 치수(nm)
 //   src    조명 형태의 이름
 //   sin, sout, pole, na, z, dose   광학 값(안쪽·바깥쪽 시그마, 극 열림각, NA, 디포커스 nm, 도즈)
+//   diff   레지스트의 확산 길이(nm)
 //   cut    컷라인. h:<y nm>(가로선) 또는 v:<x nm>(세로선)
 //   view   표시 영역. roi 또는 full
 //
@@ -28,6 +29,7 @@ import type {
   ParamField,
   PresetId,
   PresetInfo,
+  ResistField,
   Scenario,
 } from "../compute/types";
 import type { ViewMode } from "../render/view";
@@ -40,6 +42,8 @@ export const URL_MAX_LENGTH = 2048;
 export interface UrlCatalog {
   presets: PresetInfo[];
   optics: OpticsInfo;
+  /** 레지스트의 컨트롤. 프리셋과 조명 형태에 상관없이 늘 있다. */
+  resist: ControlSpec<ResistField>[];
 }
 
 /** 주소에 담는 화면의 상태 */
@@ -78,6 +82,7 @@ const CONTROL_KEYS: Record<ParamField, string> = {
   na: "na",
   defocus: "z",
   dose: "dose",
+  diffusion: "diff",
 };
 
 const KNOWN_KEYS = new Set([
@@ -179,6 +184,10 @@ export function readUrl(search: string, catalog: UrlCatalog): LinkRead {
     if (text !== undefined) optics[field] = readNumber(text);
   }
   if (Object.keys(optics).length > 0) scenario.optics = optics;
+  for (const { field } of catalog.resist) {
+    const text = known.get(CONTROL_KEYS[field]);
+    if (text !== undefined) scenario[`${field}_nm`] = readNumber(text);
+  }
   state.scenario = scenario;
 
   // 버전을 올리지 않고 더한 새 키일 수 있어, 모르는 키는 뺐다고 알린다.
@@ -231,6 +240,7 @@ export function writeUrl(
     catalog.optics.shapes.find((s) => s.id === shape)?.controls ?? [],
     (field) => scenario.optics?.[field],
   );
+  push<ResistField>(catalog.resist, (field) => scenario[`${field}_nm`]);
   if (cutline && Number.isFinite(cutline.position_nm)) {
     const axis = cutline.orientation === "horizontal" ? "h" : "v";
     pairs.push(["cut", `${axis}:${cutline.position_nm}`]);

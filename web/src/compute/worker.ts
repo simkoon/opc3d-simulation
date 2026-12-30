@@ -8,6 +8,7 @@ import init, {
   optics_catalog,
   preset_catalog,
   resist,
+  resist_catalog,
   sample_aerial,
 } from "../wasm-pkg/litho_wasm.js";
 import type {
@@ -17,6 +18,7 @@ import type {
   Meta,
   OpticsInfo,
   PresetInfo,
+  ResistInfo,
   ResistResult,
   ResistState,
   WorkerRequest,
@@ -42,6 +44,7 @@ const initialized: Promise<boolean> = init()
       version: engine_version(),
       catalog,
       optics: optics_catalog() as OpticsInfo,
+      resist: resist_catalog() as ResistInfo,
     });
     return true;
   })

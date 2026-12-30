@@ -10,7 +10,9 @@ export type DimField = "pitch" | "cd" | "gap";
 /** 광학 설정의 숫자 값. 모든 프리셋에 같고, 어느 것이 있는지는 조명 형태가 정한다. */
 export type OpticsField =
   "sigma_out" | "sigma_in" | "pole_angle" | "na" | "defocus" | "dose";
-export type ParamField = DimField | OpticsField;
+/** 레지스트의 숫자 값. 영상을 바꾸지 않고 컨투어만 바꾼다(D-35). */
+export type ResistField = "diffusion";
+export type ParamField = DimField | OpticsField | ResistField;
 
 /** 조명 형태. 코어의 SourceShape와 같은 이름이다. */
 export type SourceShape =
@@ -111,6 +113,15 @@ export interface Scenario {
   cd_nm?: number;
   gap_nm?: number;
   optics?: OpticsInput;
+  /** 레지스트의 확산 길이(nm). 없으면 코어의 기본값이다. */
+  diffusion_nm?: number;
+}
+
+/** 코어의 resist_catalog(). 레지스트 컨트롤의 범위와 기본값의 출처다(D-07). */
+export interface ResistInfo {
+  controls: ControlSpec<ResistField>[];
+  /** 그림에만 쓰는 예시 두께(nm) */
+  thickness_nm: number;
 }
 
 export type LithoError =
@@ -315,13 +326,14 @@ export interface AerialSample {
 
 // 워커 메시지 (worker -> main)
 export type WorkerResponse =
-  // catalog와 optics는 코어의 preset_catalog(), optics_catalog() 결과다. 슬라이더 범위와
-  // 기본값의 유일한 출처다(D-07).
+  // catalog, optics, resist는 코어의 preset_catalog(), optics_catalog(), resist_catalog() 결과다.
+  // 슬라이더 범위와 기본값의 유일한 출처다(D-07).
   | {
       type: "ready";
       version: string;
       catalog: PresetInfo[];
       optics: OpticsInfo;
+      resist: ResistInfo;
     }
   | { type: "result"; seq: number; result: ComputeResult }
   // cut이 null이면 읽을 영상이 없었다.

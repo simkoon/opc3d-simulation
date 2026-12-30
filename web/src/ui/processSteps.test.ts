@@ -138,6 +138,7 @@ describe("포커스가 들어간 영역의 단계", () => {
     ["pupil", ["na", "defocus", "pupil"]],
     ["mask", ["preset", "pitch", "cd", "gap", "mask"]],
     ["aerial", ["dose", "view", "aerial", "cutline"]],
+    ["wafer", ["diffusion"]],
   ];
 
   it.each(table)("%s", (step, regions) => {

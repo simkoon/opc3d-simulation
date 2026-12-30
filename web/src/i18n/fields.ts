@@ -26,6 +26,8 @@ export function fieldKey(field: ParamField, shape?: SourceShape): Key {
       return "field.defocus";
     case "dose":
       return "field.dose";
+    case "diffusion":
+      return "field.diffusion";
     default: {
       const unreachable: never = field;
       return unreachable;

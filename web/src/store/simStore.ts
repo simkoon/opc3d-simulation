@@ -20,6 +20,7 @@ import type {
   PresetInfo,
   PupilData,
   Quality,
+  ResistInfo,
   ResistResult,
   Scenario,
   ShapeGroup,
@@ -80,7 +81,9 @@ interface SimState {
   catalog: PresetInfo[] | null;
   // 코어의 optics_catalog(). catalog와 함께 온다.
   opticsInfo: OpticsInfo | null;
-  // 치수와 광학은 사용자가 바꾼 것만 들어간다. 없는 값의 기본값은 코어가 정한다(D-07).
+  // 코어의 resist_catalog(). catalog와 함께 온다.
+  resistInfo: ResistInfo | null;
+  // 치수, 광학, 확산 길이는 사용자가 바꾼 것만 들어간다. 없는 값의 기본값은 코어가 정한다(D-07).
   scenario: Scenario;
   // 묶음마다 마지막으로 고른 형태. 다른 묶음에 갔다 와도 고른 방향이 남는다.
   shapeMemory: Partial<Record<ShapeGroup, SourceShape>>;
@@ -151,12 +154,17 @@ interface SimState {
   resetDims: () => void;
   /** 시나리오에서 광학(조명 형태 포함)을 지워 코어의 기본값으로 돌아간다. 치수는 남는다. */
   resetOptics: () => void;
+  /** 확산 길이를 넣는다. 영상을 바꾸지 않아 등급과 기다리는 최종은 그대로다(D-35, 도즈와 같다). */
+  setDiffusion: (value: number, mode?: ValueMode) => void;
+  /** 시나리오에서 확산 길이만 지워 코어의 기본값으로 돌아간다. */
+  resetResist: () => void;
 }
 
 const initialState = {
   status: "engine-loading" as SimStatus,
   catalog: null as PresetInfo[] | null,
   opticsInfo: null as OpticsInfo | null,
+  resistInfo: null as ResistInfo | null,
   showComputing: false,
   quality: "final" as Quality,
   sliding: false,
@@ -277,7 +285,12 @@ export function scenarioOptic(
   return scenario.optics?.[field];
 }
 
-/** 영상을 정하는 값만 담은 열쇠. 도즈는 결상에 들어가지 않는다(C-14). */
+/** 시나리오에 담긴 확산 길이. 사용자가 아직 바꾸지 않았으면 undefined다. */
+export function scenarioDiffusion(scenario: Scenario): number | undefined {
+  return scenario.diffusion_nm;
+}
+
+/** 영상을 정하는 값만 담은 열쇠. 도즈와 확산 길이는 결상에 들어가지 않는다(C-14, D-35). */
 function imageKey(scenario: Scenario): string {
   const { preset, pitch_nm, cd_nm, gap_nm, optics } = scenario;
   const { dose: _, ...imaging } = optics ?? {};
@@ -325,9 +338,14 @@ export function whenAnswered(): Promise<void> {
   });
 }
 
-/** 프리셋을 바꾸거나 치수를 되돌릴 때 남기는 것: 프리셋과, 바꾼 적이 있으면 광학. */
+/** 프리셋을 바꾸거나 치수를 되돌릴 때 남기는 것: 프리셋과, 바꾼 적이 있으면 광학과 확산 길이. */
 function withoutDims(scenario: Scenario, preset: PresetId): Scenario {
-  return scenario.optics ? { preset, optics: scenario.optics } : { preset };
+  const { optics, diffusion_nm } = scenario;
+  return {
+    preset,
+    ...(optics && { optics }),
+    ...(diffusion_nm !== undefined && { diffusion_nm }),
+  };
 }
 
 /** 지금 조명 형태. 고른 적이 없으면 카탈로그의 기본 형태이고, 카탈로그 전에는 없다. */
@@ -340,21 +358,23 @@ export function selectShape(
 function controlSpecs(
   catalog: PresetInfo[] | null,
   opticsInfo: OpticsInfo | null,
+  resistInfo: ResistInfo | null,
   preset: PresetId,
   shape: SourceShape | undefined,
 ): ControlSpec[] {
   const dims = catalog?.find((p) => p.id === preset)?.controls ?? [];
   const optics = opticsInfo?.shapes.find((s) => s.id === shape)?.controls ?? [];
-  return [...dims, ...optics];
+  return [...dims, ...optics, ...(resistInfo?.controls ?? [])];
 }
 
-/** 지금 화면에 있는 컨트롤: 지금 프리셋의 치수 뒤에 지금 형태의 광학. */
+/** 지금 화면에 있는 컨트롤: 지금 프리셋의 치수, 지금 형태의 광학, 레지스트의 순서다. */
 export function selectControlSpecs(
-  state: Pick<SimState, "catalog" | "opticsInfo" | "scenario">,
+  state: Pick<SimState, "catalog" | "opticsInfo" | "resistInfo" | "scenario">,
 ): ControlSpec[] {
   return controlSpecs(
     state.catalog,
     state.opticsInfo,
+    state.resistInfo,
     state.scenario.preset,
     selectShape(state),
   );
@@ -589,6 +609,21 @@ export const useSimStore = create<SimState>()((set, get) => ({
     });
     armComputingTimer();
   },
+  // lastEditedField는 바꾸지 않는다. 두 시그마의 관계 오류는 방금 만진 시그마 아래에 남는다.
+  setDiffusion: (value) => {
+    set((s) => ({
+      scenario: { ...s.scenario, diffusion_nm: value },
+      status: statusAfterRequest(s.status),
+    }));
+    armComputingTimer();
+  },
+  resetResist: () => {
+    set((s) => {
+      const { diffusion_nm: _, ...rest } = s.scenario;
+      return { scenario: rest, status: statusAfterRequest(s.status) };
+    });
+    armComputingTimer();
+  },
 }));
 
 /** 두 패널이 공유하는 표시 영역. 결과(meta)가 아직 없으면 null이다. */
@@ -632,11 +667,12 @@ export function useDrawnCut(): CutPosition | null {
 export function useControlSpecs(): ControlSpec[] {
   const catalog = useSimStore((s) => s.catalog);
   const opticsInfo = useSimStore((s) => s.opticsInfo);
+  const resistInfo = useSimStore((s) => s.resistInfo);
   const preset = useSimStore((s) => s.scenario.preset);
   const shape = useSimStore(selectShape);
   return useMemo(
-    () => controlSpecs(catalog, opticsInfo, preset, shape),
-    [catalog, opticsInfo, preset, shape],
+    () => controlSpecs(catalog, opticsInfo, resistInfo, preset, shape),
+    [catalog, opticsInfo, resistInfo, preset, shape],
   );
 }
 
@@ -670,8 +706,16 @@ const isRestored = ({ status }: LinkRead): boolean =>
  * 첫 ready: 카탈로그를 받고, 주소를 읽어 시나리오, 컷라인, 표시 영역을 채운 뒤 최종 계산을 한 번
  * 청한다. 스토어가 스스로 청하는 것은 이때뿐이다.
  */
-function start(catalog: PresetInfo[], opticsInfo: OpticsInfo): void {
-  const link = readUrl(linkSearch, { presets: catalog, optics: opticsInfo });
+function start(
+  catalog: PresetInfo[],
+  opticsInfo: OpticsInfo,
+  resistInfo: ResistInfo,
+): void {
+  const link = readUrl(linkSearch, {
+    presets: catalog,
+    optics: opticsInfo,
+    resist: resistInfo.controls,
+  });
   const restored = isRestored(link);
   linkExtra = link.extra;
   linkPending = restored;
@@ -684,6 +728,7 @@ function start(catalog: PresetInfo[], opticsInfo: OpticsInfo): void {
   useSimStore.setState({
     catalog,
     opticsInfo,
+    resistInfo,
     scenario,
     viewMode,
     cutline,
@@ -705,13 +750,14 @@ function onClientEvent(e: ClientEvent): void {
   switch (e.type) {
     case "ready":
       if (!started) {
-        start(e.catalog, e.optics);
+        start(e.catalog, e.optics, e.resist);
         return;
       }
       // 다시 만든 워커. 마지막 계산은 ComputeClient가 다시 보낸다.
       useSimStore.setState((s) => ({
         catalog: e.catalog,
         opticsInfo: e.optics,
+        resistInfo: e.resist,
         ...(s.status === "engine-loading"
           ? { status: "computing-first" as const }
           : {}),

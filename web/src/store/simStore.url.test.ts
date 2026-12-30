@@ -93,7 +93,13 @@ const optics: OpticsInfo = {
   shapes: [{ id: "annular", group: "annular", controls: [na] }],
 };
 
-const ready: WorkerResponse = { type: "ready", version: "t", catalog, optics, resist };
+const ready: WorkerResponse = {
+  type: "ready",
+  version: "t",
+  catalog,
+  optics,
+  resist,
+};
 
 const ok = (id: PresetId = "dense_ls"): ComputeResult => ({
   ok: true,

@@ -277,6 +277,7 @@ export const ko = {
   "field.pole_angle": "극 열림각",
   "field.defocus": "디포커스",
   "field.dose": "도즈",
+  "field.diffusion": "확산 길이",
   "dose.hint": "도즈는 그래프의 임계선만 옮깁니다.",
   "illum.group": "조명 형태",
   "illum.conventional": "원형",

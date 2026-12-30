@@ -8,6 +8,7 @@ import type {
   OpticsInfo,
   PresetInfo,
   Quality,
+  ResistInfo,
   ResistResult,
   Scenario,
   WorkerRequest,
@@ -59,6 +60,7 @@ export type ClientEvent =
       version: string;
       catalog: PresetInfo[];
       optics: OpticsInfo;
+      resist: ResistInfo;
     }
   // latest가 false면 더 새 요청의 결과가 아직 남았다. scenario는 이 결과를 청한 값이다.
   | {
@@ -265,6 +267,7 @@ export class ComputeClient {
           version: msg.version,
           catalog: msg.catalog,
           optics: msg.optics,
+          resist: msg.resist,
         });
         this.pump();
         return;

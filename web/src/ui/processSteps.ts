@@ -162,6 +162,7 @@ const REGION_STEP: Record<Region, StepId> = {
   gap: "mask",
   mask: "mask",
   dose: "aerial",
+  diffusion: "wafer",
   view: "aerial",
   aerial: "aerial",
   cutline: "aerial",

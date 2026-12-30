@@ -14,11 +14,16 @@ export function linkQuery(
   state: State,
   extra: readonly [string, string][],
 ): string | null {
-  const { catalog, opticsInfo, scenario, cutline, viewMode } = state;
-  if (!catalog || !opticsInfo) return null;
+  const { catalog, opticsInfo, resistInfo, scenario, cutline, viewMode } =
+    state;
+  if (!catalog || !opticsInfo || !resistInfo) return null;
   return writeUrl(
     { scenario, cutline, viewMode },
-    { presets: catalog, optics: opticsInfo },
+    {
+      presets: catalog,
+      optics: opticsInfo,
+      resist: resistInfo.controls,
+    },
     extra,
   );
 }

@@ -237,12 +237,24 @@ describe("ComputeClient: 계산 등급", () => {
       const { workers, client } = boot();
       client.request({ scenario: { preset: "l_shape" }, quality });
       workers[0].emit({ type: "fatal", seq: 1, message: "trap" });
-      workers[1].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+      workers[1].emit({
+        type: "ready",
+        version: "t",
+        catalog: [],
+        optics,
+        resist,
+      });
       expect(computeOf(workers[1].posted[0]).quality).toBe(quality);
 
       workers[1].emit({ type: "fatal", seq: 1, message: "trap again" });
       client.retry();
-      workers[2].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+      workers[2].emit({
+        type: "ready",
+        version: "t",
+        catalog: [],
+        optics,
+        resist,
+      });
       expect(computeOf(workers[2].posted[0]).quality).toBe(quality);
     },
   );
@@ -279,7 +291,13 @@ describe("ComputeClient: 컷라인과 표시 영역", () => {
       viewMode: "full",
     });
     workers[0].emit({ type: "fatal", seq: 1, message: "trap" });
-    workers[1].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[1].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     expect(computeOf(workers[1].posted[0])).toMatchObject({
       cut,
       viewMode: "full",
@@ -378,7 +396,13 @@ describe("ComputeClient: 워커 재생성", () => {
     const client = new ComputeClient(factory);
     const events: ClientEvent[] = [];
     client.subscribe((e) => events.push(e));
-    workers[0].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[0].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     client.request({ scenario: { preset: "dense_ls" } });
 
     workers[0].emit({ type: "fatal", seq: 1, message: "unreachable" });
@@ -386,7 +410,13 @@ describe("ComputeClient: 워커 재생성", () => {
     expect(workers).toHaveLength(2);
     expect(events.some((e) => e.type === "engine-crashed")).toBe(false);
 
-    workers[1].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[1].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     expect(workers[1].posted).toHaveLength(1);
     expect(computeOf(workers[1].posted[0]).scenario).toEqual({
       preset: "dense_ls",
@@ -407,12 +437,24 @@ describe("ComputeClient: 워커 재생성", () => {
     const client = new ComputeClient(factory);
     const events: ClientEvent[] = [];
     client.subscribe((e) => events.push(e));
-    workers[0].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[0].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     client.request({ scenario: { preset: "dense_ls" } });
 
     workers[0].emitError("script error");
     expect(workers).toHaveLength(2);
-    workers[1].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[1].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     workers[1].emitError("script error 2");
     expect(events.at(-1)).toMatchObject({ type: "engine-crashed" });
   });
@@ -422,10 +464,22 @@ describe("ComputeClient: 워커 재생성", () => {
     const client = new ComputeClient(factory);
     const events: ClientEvent[] = [];
     client.subscribe((e) => events.push(e));
-    workers[0].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[0].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     client.request({ scenario: { preset: "dense_ls" } });
     workers[0].emit({ type: "fatal", seq: 1, message: "x" });
-    workers[1].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[1].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     workers[1].emit({ type: "result", seq: 1, result: okResult(0.2) });
 
     client.request({ scenario: { preset: "dense_ls", pitch_nm: 130 } });
@@ -439,7 +493,13 @@ describe("ComputeClient: 워커 재생성", () => {
     const client = new ComputeClient(factory);
     const events: ClientEvent[] = [];
     client.subscribe((e) => events.push(e));
-    workers[0].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[0].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     client.request({ scenario: { preset: "dense_ls" } });
     workers[0].emit({ type: "fatal", seq: 1, message: "x" });
     workers[0].emit({ type: "result", seq: 1, result: okResult(0.9) });
@@ -449,16 +509,34 @@ describe("ComputeClient: 워커 재생성", () => {
   it("engine-crashed 뒤 새 요청이 오면 워커를 새로 만들어 다시 시도한다", () => {
     const { workers, factory } = makeFactory();
     const client = new ComputeClient(factory);
-    workers[0].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[0].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     client.request({ scenario: { preset: "dense_ls" } });
     workers[0].emit({ type: "fatal", seq: 1, message: "x" });
-    workers[1].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[1].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     workers[1].emit({ type: "fatal", seq: 1, message: "y" });
     expect(workers).toHaveLength(2);
 
     client.request({ scenario: { preset: "dense_ls", pitch_nm: 130 } });
     expect(workers).toHaveLength(3);
-    workers[2].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[2].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     expect(workers[2].posted).toHaveLength(1);
   });
 });
@@ -486,7 +564,13 @@ describe("ComputeClient: init-failed", () => {
     client.retry();
     expect(workers[0].terminated).toBe(true);
     expect(workers).toHaveLength(2);
-    workers[1].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[1].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     expect(workers[1].posted).toHaveLength(1);
   });
 });
@@ -522,7 +606,13 @@ describe("ComputeClient: ready 전의 워커 오류", () => {
 
     workers[0].emitError("load failed");
     expect(workers).toHaveLength(2);
-    workers[1].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[1].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
 
     expect(events.map((e) => e.type)).toEqual(["ready"]);
     expect(workers[1].posted).toHaveLength(1);
@@ -536,7 +626,13 @@ describe("ComputeClient: ready 전의 워커 오류", () => {
     client.retry();
     expect(workers).toHaveLength(3);
     expect(workers[2].posted).toHaveLength(0);
-    workers[2].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[2].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     expect(workers[2].posted).toHaveLength(1);
     expect(workers[2].posted[0]).toMatchObject({
       seq: 1,
@@ -552,7 +648,13 @@ describe("ComputeClient: 응답을 다 받은 뒤의 retry()", () => {
     const client = new ComputeClient(factory);
     const events: ClientEvent[] = [];
     client.subscribe((e) => events.push(e));
-    workers[0].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[0].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     client.request({ scenario: { preset: "dense_ls", pitch_nm: 130 } });
     workers[0].emit({ type: "result", seq: 1, result: okResult(0.2) });
     return { workers, client, events };
@@ -571,7 +673,13 @@ describe("ComputeClient: 응답을 다 받은 뒤의 retry()", () => {
   function retriedAfterIdleCrash() {
     const ctx = idle();
     ctx.workers[0].emitError("crash 1");
-    ctx.workers[1].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    ctx.workers[1].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     ctx.workers[1].emitError("crash 2");
     expect(ctx.events.at(-1)).toMatchObject({ type: "engine-crashed" });
     ctx.client.retry();
@@ -582,7 +690,13 @@ describe("ComputeClient: 응답을 다 받은 뒤의 retry()", () => {
   it("engine-crashed에서 마지막 요청을 ready 뒤에 정확히 한 번 다시 보낸다", () => {
     const { workers, events } = retriedAfterIdleCrash();
     expect(workers[2].posted).toHaveLength(0);
-    workers[2].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[2].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     expect(workers[2].posted).toEqual([resent]);
 
     workers[2].emit({ type: "result", seq: 1, result: okResult(0.3) });
@@ -594,10 +708,22 @@ describe("ComputeClient: 응답을 다 받은 뒤의 retry()", () => {
 
   it("다시 보낸 계산 중에 죽으면 다음 워커에 한 번 더 보낸다", () => {
     const { workers } = retriedAfterIdleCrash();
-    workers[2].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[2].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     workers[2].emit({ type: "fatal", seq: 1, message: "crash on resend" });
     expect(workers).toHaveLength(4);
-    workers[3].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[3].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     expect(workers[3].posted).toEqual([resent]);
   });
 
@@ -617,7 +743,13 @@ describe("ComputeClient: 응답을 다 받은 뒤의 retry()", () => {
 
       client.retry();
       expect(workers).toHaveLength(3);
-      workers[2].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+      workers[2].emit({
+        type: "ready",
+        version: "t",
+        catalog: [],
+        optics,
+        resist,
+      });
       expect(workers[2].posted).toEqual([resent]);
     },
   );
@@ -627,7 +759,13 @@ describe("ComputeClient: 응답을 다 받은 뒤의 retry()", () => {
     const client = new ComputeClient(factory);
     workers[0].emit({ type: "init-failed", message: "boom" });
     client.retry();
-    workers[1].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[1].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     expect(workers[1].posted).toHaveLength(0);
   });
 });
@@ -638,7 +776,13 @@ describe("simStore", () => {
     startEngine(factory);
     expect(useSimStore.getState().status).toBe("engine-loading");
 
-    workers[0].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[0].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     expect(useSimStore.getState().status).toBe("computing-first");
 
     const aerial = new Float32Array([0.1, 0.2]);
@@ -653,7 +797,13 @@ describe("simStore", () => {
   it("zustand 상태에 Float32Array가 들어 있지 않다", () => {
     const { workers, factory } = makeFactory();
     startEngine(factory);
-    workers[0].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[0].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     workers[0].emit({ type: "result", seq: 1, result: okResult(0.2) });
     const holdsTyped = Object.values(useSimStore.getState()).some(
       (v) => v instanceof Float32Array,
@@ -664,7 +814,13 @@ describe("simStore", () => {
   it("퓨필 데이터는 상태 밖에 두고, 위반은 직전의 것을 지우지 않는다", () => {
     const { workers, factory } = makeFactory();
     startEngine(factory);
-    workers[0].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[0].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     expect(getPupil()).toBeNull();
     const pupil = {
       na: 1.35,
@@ -697,7 +853,13 @@ describe("simStore", () => {
   it("시나리오가 바뀌면 다시 요청하고 recomputing이 된다", () => {
     const { workers, factory } = makeFactory();
     startEngine(factory);
-    workers[0].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[0].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     workers[0].emit({ type: "result", seq: 1, result: okResult(0.2) });
 
     useSimStore.getState().setScenario({ preset: "dense_ls", pitch_nm: 130 });
@@ -708,7 +870,13 @@ describe("simStore", () => {
   it("ok가 false인 결과는 not-computed가 되고 직전의 배열과 stats를 지우지 않는다", () => {
     const { workers, factory } = makeFactory();
     startEngine(factory);
-    workers[0].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[0].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     const aerial = new Float32Array([0.1, 0.2]);
     workers[0].emit({ type: "result", seq: 1, result: okResult(0.2, aerial) });
 
@@ -739,9 +907,21 @@ describe("simStore", () => {
   it("두 번 연속 fatal이면 engine-crashed가 된다", () => {
     const { workers, factory } = makeFactory();
     startEngine(factory);
-    workers[0].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[0].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     workers[0].emit({ type: "fatal", seq: 1, message: "a" });
-    workers[1].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[1].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     workers[1].emit({ type: "fatal", seq: 1, message: "b" });
     const s = useSimStore.getState();
     expect(s.status).toBe("engine-crashed");
@@ -751,16 +931,34 @@ describe("simStore", () => {
   it("응답을 받은 뒤 엔진이 두 번 죽어도 retryEngine() 뒤 결과가 오면 ready가 된다", () => {
     const { workers, factory } = makeFactory();
     startEngine(factory);
-    workers[0].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[0].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     workers[0].emit({ type: "result", seq: 1, result: okResult(0.2) });
     workers[0].emitError("crash 1");
-    workers[1].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[1].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     workers[1].emitError("crash 2");
     expect(useSimStore.getState().status).toBe("engine-crashed");
 
     retryEngine();
     expect(useSimStore.getState().status).toBe("engine-loading");
-    workers[2].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[2].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     expect(workers[2].posted.map((m) => m.seq)).toEqual([1]);
     workers[2].emit({ type: "result", seq: 1, result: okResult(0.3) });
 
@@ -779,7 +977,13 @@ describe("ComputeClient: 한 점 읽기", () => {
     client.subscribe((e) => {
       if (e.type === "sample") samples.push(e.sample);
     });
-    workers[0].emit({ type: "ready", version: "t", catalog: [], optics, resist });
+    workers[0].emit({
+      type: "ready",
+      version: "t",
+      catalog: [],
+      optics,
+      resist,
+    });
     client.request({ scenario: { preset: "dense_ls" } });
     return { workers, client, samples };
   }
@@ -1220,7 +1424,13 @@ describe("ComputeClient: 컷라인만 다시 읽기", () => {
           const s = of(w);
           if (!s.ready) {
             s.ready = true;
-            w.emit({ type: "ready", version: "t", catalog: [], optics, resist });
+            w.emit({
+              type: "ready",
+              version: "t",
+              catalog: [],
+              optics,
+              resist,
+            });
             return;
           }
           const msg = w.posted[s.done];

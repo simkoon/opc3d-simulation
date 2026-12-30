@@ -257,7 +257,7 @@ test("(10) 확산 길이는 프리셋, 치수와 광학의 되돌리기에 남�
 }) => {
   await open(page);
   const reset = page.getByTestId("resist-reset");
-  await expect(reset).toHaveAccessibleName(ko["resist.reset"]);
+  await expect(reset).toHaveAccessibleName("레지스트를 기본값으로 되돌리기");
   await expect(reset).toHaveAttribute("aria-disabled", "true");
   await commit(page, "diffusion", "20");
   await expect(reset).not.toHaveAttribute("aria-disabled", "true");
