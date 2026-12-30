@@ -10,6 +10,7 @@ import {
   MeshPhysicalMaterial,
   MeshStandardMaterial,
 } from "three";
+import { BeamPath } from "../BeamPath";
 import { type Dimension, DimLine, labelPoint } from "../DimLine";
 import {
   FLOOR_SIZE_M,
@@ -195,6 +196,7 @@ export function MachineLevel({
         tick={0.02}
         color={colors["scene-edge"]}
       />
+      <BeamPath colors={colors} box={box} />
       <Environment colors={colors} />
     </group>
   );

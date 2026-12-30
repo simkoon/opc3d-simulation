@@ -535,7 +535,13 @@ test("(14b) 이동 중에 휠을 돌리면 이동을 멈춘다", async ({ page }
   await page.mouse.wheel(0, -100);
   await idle(page);
   await expect(scene(page)).toHaveAttribute("data-at", "reticle");
-  await expect.poll(() => read(page, "distance")).toBeGreaterThan(1.6);
+  // 멈추지 않았다면 정거장(1.5)에 선 뒤 휠로 1.40이 된다. 처음 시점의 거리가 3.4에서 2.7이 되어,
+  // 같은 진행 비율(95%)에 해당하는 한도를 1.6에서 1.45로 옮겼다. 보는 점도 레티클의 중심에 닿지 않았다.
+  await expect.poll(() => read(page, "distance")).toBeGreaterThan(1.45);
+  await expect(scene(page)).not.toHaveAttribute(
+    "data-target",
+    "0.00,1.01,0.00",
+  );
 });
 
 test("(14c) 장면을 바꾸는 동안에는 입력을 받지 않고 끝나면 다시 받는다", async ({

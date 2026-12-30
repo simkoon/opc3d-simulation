@@ -96,7 +96,10 @@ const LASER_OUT: Point3 = [LASER_X + LASER_W / 2, BEAM_HEIGHT, LASER_Z];
 /** 퓨필(조리개 고리)의 자리. 고리는 NA를 따라 빔이 그린다. */
 export const apertureCenter: Point3 = [0, 0.625, 0];
 /** 조리개가 가장 클 때의 반지름 */
-export const apertureMaxRadius = 0.19;
+export const apertureMaxRadius = 0.17;
+/** 조리개 날이 닿는 경통의 안쪽 반지름과, 경통처럼 앞을 연 각 */
+export const barrelInnerRadius = LENS_RADIUS - 0.018;
+export const barrelArc: Readonly<Arc> = BARREL;
 /** 광원 원판의 자리 */
 export const sourceCenter: Point3 = [0, 1.325, 0];
 export const sourceRadius = 0.085;
