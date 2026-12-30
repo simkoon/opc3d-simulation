@@ -515,7 +515,7 @@ function Spectrum({
   return (
     <group>
       {/* 바탕은 조리개 날 바로 아래라 날이 그 위에 그려져 NA의 자리가 남는다. */}
-      <mesh geometry={plane} position={[x, y - LIFT, z]} dispose={null}>
+      <mesh geometry={plane} position={[x, y - LIFT, z]}>
         <meshBasicMaterial
           color={colors["scene-base"]}
           side={DoubleSide}
@@ -530,7 +530,9 @@ function Spectrum({
         renderOrder={SYMBOL_ORDER}
         dispose={null}
       />
-      <mesh geometry={cone} scale={[radius, 1, radius]} dispose={null}>
+      {/* 바탕과 원뿔에는 `dispose={null}`을 두지 않는다: 자식 재질에 물려져 재질이 남는다. 형상은 prop이라
+          R3F가 버리지 않는다. */}
+      <mesh geometry={cone} scale={[radius, 1, radius]}>
         <meshBasicMaterial
           color={colors.beam}
           opacity={CONE_OPACITY * (dimmed ? NOT_COMPUTED_OPACITY : 1)}

@@ -356,6 +356,7 @@ async function tour(page: Page) {
 const memory = async (page: Page) => ({
   textures: Number(await attr(page, "data-gl-textures")),
   geometries: Number(await attr(page, "data-gl-geometries")),
+  programs: Number(await attr(page, "data-gl-programs")),
 });
 
 /** 화면에 적힌 수가 마지막 프레임의 것이 되게 두 번 같은 값을 읽는다. */
@@ -374,10 +375,17 @@ async function settledMemory(page: Page) {
 }
 
 for (const tier of ["low", "high"] as const) {
-  test(`(6) 한 바퀴 돌아와도 GPU의 텍스처와 형상 수가 늘지 않는다(${tier})`, async ({
+  test(`(6) 한 바퀴 돌아와도 GPU의 텍스처, 형상, 셰이더 프로그램 수가 늘지 않는다(${tier})`, async ({
     page,
   }, info) => {
     test.slow();
+    // 두 번 버리기는 three나 R3F가 경고로 말한다.
+    const disposal: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "warning" && /dispos/i.test(msg.text())) {
+        disposal.push(msg.text());
+      }
+    });
     if (tier === "high") {
       await pretendHardwareGpu(page);
       // 전환이 없어야 느린 프레임의 측정이 화질을 낮추지 않는다.
@@ -387,6 +395,7 @@ for (const tier of ["low", "high"] as const) {
     const first = await settledMemory(page);
     expect(first.textures).toBeGreaterThan(0);
     expect(first.geometries).toBeGreaterThan(0);
+    expect(first.programs).toBeGreaterThan(0);
     await tour(page);
     const after = await settledMemory(page);
     await tour(page);
@@ -399,6 +408,7 @@ for (const tier of ["low", "high"] as const) {
     await expect(scene(page)).toHaveAttribute("data-tier", tier);
     expect(after).toEqual(first);
     expect(again).toEqual(first);
+    expect(disposal).toEqual([]);
   });
 }
 

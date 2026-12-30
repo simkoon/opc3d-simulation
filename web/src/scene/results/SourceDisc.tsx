@@ -70,7 +70,9 @@ export function SourceDisc({
   useEffect(() => () => circle.dispose(), [circle]);
   return (
     <group position={sourceCenter}>
-      <mesh geometry={disc} dispose={null}>
+      {/* `geometry`로 넘긴 형상은 R3F가 버리지 않는다. `dispose={null}`은 두지 않는다: 자식 재질에
+          물려져 재질이 남는다. */}
+      <mesh geometry={disc}>
         <meshBasicMaterial
           key={String(dimmed)}
           transparent={dimmed}
@@ -80,7 +82,7 @@ export function SourceDisc({
           toneMapped={false}
         />
       </mesh>
-      <lineLoop geometry={circle} dispose={null}>
+      <lineLoop geometry={circle}>
         <lineBasicMaterial color={colors["scene-edge"]} toneMapped={false} />
       </lineLoop>
     </group>

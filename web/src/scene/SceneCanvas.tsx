@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { WebGLRenderer } from "three";
 import { formatDim } from "../i18n/format";
 import { t } from "../i18n/t";
 import { computeView, ROI_MIN_HALF_WIDTH_NM } from "../render/view";
@@ -296,12 +297,26 @@ const DRAWN_ATTRIBUTES = [
   "data-mask-edge",
   "data-gl-textures",
   "data-gl-geometries",
+  "data-gl-programs",
 ] as const;
+
+/** GPU에 올라가 있는 것의 수(`gl.info`). 시험용이다. */
+interface GpuCounts {
+  textures: number;
+  geometries: number;
+  programs: number;
+}
+
+const gpuCounts = ({ memory, programs }: WebGLRenderer["info"]): GpuCounts => ({
+  textures: memory.textures,
+  geometries: memory.geometries,
+  programs: programs?.length ?? 0,
+});
 
 function writeDrawn(
   element: HTMLElement,
   frame: Frame | null,
-  memory: { textures: number; geometries: number },
+  counts: GpuCounts | null,
 ): void {
   const drawn = frame?.result;
   const values = frame && [
@@ -324,8 +339,9 @@ function writeDrawn(
           drawn.orderDots,
           drawn.orderArcs,
           drawn.maskEdge,
-          memory.textures,
-          memory.geometries,
+          counts?.textures,
+          counts?.geometries,
+          counts?.programs,
         ]
       : []),
   ];
@@ -338,7 +354,7 @@ function writeDrawn(
 
 /**
  * 결과를 그린 프레임의 **뒤에** 장면 상자에 적는다. 스토어의 번호가 아니라 그린 번호다
- * (T-02.1-40). `gl.info.memory`는 GPU 자원이 쌓이지 않는지 보는 시험용이다.
+ * (T-02.1-40). `gl.info`의 수는 GPU 자원이 쌓이지 않는지 보는 시험용이다.
  */
 function ResultProbe({
   box,
@@ -360,7 +376,7 @@ function ResultProbe({
     pending.current = requestAnimationFrame(() => {
       pending.current = 0;
       if (box.current) {
-        writeDrawn(box.current, rendered.current, gl.info.memory);
+        writeDrawn(box.current, rendered.current, gpuCounts(gl.info));
       }
     });
   });
@@ -369,7 +385,7 @@ function ResultProbe({
     return () => {
       cancelAnimationFrame(pending.current);
       pending.current = 0;
-      if (element) writeDrawn(element, null, { textures: 0, geometries: 0 });
+      if (element) writeDrawn(element, null, null);
     };
   }, [box]);
   return null;
