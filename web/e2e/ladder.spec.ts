@@ -273,9 +273,10 @@ test("(7) 웨이퍼에는 노광 필드 격자와 지름 치수선이 있다", a
   await expect(page.getByTestId("dim-wafer")).toHaveText("웨이퍼 지름 300 mm");
   await insideScene(page, "dim-wafer");
   await expect(page.getByTestId("dim-field")).toHaveCount(0);
+  await expect(page.getByTestId("dim-reticle")).toHaveCount(0);
 });
 
-test("(8) 노광 필드에는 필드 치수선이 있고 장비에는 둘 다 없다", async ({
+test("(8) 노광 필드에는 필드 치수선이 있고 장비에는 웨이퍼와 레티클의 것이 있다", async ({
   page,
 }) => {
   await open(page, "./?v=1&at=field");
@@ -287,7 +288,8 @@ test("(8) 노광 필드에는 필드 치수선이 있고 장비에는 둘 다 �
   await ladder(page, "machine").click();
   await arrived(page, "machine");
   await expect(page.getByTestId("dim-field")).toHaveCount(0);
-  await expect(page.getByTestId("dim-wafer")).toHaveCount(0);
+  await expect(page.getByTestId("dim-wafer")).toHaveText("웨이퍼 지름 300 mm");
+  await expect(page.getByTestId("dim-reticle")).toHaveText("레티클 152 mm");
   await expect(scene(page)).not.toHaveAttribute("data-fields");
 });
 
