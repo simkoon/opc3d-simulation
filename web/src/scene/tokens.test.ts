@@ -70,9 +70,9 @@ describe("장면 토큰", () => {
   });
 
   it("값이 빈 토큰이 있으면 그 이름을 말하며 던진다", () => {
-    expect(() =>
-      readSceneColors(cssStyle("--color-scene-resist-cut")),
-    ).toThrow("--color-scene-resist-cut");
+    expect(() => readSceneColors(cssStyle("--color-scene-resist-cut"))).toThrow(
+      "--color-scene-resist-cut",
+    );
   });
 
   it("재질의 불투명도는 UI-SPEC의 값이다", () => {
