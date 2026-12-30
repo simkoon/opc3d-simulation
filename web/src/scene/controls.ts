@@ -147,14 +147,14 @@ export function stationPose(
   switch (at) {
     case "overview":
       return {
-        target: [-0.43, 0.81, 0],
+        target: [-0.27, 0.58, 0],
         azimuthDeg: -20,
         lookDownDeg: 28,
-        distance: 2.7 * Math.max(1, OVERVIEW_ASPECT / aspect),
+        distance: 2.03 * Math.max(1, OVERVIEW_ASPECT / aspect),
       };
     case "laser":
       // 캐비닛의 중심을 보면서 위의 관의 굽이까지 담으려면 위에서 내려다본다.
-      return partPose("laser", -30, 55, 2.6);
+      return partPose("laser", -30, 48, 1.9);
     case "source":
       return partPose("illuminator", -20, 18, 1.4);
     case "reticle":

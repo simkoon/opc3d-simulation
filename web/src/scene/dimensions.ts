@@ -42,7 +42,7 @@ export interface Part {
 /**
  * 장비의 부품 여섯. 키의 순서가 빛의 순서다. 광축은 x = 0, z = 0의 세로선이고 빛은 왼쪽의 레이저에서
  * 가운데로 온 뒤 아래로 간다. 비례는 02.1-UI-SPEC "Scanner Model"의 개념 치수이고 실제 장비의 것이
- * 아니다. 높이는 1280 x 720의 기본 시점에서 웨이퍼가 80 px 이상으로 보이도록 낮게 잡았다
+ * 아니다. 높이는 1280 x 720의 기본 시점에서 웨이퍼가 110 px 이상으로 보이도록 낮게 잡았다
  * (composition.test.ts).
  */
 export const PARTS: Readonly<Record<PartId, Part>> = {
@@ -51,18 +51,18 @@ export const PARTS: Readonly<Record<PartId, Part>> = {
   /** 조명계. 앞이 열린 상자. */
   illuminator: {
     id: "illuminator",
-    center: [0, 1.295, 0],
-    size: [0.42, 0.27, 0.34],
+    center: [0, 1.01, 0],
+    size: [0.42, 0.2, 0.34],
   },
   /** 레티클 스테이지와 152 mm 판. */
-  reticle: { id: "reticle", center: [0, 0.99, 0], size: [0.46, 0.07, 0.32] },
+  reticle: { id: "reticle", center: [0, 0.81, 0], size: [0.46, 0.07, 0.32] },
   /** 투영 렌즈. 앞을 연 경통. */
   lens: {
     id: "lens",
-    center: [0, 0.62, 0],
-    size: [0.48, 0.67, 0.48],
+    center: [0, 0.53, 0],
+    size: [0.48, 0.49, 0.48],
     radius: 0.24,
-    length: 0.67,
+    length: 0.49,
   },
   /** 액침 후드. 앞을 잘라 낸 고리와 물. */
   hood: {
