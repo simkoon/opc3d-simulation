@@ -182,6 +182,10 @@ const PHASE_2_1_PAIRS: [string, string, string, number][] = [
   ["3D 잘린 면", "scene-cut", "scene-body", 3],
   ["3D 잘린 면과 안쪽 벽", "scene-cut", "scene-body-dim", 3],
   ["3D 하우징과 받침", "scene-body", "scene-base", 3],
+  // 3D의 마스크는 석영(어두운 유리) 위의 크롬(밝은 금속)이다(D-42 L10). 크롬은 흰색이 아니고 잘린 면보다
+  // 명도가 한 단계 낮다.
+  ["3D 마스크의 크롬과 석영", "scene-chrome", "scene-quartz", 3],
+  ["3D 크롬과 잘린 면", "scene-cut", "scene-chrome", 1.5],
 ];
 
 describe("Phase 2.1 그림의 짝", () => {

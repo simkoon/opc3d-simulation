@@ -22,7 +22,7 @@ import {
 import { LAYER, UNIT_NM, uvToScene, waferToScene, windowUv } from "./coords";
 import { contourSegments } from "./pattern";
 import { projectPoint } from "./project";
-import { maskBytes, roiTransform } from "./textures";
+import { coverageBytes, roiTransform } from "./textures";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const wasmPath = resolve(here, "../wasm-pkg/litho_wasm_bg.wasm");
@@ -108,7 +108,7 @@ function armPoints(target: Point[]): { p1: Point; p2: Point } {
 function texel(x: number, y: number): number[] {
   const view = computeView("roi", meta);
   const [gw, gh] = meta.display_grid;
-  const bytes = maskBytes(mask, gw, gh);
+  const bytes = coverageBytes(mask, gw, gh);
   const { offset, repeat } = roiTransform(view, meta);
   const [u, v] = windowUv(x, y, view);
   // flipY가 꺼진 데이터 텍스처는 0행이 v 0이다.
@@ -120,7 +120,7 @@ function texel(x: number, y: number): number[] {
 
 /** 투과율 하나의 색 */
 const colorOf = (value: number) =>
-  Array.from(maskBytes(new Float32Array([value]), 1, 1).subarray(0, 3));
+  Array.from(coverageBytes(new Float32Array([value]), 1, 1).subarray(0, 3));
 
 describe("L 형상의 실제 계산 결과로 본 방향", () => {
   it("무늬 평면의 UV와 위치가 windowUv, uvToScene의 규칙이다", () => {

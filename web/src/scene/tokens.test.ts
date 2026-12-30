@@ -30,6 +30,8 @@ const SCENE_TOKENS: Record<string, string> = {
   "scene-resist-cut": "#f5c696",
   "scene-cut": "#ccd4e0",
   "scene-base": "#1f2631",
+  "scene-chrome": "#9aa5b6",
+  "scene-quartz": "#18202b",
 };
 
 function declared(name: string): string | undefined {
@@ -45,7 +47,7 @@ function cssStyle(blank?: string) {
 }
 
 describe("장면 토큰", () => {
-  it("scene-* 토큰 열두 개가 UI-SPEC의 값으로 index.css에 있다", () => {
+  it("scene-* 토큰 열네 개가 UI-SPEC의 값으로 index.css에 있다", () => {
     const found = Object.fromEntries(
       [...css.matchAll(/--color-(scene-[a-z-]+):\s*([^;]+);/g)].map((m) => [
         m[1],

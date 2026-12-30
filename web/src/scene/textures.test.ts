@@ -1,8 +1,12 @@
 import {
+  Color,
   LinearFilter,
+  LinearMipmapLinearFilter,
   MeshBasicMaterial,
+  NoColorSpace,
   PlaneGeometry,
   RGBAFormat,
+  ShaderMaterial,
   SRGBColorSpace,
   UnsignedByteType,
   Vector2,
@@ -14,19 +18,24 @@ import { computeView, type View, type ViewMeta } from "../render/view";
 import { waferToScene } from "./coords";
 import {
   aerialBytes,
+  coverageBytes,
+  edgeMix,
+  MASK_EDGE,
+  makeCoverageTexture,
   makeDataTexture,
-  maskBytes,
+  maskMaterial,
   roiTransform,
   spectrumBytes,
   unlitMaterial,
 } from "./textures";
 
-// 3D의 데이터 텍스처는 2D와 같은 LUT, 같은 색 범위, 같은 방향이다(SCN-02, D-02).
+// 3D의 데이터 텍스처는 2D와 같은 LUT, 같은 색 범위, 같은 방향이다(SCN-02, D-02). 마스크만은 색이 아니라
+// 투과율을 그대로 올리고 셰이더가 50%에서 갈라 크롬과 석영으로 칠한다(D-42 L10).
 
 const texel = (bytes: ArrayLike<number>, i: number) =>
   Array.from({ length: 4 }, (_, c) => bytes[i * 4 + c]);
 
-describe("aerialBytes와 maskBytes", () => {
+describe("aerialBytes", () => {
   it("0은 LUT의 0번, 표시 상한 이상은 마지막 색이고 행을 뒤집지 않는다", () => {
     const values = new Float32Array([0, AERIAL_DISPLAY_MAX, 5, 0.6]);
     const bytes = aerialBytes(values, 2, 2);
@@ -38,15 +47,102 @@ describe("aerialBytes와 maskBytes", () => {
     for (let i = 0; i < 4; i++) expect(bytes[i * 4 + 3]).toBe(255);
   });
 
-  it("마스크는 마스크 LUT를 쓴다", () => {
-    const bytes = maskBytes(new Float32Array([0, 1]), 2, 1);
-    expect(texel(bytes, 0)).toEqual(texel(maskLut, 0));
-    expect(texel(bytes, 1)).toEqual(texel(maskLut, 255));
+  it("배열의 길이가 격자와 다르면 던진다", () => {
+    expect(() => aerialBytes(new Float32Array(3), 2, 2)).toThrow(/2 x 2/);
+  });
+});
+
+describe("coverageBytes", () => {
+  it("투과율 0은 0, 0.5는 128, 1은 255이고 알파는 255, 행을 뒤집지 않는다", () => {
+    const bytes = coverageBytes(new Float32Array([0, 1, 0.5, 0.25]), 2, 2);
+    expect(bytes).toHaveLength(16);
+    expect(texel(bytes, 0)).toEqual([0, 0, 0, 255]);
+    expect(texel(bytes, 1)).toEqual([255, 255, 255, 255]);
+    expect(texel(bytes, 2)).toEqual([128, 128, 128, 255]);
+    expect(texel(bytes, 3)).toEqual([64, 64, 64, 255]);
+  });
+
+  it("범위 밖은 끝으로 모으고 유한하지 않은 값은 0이다", () => {
+    const bytes = coverageBytes(
+      new Float32Array([-1, 2, Number.NaN, Number.POSITIVE_INFINITY]),
+      4,
+      1,
+    );
+    expect([0, 1, 2, 3].map((i) => bytes[4 * i])).toEqual([0, 255, 0, 0]);
   });
 
   it("배열의 길이가 격자와 다르면 던진다", () => {
-    expect(() => aerialBytes(new Float32Array(3), 2, 2)).toThrow(/2 x 2/);
-    expect(() => maskBytes(new Float32Array(5), 2, 2)).toThrow(/2 x 2/);
+    expect(() => coverageBytes(new Float32Array(5), 2, 2)).toThrow(/2 x 2/);
+  });
+});
+
+describe("마스크의 가장자리", () => {
+  it("가르는 값은 투과율 50%다", () => {
+    expect(MASK_EDGE).toBe(0.5);
+  });
+
+  it("edgeMix는 0.5에서 0.5, 폭 밖에서 0과 1이고 줄지 않는다", () => {
+    for (const width of [0.02, 0.2, 1]) {
+      expect(edgeMix(0.5, width)).toBeCloseTo(0.5, 12);
+      expect(edgeMix(0.5 + width / 2, width)).toBe(1);
+      expect(edgeMix(0.5 + width, width)).toBe(1);
+      expect(edgeMix(0.5 - width / 2, width)).toBe(0);
+      expect(edgeMix(0.5 - width, width)).toBe(0);
+      let last = 0;
+      for (let i = 0; i <= 100; i++) {
+        const next = edgeMix(i / 100, width);
+        expect(next).toBeGreaterThanOrEqual(last);
+        last = next;
+      }
+    }
+  });
+
+  it("투과율 텍스처는 색 공간 변환이 없고 확대는 선형, 축소는 밉맵이다", () => {
+    const texture = makeCoverageTexture(3, 2);
+    expect(texture.colorSpace).toBe(NoColorSpace);
+    expect(texture.flipY).toBe(false);
+    expect(texture.magFilter).toBe(LinearFilter);
+    expect(texture.minFilter).toBe(LinearMipmapLinearFilter);
+    expect(texture.generateMipmaps).toBe(true);
+    expect(texture.format).toBe(RGBAFormat);
+    expect(texture.type).toBe(UnsignedByteType);
+    expect([texture.image.width, texture.image.height]).toEqual([3, 2]);
+    expect((texture.image.data as Uint8Array).length).toBe(3 * 2 * 4);
+  });
+
+  it("재질의 셰이더는 MASK_EDGE에서 만든 값을 화면 미분의 폭으로 가른다", () => {
+    const material = maskMaterial(makeCoverageTexture(1, 1), {
+      "scene-chrome": "#9aa5b6",
+      "scene-quartz": "#18202b",
+    });
+    expect(material).toBeInstanceOf(ShaderMaterial);
+    expect(material.fragmentShader).toContain(
+      `const float MASK_EDGE = ${MASK_EDGE.toFixed(4)};`,
+    );
+    expect(material.fragmentShader).toContain("fwidth");
+    expect(material.fragmentShader).toContain("#include <colorspace_fragment>");
+    expect(material.toneMapped).toBe(false);
+    // 투과율이 낮은 쪽이 크롬, 높은 쪽이 석영이다.
+    expect(material.uniforms.chrome.value).toEqual(new Color("#9aa5b6"));
+    expect(material.uniforms.quartz.value).toEqual(new Color("#18202b"));
+    expect(material.fragmentShader).toMatch(/mix\(\s*chrome,\s*quartz,/);
+    expect(material.uniforms.opacity.value).toBe(1);
+  });
+});
+
+describe("2D의 마스크 색", () => {
+  it("3D를 크롬과 석영으로 그려도 maskLut는 #111827에서 흰색까지의 선형 회색 그대로다", () => {
+    const [dark, light] = [
+      [0x11, 0x18, 0x27],
+      [255, 255, 255],
+    ];
+    for (let i = 0; i < 256; i++) {
+      const f = i / 255;
+      expect(texel(maskLut, i)).toEqual([
+        ...dark.map((d, c) => Math.round(d * (1 - f) + light[c] * f)),
+        255,
+      ]);
+    }
   });
 });
 

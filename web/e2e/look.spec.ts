@@ -263,3 +263,31 @@ async function open3dPattern(page: Page) {
   await at(page, "pattern");
   await expect(scene(page)).toHaveAttribute("data-result-version", /^[1-9]/);
 }
+
+/** 마스크를 그리는 두 단계(장비, 마스크 무늬)에만 가르는 값이 적힌다. */
+async function expectMaskEdge(page: Page) {
+  await expect(scene(page)).toHaveAttribute("data-mask-edge", "0.5");
+  await page.getByTestId("ladder-mask").click();
+  await at(page, "mask");
+  await expect(scene(page)).toHaveAttribute("data-mask-edge", "0.5");
+  await page.getByTestId("ladder-pattern").click();
+  await at(page, "pattern");
+  await expect(scene(page)).toHaveAttribute("data-result-version", /^[1-9]/);
+  await expect(scene(page)).not.toHaveAttribute("data-mask-edge");
+}
+
+test("(12) low에서 3D의 마스크는 장비와 마스크 무늬 단계에서 투과율 50%에 가른다", async ({
+  page,
+}) => {
+  await open(page);
+  await expect(scene(page)).toHaveAttribute("data-tier", "low");
+  await expectMaskEdge(page);
+});
+
+test("(13) high에서도 같은 마스크다", async ({ page }) => {
+  await pretendHardwareGpu(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+  await expect(scene(page)).toHaveAttribute("data-tier", "high");
+  await expectMaskEdge(page);
+});
