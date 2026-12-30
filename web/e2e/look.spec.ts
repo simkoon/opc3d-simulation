@@ -175,3 +175,63 @@ test("(7) 웨이퍼 단계의 노광 필드 수는 그대로다", async ({ page 
   await at(page, "wafer");
   await expect(scene(page)).toHaveAttribute("data-fields", "63");
 });
+
+const chip = (page: Page) => scene(page).getByTestId("result-status");
+
+/** 칩 글자의 폭과, 칩을 감싼 어두운 바탕의 폭(CSS px) */
+const chipWidths = (page: Page) =>
+  chip(page).evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return {
+      text: range.getBoundingClientRect().width,
+      panel: element.parentElement?.getBoundingClientRect().width ?? 0,
+    };
+  });
+
+test("(8) 결과를 그리는 단계에만 상태 칩이 있다", async ({ page }) => {
+  await open(page);
+  for (const [level, count] of [
+    ["machine", 1],
+    ["wafer", 0],
+    ["field", 0],
+    ["mask", 1],
+    ["pattern", 1],
+  ] as const) {
+    if (level !== "machine") {
+      await page.getByTestId(`ladder-${level}`).click();
+      await at(page, level);
+    }
+    await expect(chip(page), level).toHaveCount(count);
+    if (count) await expect(chip(page), level).toHaveText("최종 결과");
+  }
+});
+
+test("(9) 칩의 바탕은 글자만큼만 넓다", async ({ page }) => {
+  await open(page);
+  await expect(chip(page)).toHaveText("최종 결과");
+  const { text, panel } = await chipWidths(page);
+  expect(text).toBeGreaterThan(0);
+  expect(panel).toBeLessThanOrEqual(text + 20);
+});
+
+test("(10) 미리보기의 칩도 글자 폭이고 점선 테두리가 있다", async ({ page }) => {
+  // 광원점을 줄일 수 있는 패턴이라야 미리보기가 있다.
+  await open(page, "./?p=l_shape");
+  const slider = page.getByTestId("control-na-slider");
+  const thumb = slider.getByRole("slider");
+  await thumb.scrollIntoViewIfNeeded();
+  const track = await slider.boundingBox();
+  const knob = await thumb.boundingBox();
+  if (!track || !knob) throw new Error("NA 슬라이더의 위치를 읽지 못했다");
+  const x = knob.x + knob.width / 2;
+  const y = knob.y + knob.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - track.width * 0.2, y, { steps: 10 });
+  await expect(chip(page)).toHaveText("미리보기");
+  await expect(chip(page)).toHaveCSS("border-top-style", "dashed");
+  const { text, panel } = await chipWidths(page);
+  expect(panel).toBeLessThanOrEqual(text + 28);
+  await page.mouse.up();
+});
