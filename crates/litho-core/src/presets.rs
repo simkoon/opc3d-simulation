@@ -85,15 +85,16 @@ pub const DEFOCUS_DEFAULT_NM: f64 = OpticalConditions::ICCAD13.defocus_nm;
 pub const DEFOCUS_RANGE: (f64, f64) = (-200.0, 200.0);
 /// Default relative dose, the one of the ICCAD-13 reference.
 pub const DOSE_DEFAULT: f64 = OpticalConditions::ICCAD13.dose;
-/// Allowed relative dose. It moves the threshold line from 0.45 down to 0.15.
+/// Allowed relative dose. It moves the threshold line from 0.626 down to 0.209.
 pub const DOSE_RANGE: (f64, f64) = (0.50, 1.50);
 /// 레지스트 임계값. clear field = 1.0인 강도의 단위다(C-14).
 ///
-/// OPC Studio의 ICCAD-13 조건에 적힌 값이다. 그 값은 clear field가 0.9515인 영상에 맞춘
-/// 것이라 이 엔진의 영상(clear field = 1.0)에 그대로 옮기면 같은 조건이 아니다. Phase 3의
-/// 레지스트 모델이 이어받을 때까지의 임시 값이고, "도즈 1.0에서 그린 치수대로 인쇄된다"는
-/// 뜻이 아니다.
-pub const RESIST_THRESHOLD: f64 = 0.225;
+/// 기본 광학 조건에서 밀집 L/S 120/60의 영상 평균과 같게 정한 값이다(D-34). 그 영상은 0차와
+/// ±1차만 지나는 2광속 `a + b·cos(2πx/120)`이라, 평균 `a`에서 자르면 남는 선이 주기의
+/// 절반(60 nm)이다. 그래서 도즈 1.0은 그 패턴이 설계 치수로 찍히는 도즈다.
+///
+/// 실제 레지스트를 재서 맞춘 값은 아니다. 광학 조건을 바꾸면 이 기준은 성립하지 않는다.
+pub const RESIST_THRESHOLD: f64 = 0.3131;
 /// 컷라인 한 줄의 표본 수. 양 끝을 포함한다.
 ///
 /// 가장 넓은 구간인 4096 nm에서 간격 8 nm다. 세기의 가장 짧은 주기 `lambda / (2 NA)`(71 nm)
@@ -327,7 +328,7 @@ pub struct Meta {
     pub cutoff_pitch_nm: Option<CutoffPitch>,
     /// Optical conditions.
     pub optics: MetaOptics,
-    /// 레지스트 임계값(임시 값, C-14).
+    /// 레지스트 임계값(C-14).
     pub threshold: f64,
     /// 강도에 긋는 임계선 `임계값 ÷ 도즈`. 화면이 나누지 않는다.
     pub threshold_over_dose: f64,
