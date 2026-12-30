@@ -17,11 +17,12 @@ import { onSelectPart, PART_TARGETS, partOfStation } from "../state/parts";
 import { flushUrl } from "../state/urlSync";
 import { levelOf, type Station } from "../state/viewState";
 import { useSimStore } from "../store/simStore";
+import { PHONE_QUERY, ThicknessNote } from "./DimLabels";
 import { NextLevelButton } from "./NextLevelButton";
 import { navigateTo } from "./navigate";
 import { focusRing } from "./ParamRow";
 import { PartList, usePartDescription } from "./PartList";
-import { ScaleBadge } from "./ScaleBadge";
+import { ScaleBadge, ScaleNote } from "./ScaleBadge";
 import { ScaleLadder } from "./ScaleLadder";
 import { SceneBoundary, SceneError, SceneLoading } from "./SceneFallback";
 import { SceneNotes } from "./SceneNotes";
@@ -29,6 +30,7 @@ import { LegendBelow, SceneStatus } from "./SceneStatus";
 import { SectionBelow, SectionControls } from "./SectionControls";
 import { ShowToggle } from "./ShowToggle";
 import { arrivalText, useSceneSummary } from "./sceneText";
+import { useMedia } from "./useMedia";
 import { ViewButtons } from "./ViewButtons";
 import { useWheelHint, WheelHint } from "./WheelHint";
 
@@ -80,6 +82,24 @@ export function SceneScreen({
   );
   // 보는 곳이 그대로인 채 카메라가 움직이는 중(처음 시점으로 돌아가기)
   const [busy, setBusy] = useState(false);
+  // 600px보다 좁으면 컨트롤이 캔버스를 덮지 않고 그 아래에 선다.
+  const phone = useMedia(PHONE_QUERY);
+  // 붙는 블록(사다리 + 장면 상자)의 높이를 문서의 스크롤 여유로 쓴다(index.css).
+  const block = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = block.current;
+    if (!element) return;
+    const root = document.documentElement;
+    const observer = new ResizeObserver(() => {
+      // 포커스 링(2px + 2px)의 자리를 더한다.
+      root.style.setProperty("--scene-block", `${element.offsetHeight + 4}px`);
+    });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--scene-block");
+    };
+  }, []);
   const keysId = useId();
   const summaryId = useId();
   const summary = useSceneSummary();
@@ -135,88 +155,126 @@ export function SceneScreen({
     );
   };
 
+  const focusBox = () => box.current?.focus({ preventScroll: true });
+
   return (
-    <div className="flex w-full min-w-0 flex-col gap-2">
-      <ScaleLadder />
-      {/* biome-ignore lint/a11y/useSemanticElements: fieldset은 폼 묶음이다. 여기는 그림의 묶음이다. */}
+    // 1280px 미만에서는 감싼 상자 없이 `main`의 자식이 된다. 그래야 캔버스 블록이 사이드바 끝까지 붙어 있다.
+    <div className="flex w-full min-w-0 flex-col gap-2 max-xl:contents">
+      {/* 붙는 캔버스 블록(D-33). 바탕을 채워 아래로 지나가는 내용이 비치지 않는다. */}
       <div
-        ref={box}
-        data-testid="scene"
-        // 장면이 라벨의 자리를 잡을 때 겹침을 찾는 상자다.
-        data-label-host=""
-        role="group"
-        aria-label={t("scene.aria")}
-        aria-describedby={`${summaryId} ${keysId}`}
-        // biome-ignore lint/a11y/noNoninteractiveTabindex: 키로 카메라를 다루는 곳이다(02.1-UI-SPEC "Camera and Input").
-        tabIndex={0}
-        onKeyDown={onKeyDown}
-        data-level={levelOf(view.at)}
-        data-at={view.at}
-        data-camera={arrived === view.at && !busy ? "idle" : "moving"}
-        data-show={view.show}
-        data-section={view.section ? "1" : "0"}
-        className={`relative h-[clamp(260px,48dvh,480px)] w-full overflow-hidden rounded-lg border border-line bg-page xl:h-[clamp(360px,calc(100dvh-176px),820px)] ${focusRing}`}
+        ref={block}
+        data-testid="scene-block"
+        className="flex min-w-0 flex-col gap-2 bg-page stick:sticky stick:top-0 stick:z-10 stick:py-1"
       >
-        {lost ? (
-          <SceneError
-            lost
-            onRetry={redraw}
-            onAnalysis={() => setScreen("2d")}
-          />
-        ) : (
-          <SceneBoundary
-            key={attempt}
-            fallback={
-              <SceneError onRetry={retry} onAnalysis={() => setScreen("2d")} />
-            }
-          >
-            <Suspense fallback={<SceneLoading />}>
-              <Scene
-                box={box}
-                onArrive={onArrive}
-                onBusy={setBusy}
-                onWheelBlocked={showHint}
-                onTier={setTier}
-                onContextLost={onContextLost}
-              />
-              <PartList />
-              {/* 장면이 올라온 뒤에만 보인다. 위쪽 겹침: 왼쪽 위의 축척 배지, 오른쪽 위의 상태 칩,
-                  그 아래 가운데의 말. 600px보다 좁으면 한 열로 쌓여 겹치지 않는다. */}
-              <div className="pointer-events-none absolute inset-x-0 top-0 grid grid-cols-1 items-start gap-2 p-2 min-[600px]:grid-cols-[1fr_auto]">
-                <ScaleBadge />
-                <SceneStatus />
-              </div>
-              {/* 아래 줄. 600px부터는 세 칸이라 가운데(다음 버튼)가 상자의 가운데에 선다. 그보다 좁으면
-                  시점 버튼 왼쪽에 표시 토글과 다음 버튼이 위아래로 선다. 다음 버튼은 시점 버튼을 뺀
-                  나머지의 가운데다. 어느 폭에서도 겹치지 않는다. */}
-              <div className="pointer-events-none absolute inset-x-2 bottom-2 grid grid-cols-[1fr_auto] items-end gap-2 min-[600px]:grid-cols-[1fr_auto_1fr]">
-                <div className="col-start-1 row-start-1 flex flex-wrap items-end gap-2">
-                  <ShowToggle />
-                  <SectionControls />
+        <ScaleLadder />
+        {/* biome-ignore lint/a11y/useSemanticElements: fieldset은 폼 묶음이다. 여기는 그림의 묶음이다. */}
+        <div
+          ref={box}
+          data-testid="scene"
+          // 장면이 라벨의 자리를 잡을 때 겹침을 찾는 상자다.
+          data-label-host=""
+          role="group"
+          aria-label={t("scene.aria")}
+          aria-describedby={`${summaryId} ${keysId}`}
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: 키로 카메라를 다루는 곳이다(02.1-UI-SPEC "Camera and Input").
+          tabIndex={0}
+          onKeyDown={onKeyDown}
+          data-level={levelOf(view.at)}
+          data-at={view.at}
+          data-camera={arrived === view.at && !busy ? "idle" : "moving"}
+          data-show={view.show}
+          data-section={view.section ? "1" : "0"}
+          className={`relative h-[clamp(260px,48dvh,480px)] w-full overflow-hidden rounded-lg border border-line bg-page xl:h-[clamp(360px,calc(100dvh-176px),820px)] ${focusRing}`}
+        >
+          {lost ? (
+            <SceneError
+              lost
+              onRetry={redraw}
+              onAnalysis={() => setScreen("2d")}
+            />
+          ) : (
+            <SceneBoundary
+              key={attempt}
+              fallback={
+                <SceneError
+                  onRetry={retry}
+                  onAnalysis={() => setScreen("2d")}
+                />
+              }
+            >
+              <Suspense fallback={<SceneLoading />}>
+                <Scene
+                  box={box}
+                  onArrive={onArrive}
+                  onBusy={setBusy}
+                  onWheelBlocked={showHint}
+                  onTier={setTier}
+                  onContextLost={onContextLost}
+                />
+                {!phone && <PartList />}
+                {/* 장면이 올라온 뒤에만 보인다. 위쪽 겹침: 왼쪽 위의 축척 배지, 오른쪽 위의 상태 칩,
+                  그 아래 가운데의 말. 두 칸이라 좁은 상자에서도 겹치지 않는다. */}
+                <div className="pointer-events-none absolute inset-x-0 top-0 grid grid-cols-[1fr_auto] items-start gap-2 p-2">
+                  <ScaleBadge titleOnly={phone} />
+                  <SceneStatus />
                 </div>
-                <div className="relative col-start-1 row-start-2 flex justify-center min-[600px]:col-start-2 min-[600px]:row-start-1">
-                  <WheelHint state={hint} />
-                  <NextLevelButton
-                    onLast={() => box.current?.focus({ preventScroll: true })}
-                  />
-                </div>
-                <div className="col-start-2 row-span-2 row-start-1 flex justify-end min-[600px]:col-start-3 min-[600px]:row-span-1">
-                  <ViewButtons />
-                </div>
-              </div>
-            </Suspense>
-          </SceneBoundary>
-        )}
-        <p id={summaryId} data-testid="scene-summary" className="sr-only">
-          {summary}
-        </p>
-        <p id={keysId} className="sr-only">
-          {t("scene.keys")}
-        </p>
+                {phone ? (
+                  <div className="pointer-events-none absolute inset-x-2 bottom-2 flex justify-center">
+                    <div className="relative">
+                      <WheelHint state={hint} />
+                    </div>
+                  </div>
+                ) : (
+                  /* 아래 줄. 세 칸이라 가운데(다음 버튼)가 상자의 가운데에 선다. */
+                  <div className="pointer-events-none absolute inset-x-2 bottom-2 grid grid-cols-[1fr_auto_1fr] items-end gap-2">
+                    <div className="flex flex-wrap items-end gap-2">
+                      <ShowToggle />
+                      <SectionControls />
+                    </div>
+                    <div className="relative flex justify-center">
+                      <WheelHint state={hint} />
+                      <NextLevelButton onLast={focusBox} />
+                    </div>
+                    <div className="flex justify-end">
+                      <ViewButtons />
+                    </div>
+                  </div>
+                )}
+              </Suspense>
+            </SceneBoundary>
+          )}
+          <p id={summaryId} data-testid="scene-summary" className="sr-only">
+            {summary}
+          </p>
+          <p id={keysId} className="sr-only">
+            {t("scene.keys")}
+          </p>
+        </div>
       </div>
-      <LegendBelow />
-      <SectionBelow />
-      <SceneNotes partNote={partNote} lowQuality={tier === "low"} />
+      <div className="flex min-w-0 flex-col gap-2">
+        {/* 600px보다 좁은 화면의 글과 컨트롤. 장면이 올라온 뒤에만 있다. 배지의 둘째 줄과 두께가 먼저이고,
+            컨트롤의 순서는 장면 위에서와 같으며 부품 목록이 끝에 선다. */}
+        {phone && tier !== null && (
+          <div className="flex flex-col items-center gap-2">
+            <div className="w-full text-label">
+              <ScaleNote />
+              <ThicknessNote />
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <ShowToggle />
+              <SectionControls />
+              <NextLevelButton onLast={focusBox} />
+            </div>
+            <ViewButtons row />
+            <div className="w-full">
+              <PartList listed />
+            </div>
+          </div>
+        )}
+        <LegendBelow />
+        <SectionBelow />
+        <SceneNotes partNote={partNote} lowQuality={tier === "low"} />
+      </div>
     </div>
   );
 }

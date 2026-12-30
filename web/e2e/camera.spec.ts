@@ -351,9 +351,9 @@ test.describe("페이지에 세로 스크롤이 있는 창", () => {
   test("(10) 휠은 페이지를 밀고 안내를 잠깐 보인다", async ({ page }) => {
     await open(page);
     expect(await overflow(page)).toBeGreaterThan(200);
-    await reveal(page);
+    // 장면은 좁은 화면에서 페이지의 위쪽이다(D-33). 조금 내려 둔 뒤 위로 민다. 캔버스는 아직 보인다.
+    await page.evaluate(() => window.scrollTo(0, 200));
     const scrolled = await scrollY(page);
-    // 장면은 좁은 화면에서 페이지의 아래쪽이라 위로 민다.
     expect(scrolled).toBeGreaterThan(100);
     const before = await pose(page);
     const at = await center(page);
@@ -453,7 +453,8 @@ test.describe("터치", () => {
     await open(page);
     expect(await overflow(page)).toBeGreaterThan(200);
     expect(await touchAction(page)).toBe("pan-y");
-    await reveal(page);
+    // 캔버스 블록은 위에 붙는다. 페이지를 내려도 장면이 보이는 채로 손가락을 댄다.
+    await page.evaluate(() => window.scrollTo(0, 300));
     const before = await pose(page);
     const scrolled = await scrollY(page);
     expect(scrolled).toBeGreaterThan(100);

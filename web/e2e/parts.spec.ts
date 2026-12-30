@@ -533,13 +533,27 @@ test("(16) 점이 장면 밖인 라벨도 빛의 순서로 가장자리에 선�
   expect(tops).toEqual([...tops].sort((a, b) => a - b));
 });
 
-test("(17) 390px에서도 라벨이 컨트롤에 깔리거나 서로 겹치지 않는다", async ({
+test("(17) 600px과 390px에서도 라벨이 컨트롤에 깔리거나 서로 겹치지 않는다", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  // 600px부터는 라벨이 장면 위에 선다.
+  await page.setViewportSize({ width: 600, height: 844 });
   await open(page);
-  await scene(page).scrollIntoViewIfNeeded();
   await expectAllInside(page);
+  await expectNoOverlap(page);
+
+  // 그보다 좁으면 캔버스 아래의 목록이다(02.1-UI-SPEC "다른 폭").
+  await page.setViewportSize({ width: 390, height: 844 });
+  const frame = await boxOf(scene(page));
+  await expect
+    .poll(async () => (await boxOf(label(page, "laser"))).y)
+    .toBeGreaterThanOrEqual(frame.y + frame.height);
+  for (const [id] of PARTS) {
+    await expect(label(page, id)).toBeVisible();
+    const box = await boxOf(label(page, id));
+    expect(box.y, id).toBeGreaterThanOrEqual(frame.y + frame.height);
+    expect(box.x + box.width, id).toBeLessThanOrEqual(390);
+  }
   await expectNoOverlap(page);
 });
 

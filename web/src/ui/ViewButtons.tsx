@@ -1,5 +1,6 @@
 // 시점 버튼(02.1-UI-SPEC "Camera and Input"). 끌기와 핀치를 대신하는 길이다(WCAG 2.5.7). 장면 상자의
-// 아래 줄 오른쪽에 놓고(자리는 SceneScreen이 정한다), 버튼은 명령만 보낸다. `scene/`을 가져오지 않는다.
+// 아래 줄 오른쪽에, 600px보다 좁으면 캔버스 아래 한 줄로 놓고(자리는 SceneScreen이 정한다), 버튼은 명령만
+// 보낸다. `scene/`을 가져오지 않는다.
 
 import type { ReactNode } from "react";
 import { t } from "../i18n/t";
@@ -70,7 +71,7 @@ const TOP: ViewButton = {
   icon: <TopViewIcon />,
 };
 
-export function ViewButtons() {
+export function ViewButtons({ row = false }: { row?: boolean }) {
   const level = useSimStore((s) => levelOf(s.view.at));
   const buttons =
     level === "pattern" || level === "mask" ? [...BUTTONS, TOP] : BUTTONS;
@@ -83,7 +84,9 @@ export function ViewButtons() {
       data-lift-labels=""
       // 좁거나 터치인 화면에서는 두 칸씩 쌓아 장면의 왼쪽 아래를 비운다.
       // `w-max`가 없으면 아래 줄이 좁을 때 칸이 44px보다 눌린다.
-      className="pointer-events-auto grid w-max grid-cols-2 gap-1 justify-self-end compact:flex"
+      className={`pointer-events-auto w-max gap-1 compact:flex ${
+        row ? "flex" : "grid grid-cols-2 justify-self-end"
+      }`}
     >
       {buttons.map(({ testId, label, command, icon }) => (
         <button

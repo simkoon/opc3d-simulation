@@ -3,7 +3,7 @@
 // 리더에는 App의 live 영역 하나가 알리므로 여기서는 알리지 않는다. 장면 코드를 가져오지 않고 스토어의
 // 같은 값을 읽는다.
 //
-// 장면 상자의 위쪽 격자에 축척 배지와 함께 놓인다. 좁은 상자에서는 배지 아래로 내려가 겹치지 않는다.
+// 장면 상자의 위쪽 두 칸 격자에 축척 배지와 함께 놓인다. 좁은 상자에서는 배지가 줄을 바꿔 겹치지 않는다.
 
 import { useSyncExternalStore } from "react";
 import { contourMessage } from "../i18n/resist";
@@ -92,7 +92,7 @@ export function SceneStatus() {
       {(chip || (legend && roomy)) && (
         <div
           data-avoid-labels=""
-          className="relative justify-self-end min-[600px]:col-start-2 min-[600px]:row-start-1"
+          className="relative col-start-2 row-start-1 justify-self-end"
         >
           {chip && (
             <div className="rounded-sm bg-overlay-chip px-2 py-1">
@@ -109,7 +109,7 @@ export function SceneStatus() {
       {(loading || stale || notComputed || message !== null) && (
         <div
           data-avoid-labels=""
-          className="flex flex-col items-center gap-2 justify-self-center text-center min-[600px]:col-span-2"
+          className="col-span-2 flex flex-col items-center gap-2 justify-self-center text-center"
         >
           {loading && (
             <p className={`m-0 ${CHIP}`}>{t("status.loading_engine")}</p>

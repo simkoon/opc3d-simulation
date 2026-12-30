@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "./i18n/t";
 import { aerialIndex, aerialLut, maskIndex, maskLut } from "./render/lut";
 import { STEP_HIGHLIGHT } from "./state/parts";
@@ -39,6 +39,7 @@ import { ScreenSwitch } from "./ui/ScreenSwitch";
 import { ShareLink } from "./ui/ShareLink";
 import { Stats } from "./ui/Stats";
 import { StatusChip } from "./ui/StatusChip";
+import { useMedia } from "./ui/useMedia";
 import { VerifiedBadge } from "./ui/VerifiedBadge";
 import { ViewToolbar } from "./ui/ViewToolbar";
 
@@ -53,6 +54,26 @@ export function App() {
   // WebGL2가 없으면 3D를 마운트하지 않는다. 주소의 screen은 바꾸지 않는다.
   const webgl = detectWebGL2();
   const scene = screen === "3d" && webgl;
+  // 1280px 미만의 3D 화면은 본문이 사이드바보다 먼저다. DOM 순서가 화면 순서다.
+  const wide = useMedia("(min-width: 1280px)");
+  const bodyFirst = scene && !wide;
+  // 순서가 바뀌며 옮겨지는 쪽은 포커스를 잃는다. 바뀌기 전의 요소를 붙잡아 두었다가 돌려준다.
+  const ordered = useRef(bodyFirst);
+  const held = useRef<Element | null>(null);
+  if (ordered.current !== bodyFirst) held.current = document.activeElement;
+  useLayoutEffect(() => {
+    ordered.current = bodyFirst;
+    const element = held.current;
+    held.current = null;
+    if (
+      element instanceof HTMLElement &&
+      element !== document.body &&
+      element.isConnected &&
+      element !== document.activeElement
+    ) {
+      element.focus({ preventScroll: true });
+    }
+  }, [bodyFirst]);
   // 3D에서는 카메라의 자리가 지금 단계다. 2D로 갈 때 가져갈 수 있게 맞춰 둔다.
   const sceneStep = scene ? stepOfStation(at, show) : null;
   if (scene && step !== (sceneStep ?? "aerial")) {
@@ -133,6 +154,148 @@ export function App() {
   }
   if (!scene && moved) setMoved("");
 
+  const content =
+    failed || crashed ? (
+      <EngineError
+        key="content"
+        kind={failed ? "failed" : "crashed"}
+        details={fatalMessage}
+        onRetry={retryEngine}
+      />
+    ) : scene ? (
+      <SceneScreen key="content" onAnnounce={setMoved} />
+    ) : (
+      <div key="content" className="flex w-full min-w-0 flex-col gap-2">
+        <div data-region="view">
+          <ViewToolbar />
+        </div>
+        {/* 마스크(왼쪽)와 aerial(오른쪽)은 같은 틀, 같은 플롯 크기로 나란히 놓는다(D-01).
+            900px 미만에서는 세로로 쌓고, 툴바는 그래도 패널 위에 한 번만 온다. */}
+        <div className="grid w-full min-w-0 grid-cols-1 gap-2 min-[900px]:grid-cols-2 min-[900px]:gap-4">
+          <PlotPanel
+            panel="mask"
+            view={view}
+            title={t("panel.mask.title")}
+            subtitle={t("panel.mask.subtitle")}
+            plot={
+              <Heatmap
+                testId="plot-mask"
+                scalebarTestId="scalebar-mask"
+                overlay={overlay("mask")}
+                interaction={<PlotInteraction panel="mask" />}
+                view={view}
+                meta={meta}
+                getData={getMask}
+                width={meta?.display_grid[0] ?? 0}
+                height={meta?.display_grid[1] ?? 0}
+                lut={maskLut}
+                toIndex={maskIndex}
+                version={resultVersion}
+                dimmed={notComputed}
+                badge={
+                  notComputed && hasData ? (
+                    <NotComputedBadge
+                      violations={violations}
+                      testId="badge-not-computed-mask"
+                    />
+                  ) : null
+                }
+                empty={loading}
+              />
+            }
+            below={<MaskFacts />}
+          />
+          <PlotPanel
+            panel="aerial"
+            view={view}
+            title={t("panel.aerial.title")}
+            subtitle={t("panel.aerial.subtitle")}
+            slot={<StatusChip />}
+            plot={
+              <Heatmap
+                testId="plot-aerial"
+                scalebarTestId="scalebar-aerial"
+                overlay={overlay("aerial")}
+                interaction={
+                  <>
+                    <PlotInteraction panel="aerial" />
+                    {/* Tab 순서는 aerial 플롯 바로 다음이다. */}
+                    <CutlineHandle />
+                  </>
+                }
+                view={view}
+                meta={meta}
+                getData={getAerial}
+                width={meta?.display_grid[0] ?? 0}
+                height={meta?.display_grid[1] ?? 0}
+                lut={aerialLut}
+                toIndex={aerialIndex}
+                version={resultVersion}
+                dimmed={notComputed}
+                badge={
+                  notComputed && hasData ? (
+                    <NotComputedBadge violations={violations} />
+                  ) : null
+                }
+                empty={
+                  loading ??
+                  (notComputed ? (
+                    <>
+                      <p className="m-0 font-semibold text-ink">
+                        {t("empty.heading")}
+                      </p>
+                      <p className="m-0">{t("empty.body", { reason })}</p>
+                    </>
+                  ) : (
+                    <p className="m-0">{t("empty.initial")}</p>
+                  ))
+                }
+              />
+            }
+            below={
+              <Stats
+                stats={stats}
+                stale={notComputed}
+                preview={resultQuality === "preview"}
+                preset={meta?.preset ?? null}
+              />
+            }
+          />
+        </div>
+        {/* 둘째 줄. 그래프는 aerial 패널 아래, 퓨필 패널은 마스크 아래다. DOM과 좁은 화면에서는
+                그래프가 먼저다. */}
+        <div className="grid w-full min-w-0 grid-cols-1 gap-2 min-[900px]:grid-cols-2 min-[900px]:gap-4">
+          <div className="min-w-0 min-[900px]:col-start-2 min-[900px]:row-start-1">
+            <CutlineGraph />
+          </div>
+          <div className="min-w-0 min-[900px]:col-start-1 min-[900px]:row-start-1">
+            <PupilView />
+          </div>
+        </div>
+        <ConditionsPanel />
+      </div>
+    );
+  /* 1280px 이상에서는 화면에 붙어 따라온다. 길어지면 사이드바만 스크롤한다. 4px 안쪽 여유(p-1)는
+     포커스 링 자리이고 -m-1이 상쇄해 내용 폭은 320px다. 3D 화면은 1280 x 720에서 페이지 스크롤이
+     없어야 해서 main의 아래 여백 32px(2D의 것)을 없애고, 사이드바의 링 자리 4px가 스크롤을 만들지
+     않게 main에서 자른다. */
+  const sidebar = (
+    <aside
+      key="sidebar"
+      className="grid w-full min-w-0 grid-cols-1 gap-4 min-[900px]:grid-cols-2 min-[900px]:items-start xl:sticky xl:top-1 xl:-m-1 xl:flex xl:max-h-[calc(100dvh-8px)] xl:w-[328px] xl:shrink-0 xl:flex-col xl:items-stretch xl:self-start xl:overflow-y-auto xl:p-1"
+    >
+      <div className="flex min-w-0 flex-col gap-4">
+        <PresetPicker />
+        <Controls fieldErrors={fieldErrors} />
+      </div>
+      {/* 레지스트는 광학 바로 아래다. 두 열일 때도 같은 열에 두고 묶음 사이는 16px다. */}
+      <div className="flex min-w-0 flex-col gap-4">
+        <OpticsControls fieldErrors={fieldErrors} />
+        <ResistControls fieldErrors={fieldErrors} />
+      </div>
+    </aside>
+  );
+
   return (
     <div className="min-h-screen bg-page text-body text-ink">
       {/* 촘촘할 때 한 줄 40px. 좁거나 터치면 버튼 줄이 제목 아래로 내려간다. */}
@@ -195,141 +358,7 @@ export function App() {
           scene ? "xl:overflow-clip xl:pb-0" : ""
         }`}
       >
-        {/* 1280px 이상에서는 화면에 붙어 따라온다. 길어지면 사이드바만 스크롤한다. 4px 안쪽 여유(p-1)는
-            포커스 링 자리이고 -m-1이 상쇄해 내용 폭은 320px다. 3D 화면은 1280 x 720에서 페이지 스크롤이
-            없어야 해서 main의 아래 여백 32px(2D의 것)을 없애고, 사이드바의 링 자리 4px가 스크롤을 만들지
-            않게 main에서 자른다. */}
-        <aside className="grid w-full min-w-0 grid-cols-1 gap-4 min-[900px]:grid-cols-2 min-[900px]:items-start xl:sticky xl:top-1 xl:-m-1 xl:flex xl:max-h-[calc(100dvh-8px)] xl:w-[328px] xl:shrink-0 xl:flex-col xl:items-stretch xl:self-start xl:overflow-y-auto xl:p-1">
-          <div className="flex min-w-0 flex-col gap-4">
-            <PresetPicker />
-            <Controls fieldErrors={fieldErrors} />
-          </div>
-          {/* 레지스트는 광학 바로 아래다. 두 열일 때도 같은 열에 두고 묶음 사이는 16px다. */}
-          <div className="flex min-w-0 flex-col gap-4">
-            <OpticsControls fieldErrors={fieldErrors} />
-            <ResistControls fieldErrors={fieldErrors} />
-          </div>
-        </aside>
-
-        {failed || crashed ? (
-          <EngineError
-            kind={failed ? "failed" : "crashed"}
-            details={fatalMessage}
-            onRetry={retryEngine}
-          />
-        ) : scene ? (
-          <SceneScreen onAnnounce={setMoved} />
-        ) : (
-          <div className="flex w-full min-w-0 flex-col gap-2">
-            <div data-region="view">
-              <ViewToolbar />
-            </div>
-            {/* 마스크(왼쪽)와 aerial(오른쪽)은 같은 틀, 같은 플롯 크기로 나란히 놓는다(D-01).
-                900px 미만에서는 세로로 쌓고, 툴바는 그래도 패널 위에 한 번만 온다. */}
-            <div className="grid w-full min-w-0 grid-cols-1 gap-2 min-[900px]:grid-cols-2 min-[900px]:gap-4">
-              <PlotPanel
-                panel="mask"
-                view={view}
-                title={t("panel.mask.title")}
-                subtitle={t("panel.mask.subtitle")}
-                plot={
-                  <Heatmap
-                    testId="plot-mask"
-                    scalebarTestId="scalebar-mask"
-                    overlay={overlay("mask")}
-                    interaction={<PlotInteraction panel="mask" />}
-                    view={view}
-                    meta={meta}
-                    getData={getMask}
-                    width={meta?.display_grid[0] ?? 0}
-                    height={meta?.display_grid[1] ?? 0}
-                    lut={maskLut}
-                    toIndex={maskIndex}
-                    version={resultVersion}
-                    dimmed={notComputed}
-                    badge={
-                      notComputed && hasData ? (
-                        <NotComputedBadge
-                          violations={violations}
-                          testId="badge-not-computed-mask"
-                        />
-                      ) : null
-                    }
-                    empty={loading}
-                  />
-                }
-                below={<MaskFacts />}
-              />
-              <PlotPanel
-                panel="aerial"
-                view={view}
-                title={t("panel.aerial.title")}
-                subtitle={t("panel.aerial.subtitle")}
-                slot={<StatusChip />}
-                plot={
-                  <Heatmap
-                    testId="plot-aerial"
-                    scalebarTestId="scalebar-aerial"
-                    overlay={overlay("aerial")}
-                    interaction={
-                      <>
-                        <PlotInteraction panel="aerial" />
-                        {/* Tab 순서는 aerial 플롯 바로 다음이다. */}
-                        <CutlineHandle />
-                      </>
-                    }
-                    view={view}
-                    meta={meta}
-                    getData={getAerial}
-                    width={meta?.display_grid[0] ?? 0}
-                    height={meta?.display_grid[1] ?? 0}
-                    lut={aerialLut}
-                    toIndex={aerialIndex}
-                    version={resultVersion}
-                    dimmed={notComputed}
-                    badge={
-                      notComputed && hasData ? (
-                        <NotComputedBadge violations={violations} />
-                      ) : null
-                    }
-                    empty={
-                      loading ??
-                      (notComputed ? (
-                        <>
-                          <p className="m-0 font-semibold text-ink">
-                            {t("empty.heading")}
-                          </p>
-                          <p className="m-0">{t("empty.body", { reason })}</p>
-                        </>
-                      ) : (
-                        <p className="m-0">{t("empty.initial")}</p>
-                      ))
-                    }
-                  />
-                }
-                below={
-                  <Stats
-                    stats={stats}
-                    stale={notComputed}
-                    preview={resultQuality === "preview"}
-                    preset={meta?.preset ?? null}
-                  />
-                }
-              />
-            </div>
-            {/* 둘째 줄. 그래프는 aerial 패널 아래, 퓨필 패널은 마스크 아래다. DOM과 좁은 화면에서는
-                그래프가 먼저다. */}
-            <div className="grid w-full min-w-0 grid-cols-1 gap-2 min-[900px]:grid-cols-2 min-[900px]:gap-4">
-              <div className="min-w-0 min-[900px]:col-start-2 min-[900px]:row-start-1">
-                <CutlineGraph />
-              </div>
-              <div className="min-w-0 min-[900px]:col-start-1 min-[900px]:row-start-1">
-                <PupilView />
-              </div>
-            </div>
-            <ConditionsPanel />
-          </div>
-        )}
+        {bodyFirst ? [content, sidebar] : [sidebar, content]}
       </main>
     </div>
   );

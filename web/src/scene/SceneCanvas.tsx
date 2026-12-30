@@ -440,7 +440,7 @@ export default function SceneCanvas({
   onBusy: (busy: boolean) => void;
   onWheelBlocked: () => void;
   /** 지금의 화질. 낮으면 캔버스 아래에 한 줄을 적는다. */
-  onTier: (tier: Tier) => void;
+  onTier: (tier: Tier | null) => void;
   /** context를 잃고 돌아오지 않았다. */
   onContextLost: () => void;
 }) {
@@ -460,7 +460,11 @@ export default function SceneCanvas({
       setTier(decided);
     }
   }, []);
-  useEffect(() => onTier(tier), [tier, onTier]);
+  // 캔버스가 없으면 null이다.
+  useEffect(() => {
+    onTier(tier);
+    return () => onTier(null);
+  }, [tier, onTier]);
   // context가 돌아올 때마다 오른다. 장면을 새로 마운트해 구운 것과 텍스처를 다시 올린다.
   const [restores, setRestores] = useState(0);
   const onRestored = useCallback(() => setRestores((n) => n + 1), []);

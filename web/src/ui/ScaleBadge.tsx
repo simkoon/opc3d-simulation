@@ -1,5 +1,6 @@
 // 축척 배지(D-31, SCN-05). 지금 단계의 단위를 말하고, 장비 밖에서는 앞 화면과 축척이 다르다고 말한다.
-// 둘째 줄의 숫자는 결과의 메타와 관심 영역 창에서만 온다. 애니메이션 없이 바뀐다.
+// 둘째 줄의 숫자는 결과의 메타와 관심 영역 창에서만 온다. 애니메이션 없이 바뀐다. 600px보다 좁으면 배지가
+// 장면을 가리지 않게 첫 줄만 겹치고 둘째 줄은 캔버스 아래에 둔다(`ScaleNote`).
 
 import type { Meta } from "../compute/types";
 import { formatDim, formatLength } from "../i18n/format";
@@ -37,9 +38,19 @@ function note(level: Level, meta: Meta | null): string {
   }
 }
 
-export function ScaleBadge() {
+/** 지금 단계의 둘째 줄. 배지 안이나 캔버스 아래에 한 곳에만 있다. */
+export function ScaleNote() {
   const level = useSimStore((s) => levelOf(s.view.at));
   const meta = useSimStore((s) => s.meta);
+  return (
+    <p data-testid="scale-note" className="m-0 text-ink-secondary">
+      {note(level, meta)}
+    </p>
+  );
+}
+
+export function ScaleBadge({ titleOnly = false }: { titleOnly?: boolean }) {
+  const level = useSimStore((s) => levelOf(s.view.at));
   return (
     <div
       // 장면 위의 라벨은 이 상자를 비켜 선다.
@@ -49,9 +60,7 @@ export function ScaleBadge() {
       <p data-testid="scale-badge" className="m-0 font-semibold text-ink">
         {t(SCALE_TITLES[level])}
       </p>
-      <p data-testid="scale-note" className="m-0 text-ink-secondary">
-        {note(level, meta)}
-      </p>
+      {!titleOnly && <ScaleNote />}
     </div>
   );
 }

@@ -156,8 +156,9 @@ test("(4) 높이 600px 미만에서는 캔버스 블록이 붙지 않는다", as
   await page.setViewportSize({ width: 1000, height: 500 });
   await open(page);
   await toBottom(page);
-  const frame = await box(scene(page));
-  expect(frame.y + frame.height).toBeLessThan(0);
+  // 붙어 있다면 블록의 위쪽이 0이다. 두 열의 사이드바는 짧아 상자가 다 나가기 전에 페이지가 끝날 수 있다.
+  expect((await box(page.getByTestId("scene-block"))).y).toBeLessThan(-200);
+  expect((await box(scene(page))).y).toBeLessThan(-200);
   expect(
     await page.evaluate(
       () => getComputedStyle(document.documentElement).scrollPaddingTop,
@@ -220,8 +221,10 @@ test("(5) 390×844 터치에서 3D가 먼저 열리고 부품 버튼이 캔버�
   await context.close();
 });
 
-/** 캔버스 위에 겹칠 수 있는 컨트롤 */
+/** 캔버스 위에 겹칠 수 있는 컨트롤과 긴 글 */
 const CONTROLS = [
+  "scale-note",
+  "dim-thickness",
   "show-light",
   "show-resist",
   "section-toggle",
@@ -232,7 +235,7 @@ const CONTROLS = [
   ...PARTS.map((id) => `part-${id}`),
 ];
 
-test("(5b) 폰 폭에서는 어느 컨트롤도 캔버스를 덮지 않는다", async ({
+test("(5b) 폰 폭에서는 컨트롤과 긴 글이 캔버스를 덮지 않는다", async ({
   page,
 }) => {
   test.slow();
@@ -251,6 +254,13 @@ test("(5b) 폰 폭에서는 어느 컨트롤도 캔버스를 덮지 않는다", 
       await page.goto(address);
       await expect(scene(page)).toHaveAttribute("data-camera", "idle");
       await expect(page.getByTestId("view-buttons")).toBeVisible();
+      await expect(page.getByTestId("scale-note")).toBeVisible();
+      // 두께의 값과 "예시 값"이라는 말은 레지스트 표시에서 늘 읽을 수 있다.
+      if (address.includes("show=resist")) {
+        await expect(page.getByTestId("dim-thickness")).toContainText(
+          "예시 값",
+        );
+      }
       const frame = await box(scene(page));
       for (const id of CONTROLS) {
         const control = page.getByTestId(id);

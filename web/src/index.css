@@ -69,6 +69,22 @@
   }
 }
 
+/* 3D 화면의 캔버스 블록이 위에 붙는 크기: 폭 1280px 미만이고 창 높이 600px 이상. 낮은 창과 200% 확대에서는
+   붙지 않는다. */
+@custom-variant stick {
+  @media (max-width: 1279.98px) and (min-height: 600px) {
+    @slot;
+  }
+}
+
+/* 붙은 블록이 포커스를 가리지 않게 스크롤의 목적지를 그 아래로 둔다(WCAG 2.4.11). 높이는 블록을 재어
+   SceneScreen이 쓰고, 블록이 없는 화면(2D)에서는 값이 없다. */
+@media (max-width: 1279.98px) and (min-height: 600px) {
+  html {
+    scroll-padding-top: var(--scene-block, auto);
+  }
+}
+
 /* 툴팁과 작은 상자는 트리거 쪽에서 열린다. 원점은 radix가 준다. 옆 항목으로 옮겨 가 지연 없이
    열릴 때(instant-open)는 움직이지 않는다. @starting-style이 없는 브라우저에서는 그냥 나타난다. */
 @utility pop {
