@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { t } from "./i18n/t";
 import { aerialIndex, aerialLut, maskIndex, maskLut } from "./render/lut";
+import { stationOfStep, stepOfStation } from "./state/viewState";
+import { detectWebGL2 } from "./state/webgl";
 import {
   getAerial,
   getMask,
@@ -21,7 +23,7 @@ import {
   useViolationMessage,
 } from "./ui/ErrorText";
 import { Heatmap } from "./ui/Heatmap";
-import { LinkNotice } from "./ui/LinkNotice";
+import { LinkNotice, WebglNotice } from "./ui/LinkNotice";
 import { OpticsControls } from "./ui/OpticsControls";
 import { PlotInteraction, PlotMarks } from "./ui/PlotInteraction";
 import { MaskFacts, PlotPanel, TileBoundary } from "./ui/PlotPanel";
@@ -30,6 +32,8 @@ import { ProcessRail } from "./ui/ProcessRail";
 import { PupilView } from "./ui/PupilView";
 import { PROCESS_STEPS, type StepId, stepOfRegion } from "./ui/processSteps";
 import { ResistControls } from "./ui/ResistControls";
+import { SceneScreen } from "./ui/SceneScreen";
+import { ScreenSwitch } from "./ui/ScreenSwitch";
 import { ShareLink } from "./ui/ShareLink";
 import { Stats } from "./ui/Stats";
 import { StatusChip } from "./ui/StatusChip";
@@ -37,12 +41,26 @@ import { VerifiedBadge } from "./ui/VerifiedBadge";
 import { ViewToolbar } from "./ui/ViewToolbar";
 
 export function App() {
-  // 지금 보는 단계. 화면의 상태일 뿐이라 스토어에 두지 않고 링크에도 싣지 않는다.
+  // 2D에서 지금 보는 단계. 화면의 상태일 뿐이라 스토어에 두지 않고 링크에도 싣지 않는다.
   const [step, setStep] = useState<StepId>("aerial");
+  const screen = useSimStore((s) => s.view.screen);
+  const at = useSimStore((s) => s.view.at);
+  const show = useSimStore((s) => s.view.show);
+  const setScreen = useSimStore((s) => s.setScreen);
+  const goTo = useSimStore((s) => s.goTo);
+  // WebGL2가 없으면 3D를 마운트하지 않는다. 주소의 screen은 바꾸지 않는다.
+  const webgl = detectWebGL2();
+  const scene = screen === "3d" && webgl;
+  // 3D에서는 카메라의 자리가 지금 단계다. 2D로 갈 때 가져갈 수 있게 맞춰 둔다.
+  const sceneStep = scene ? stepOfStation(at, show) : null;
+  if (scene && step !== (sceneStep ?? "aerial")) {
+    setStep(sceneStep ?? "aerial");
+  }
   // 링크 복사의 결과. 아래의 알림 문단이 읽는다.
   const [shared, setShared] = useState("");
-  // 포커스가 들어간 영역이 지금 보는 단계다. focusin은 위로 올라와 문서에서 한 번에 받는다.
+  // 2D에서는 포커스가 들어간 영역이 지금 보는 단계다. focusin은 위로 올라와 문서에서 한 번에 받는다.
   useEffect(() => {
+    if (scene) return;
     const onFocusIn = (e: FocusEvent) => {
       const region = (e.target as Element).closest("[data-region]");
       const next = stepOfRegion(region?.getAttribute("data-region"));
@@ -50,7 +68,7 @@ export function App() {
     };
     document.addEventListener("focusin", onFocusIn);
     return () => document.removeEventListener("focusin", onFocusIn);
-  }, []);
+  }, [scene]);
   const status = useSimStore((s) => s.status);
   const done = useSimStore(selectDoneAnnounced);
   const resultQuality = useSimStore((s) => s.resultQuality);
@@ -120,13 +138,27 @@ export function App() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <ScreenSwitch
+              value={scene ? "3d" : "2d"}
+              disabled3d={!webgl}
+              onChange={setScreen}
+            />
             <ShareLink onAnnounce={setShared} />
             <VerifiedBadge />
           </div>
         </div>
       </header>
 
-      <ProcessRail steps={PROCESS_STEPS} current={step} onSelect={setStep} />
+      <ProcessRail
+        steps={PROCESS_STEPS}
+        current={scene ? sceneStep : step}
+        onSelect={(id) => {
+          if (!scene) return setStep(id);
+          const to = stationOfStep(id);
+          goTo(to.at, to.show);
+        }}
+        navigate={!scene}
+      />
 
       {/* 문단은 통째로 읽는 영역(atomic)이 아니라 바뀐 조각만 읽힌다. 복사 결과가 나타나고 사라져도
           완료 문장은 다시 읽히지 않는다. */}
@@ -135,13 +167,20 @@ export function App() {
         <span>{shared}</span>
       </p>
 
+      {webgl ? null : <WebglNotice />}
       <LinkNotice />
 
       {/* 반응형(UI-SPEC): 1280px 이상은 사이드바 320px + 본문, 900~1279px은 사이드바가 본문 위의 두 열
           (왼쪽 패턴 선택과 치수, 오른쪽 광학), 900px 미만은 한 열. 페이지는 최대 1440px에 가운데 정렬이다. */}
-      <main className="mx-auto flex max-w-[1440px] flex-col gap-4 px-4 pt-2 pb-8 max-[900px]:max-w-[600px] xl:flex-row">
+      <main
+        className={`mx-auto flex max-w-[1440px] flex-col gap-4 px-4 pt-2 pb-8 max-[900px]:max-w-[600px] xl:flex-row ${
+          scene ? "xl:overflow-clip xl:pb-0" : ""
+        }`}
+      >
         {/* 1280px 이상에서는 화면에 붙어 따라온다. 길어지면 사이드바만 스크롤한다. 4px 안쪽 여유(p-1)는
-            포커스 링 자리이고 -m-1이 상쇄해 내용 폭은 320px다. */}
+            포커스 링 자리이고 -m-1이 상쇄해 내용 폭은 320px다. 3D 화면은 1280 x 720에서 페이지 스크롤이
+            없어야 해서 main의 아래 여백 32px(2D의 것)을 없애고, 사이드바의 링 자리 4px가 스크롤을 만들지
+            않게 main에서 자른다. */}
         <aside className="grid w-full min-w-0 grid-cols-1 gap-4 min-[900px]:grid-cols-2 min-[900px]:items-start xl:sticky xl:top-1 xl:-m-1 xl:flex xl:max-h-[calc(100dvh-8px)] xl:w-[328px] xl:shrink-0 xl:flex-col xl:items-stretch xl:self-start xl:overflow-y-auto xl:p-1">
           <div className="flex min-w-0 flex-col gap-4">
             <PresetPicker />
@@ -160,6 +199,8 @@ export function App() {
             details={fatalMessage}
             onRetry={retryEngine}
           />
+        ) : scene ? (
+          <SceneScreen />
         ) : (
           <div className="flex w-full min-w-0 flex-col gap-2">
             <div data-region="view">

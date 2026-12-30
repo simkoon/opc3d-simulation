@@ -92,6 +92,23 @@ test("(1) 맨 주소는 3D 장면으로 열리고 바닥을 실제로 그린다"
   expect(pixels.painted).toBeLessThan(0.9);
 });
 
+test("(1b) 1280 x 720의 기본 구성에서 3D 화면은 페이지 스크롤이 없다", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("./");
+  await idle(page);
+  await expect(page.getByTestId("rail-aerial")).toContainText(/\d\.\d{4}/);
+  expect(
+    await page.evaluate(() => {
+      const root = document.documentElement;
+      return root.scrollHeight - root.clientHeight;
+    }),
+  ).toBe(0);
+  // 장면 상자의 높이는 100dvh - 176px다.
+  expect((await scene(page).boundingBox())?.height).toBe(544);
+});
+
 test("(2) 2D 분석으로 갔다가 돌아오고 주소가 따라간다", async ({ page }) => {
   await page.goto("./");
   await idle(page);

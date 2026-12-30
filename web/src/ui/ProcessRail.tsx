@@ -98,12 +98,19 @@ function Axis({ incoming, outgoing, lit, current }: AxisProps) {
 
 interface ProcessRailProps {
   steps: ProcessStep[];
-  /** 지금 보는 단계. 늘 하나다. */
-  current: StepId;
+  /** 지금 보는 단계. 3D에서 장비 전체를 볼 때만 없다. */
+  current: StepId | null;
   onSelect: (step: StepId) => void;
+  /** 누른 뒤 그 영역으로 스크롤하고 포커스를 옮긴다(2D). 3D에서는 포커스가 누른 버튼에 남는다. */
+  navigate: boolean;
 }
 
-export function ProcessRail({ steps, current, onSelect }: ProcessRailProps) {
+export function ProcessRail({
+  steps,
+  current,
+  onSelect,
+  navigate,
+}: ProcessRailProps) {
   const meta = useSimStore((s) => s.meta);
   const stats = useSimStore((s) => s.stats);
   const notComputed = useSimStore((s) => s.violations.length > 0);
@@ -145,7 +152,7 @@ export function ProcessRail({ steps, current, onSelect }: ProcessRailProps) {
                 onClick={() => {
                   if (disabled) return;
                   onSelect(step.id);
-                  goTo(step);
+                  if (navigate) goTo(step);
                 }}
                 className={`${cellClass} ${buttonClass}`}
               >

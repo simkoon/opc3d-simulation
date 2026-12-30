@@ -91,6 +91,14 @@ export function createUrlWriter(
   return { write, flush, stop };
 }
 
+// 지금 도는 동기화의 flush. 페이지를 스스로 다시 불러오기 전에 쓴다.
+let activeFlush: (() => void) | null = null;
+
+/** 기다리는 주소 쓰기를 지금 한다. 동기화가 없으면 아무것도 하지 않는다. */
+export function flushUrl(): void {
+  activeFlush?.();
+}
+
 /**
  * 스토어를 따라 주소를 쓴다. `stop`은 구독과 기다리는 쓰기를 멈추고, `flush`는 기다리는 쓰기를 지금
  * 한다.
@@ -108,9 +116,11 @@ export function startUrlSync(
     // 화면과 보는 곳은 누른 즉시 주소에 있어야 한다. 누를 때만 바뀌어 간격을 둘 까닭이 없다.
     if (s.view !== prev.view) writer.flush();
   });
+  activeFlush = writer.flush;
   return {
     flush: writer.flush,
     stop: () => {
+      if (activeFlush === writer.flush) activeFlush = null;
       unsubscribe();
       writer.stop();
     },

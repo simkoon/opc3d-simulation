@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { openAnalysis } from "./open";
 import { blockWebGL } from "./webgl";
 
 // 3D 검사가 도는 브라우저에서 WebGL2가 실제로 되는지 본다(D-38).
@@ -57,7 +58,7 @@ test("(2) WebGL을 써도 CSP 위반과 바깥 origin 요청이 없다", async (
     origins.push(new URL(request.url()).origin);
   });
 
-  await page.goto("./");
+  await openAnalysis(page);
   // 워커와 .wasm 요청까지 모은 뒤에 본다.
   await expect(
     page.getByTestId("plot-aerial").locator("canvas").first(),

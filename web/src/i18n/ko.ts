@@ -2,12 +2,25 @@
 // 값이 필요한 문구는 (p) => string 함수로 둔다.
 export const ko = {
   "app.title": "OPC 3D 리소그래피 시뮬레이션",
-  "app.subtitle": "프리셋 마스크의 aerial image를 브라우저에서 직접 계산합니다",
+  "app.subtitle": "마스크에서 인쇄 패턴까지 브라우저에서 직접 계산합니다",
   "app.verified.badge": "검증됨",
   "app.verified.link": "검증 근거 보기",
   "app.verified.tooltip":
     "해석해와 OPC Studio 기준 데이터로 결상 계산을 자동 검증합니다. OPC Studio와는 기본 광학 조건에서만 비교합니다.",
   "app.verified.new_tab": "(새 탭에서 열림)",
+  // 화면 전환과 3D 장면
+  "screen.group_aria": "화면",
+  "screen.scene": "3D 장면",
+  "screen.analysis": "2D 분석",
+  "screen.scene_disabled": "이 브라우저에서는 3D 장면을 열 수 없습니다.",
+  "scene.aria": "스캐너 3D 장면",
+  "scene.loading": "3D 장면을 불러오는 중…",
+  "scene.load_failed":
+    "3D 장면을 불러오지 못했습니다. 연결을 확인한 뒤 다시 시도하세요.",
+  "scene.retry": "3D 장면 다시 불러오기",
+  "scene.to_analysis": "2D 분석 보기",
+  "webgl.unavailable":
+    "이 브라우저에서는 WebGL을 쓸 수 없어 2D 분석으로 열었습니다. 그래픽 가속을 켜거나 다른 브라우저에서 열면 3D 장면을 볼 수 있습니다.",
   // 링크 공유
   "share.copy": "링크 복사",
   "share.copied": "복사했습니다",

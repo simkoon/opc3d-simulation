@@ -9,6 +9,8 @@ import { openAnalysis } from "./open";
 
 /** 처음 화면의 Tab 순서(UI-SPEC). 뒤로는 문서의 처음으로 돌아간다. */
 const TAB_ORDER = [
+  // 화면 전환은 토글 묶음이라 고른 칸 하나만 Tab을 받는다.
+  "screen-2d",
   "share-copy",
   "verified-badge",
   "verified-link",
