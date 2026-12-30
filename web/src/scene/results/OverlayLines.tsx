@@ -156,7 +156,7 @@ export function Hairlines({
   );
   useEffect(() => () => geometry.dispose(), [geometry]);
   return (
-    <lineSegments geometry={geometry} dispose={null}>
+    <lineSegments geometry={geometry}>
       <lineBasicMaterial color={color} toneMapped={false} />
     </lineSegments>
   );

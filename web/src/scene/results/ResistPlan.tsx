@@ -52,7 +52,6 @@ export function ResistPlan({
           geometry={remains}
           position-y={LAYER.target / UNIT_NM.pattern}
           rotation-x={-Math.PI / 2}
-          dispose={null}
         >
           <meshBasicMaterial {...fade} color={colors["scene-resist"]} />
         </mesh>

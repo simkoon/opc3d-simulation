@@ -37,8 +37,8 @@ function Plane({
   );
   const side = patternSize(meta);
   return (
-    // XY에 만든 평면을 눕힌다(coords.ts).
-    <mesh rotation-x={-Math.PI / 2} material={material} dispose={null}>
+    // XY에 만든 평면을 눕힌다(coords.ts). 재질은 훅이 버린다. `dispose={null}`을 두면 자식 형상까지 남는다.
+    <mesh rotation-x={-Math.PI / 2} material={material}>
       <planeGeometry args={[side, side]} />
     </mesh>
   );

@@ -72,7 +72,8 @@ export function LightMap({
 
   return (
     <group>
-      <mesh rotation-x={-Math.PI / 2} material={material} dispose={null}>
+      {/* 재질은 훅이 버린다. `dispose={null}`을 두면 자식 형상까지 남는다. */}
+      <mesh rotation-x={-Math.PI / 2} material={material}>
         <planeGeometry args={[side, side]} />
       </mesh>
       {target && target.length > 0 && (
