@@ -17,6 +17,7 @@ import {
   beamPoints,
   buildParts,
   type FaceRole,
+  HEIGHTS,
   type PartGeometry,
   reticlePatternRect,
   sourceCenter,
@@ -248,6 +249,85 @@ describe("buildParts", () => {
     for (const at of part("illuminator").faces.flatMap(vertices)) {
       expect(at.distanceTo(elbow)).toBeGreaterThan(0.1);
     }
+  });
+
+  it("렌즈의 유리 알과 겉의 띠가 경통 안에 있다", () => {
+    const radius = PARTS.lens.radius ?? 0;
+    const all = part("lens").faces.flatMap(vertices);
+    const top = Math.max(...all.map((at) => at.y));
+    expect(top).toBeLessThanOrEqual(HEIGHTS.lensTop + 1e-6);
+    const inside = [
+      ...faces("lens", "glass").flatMap(vertices),
+      // 경통보다 바깥의 꼭짓점은 겉의 띠다.
+      ...all.filter((at) => Math.hypot(at.x, at.z) > radius + 1e-4),
+    ];
+    expect(inside.length).toBeGreaterThan(0);
+    for (const at of inside) {
+      expect(at.y).toBeLessThanOrEqual(HEIGHTS.barrelTop + 1e-6);
+    }
+  });
+
+  it("조명계의 유리와 광원 원판이 하우징의 벽 안쪽에 있다", () => {
+    const [w, h, d] = PARTS.illuminator.size;
+    const [, cy] = PARTS.illuminator.center;
+    // 벽의 두께를 뺀 안쪽
+    const wall = 0.018;
+    const room = new Box3(
+      new Vector3(-w / 2 + wall, cy - h / 2 + wall, -d / 2 + wall),
+      new Vector3(w / 2 - wall, cy + h / 2 - wall, d / 2),
+    );
+    const glass = faces("illuminator", "glass").flatMap(vertices);
+    expect(glass.length).toBeGreaterThan(0);
+    for (const at of glass) expect(room.containsPoint(at)).toBe(true);
+    expect(room.containsPoint(new Vector3(...sourceCenter))).toBe(true);
+  });
+
+  it("레티클 판이 스테이지의 틀 안에 있고 스테이지는 렌즈 위에 선다", () => {
+    const rails = boxOf(faces("reticle", "body"));
+    const carriage = boxOf(faces("reticle", "body-dim"));
+    const plate = boxOf(faces("reticle", "glass"));
+    expect(plate.min.x).toBeGreaterThan(rails.min.x);
+    expect(plate.max.x).toBeLessThan(rails.max.x);
+    expect(plate.min.z).toBeGreaterThan(rails.min.z);
+    expect(plate.max.z).toBeLessThan(rails.max.z);
+    expect(carriage.max.y).toBeLessThanOrEqual(plate.min.y + 1e-6);
+    expect(boxOf(part("reticle").faces).min.y).toBeGreaterThanOrEqual(
+      boxOf(part("lens").faces).max.y,
+    );
+  });
+
+  it("받침의 기둥과 팔이 받치는 부품의 높이에 있다", () => {
+    const illuminator = boxOf(part("illuminator").faces);
+    expect(boxOf(scene.support.faces).max.y).toBeLessThanOrEqual(
+      illuminator.max.y,
+    );
+    const reticle = boxOf(part("reticle").faces);
+    const support = scene.support.faces.flatMap(vertices);
+    // 팔의 앞 끝은 그 부품의 뒷면에 닿는다. 발(바닥)은 뺀다.
+    for (const [name, end, low, high] of [
+      [
+        "illuminator",
+        -PARTS.illuminator.size[2] / 2,
+        illuminator.min.y,
+        illuminator.max.y,
+      ],
+      ["reticle", -PARTS.reticle.size[2] / 2, reticle.min.y, reticle.max.y],
+      ["lens", -(PARTS.lens.radius ?? 0), HEIGHTS.taperTop, HEIGHTS.barrelTop],
+    ] as const) {
+      const arm = support.filter(
+        (at) => at.y > 0.1 && Math.abs(at.z - end) < 1e-6,
+      );
+      expect(arm.length, name).toBeGreaterThan(0);
+      for (const at of arm) {
+        expect(at.y, name).toBeGreaterThanOrEqual(low);
+        expect(at.y, name).toBeLessThanOrEqual(high);
+      }
+    }
+  });
+
+  it("조리개의 자리는 곧은 경통 안이다", () => {
+    expect(apertureCenter[1]).toBeGreaterThan(HEIGHTS.taperTop);
+    expect(apertureCenter[1]).toBeLessThan(HEIGHTS.barrelTop);
   });
 
   it("분할 수를 줄이면 꼭짓점이 줄어든다", () => {

@@ -12,7 +12,12 @@ import {
 } from "three";
 import { describe, expect, it } from "vitest";
 import { FOV_DEG, poseToLookAt, stationPose } from "./controls";
-import { buildParts, type PartGeometry, waferPatternRect } from "./parts";
+import {
+  buildParts,
+  labelAnchors,
+  type PartGeometry,
+  waferPatternRect,
+} from "./parts";
 
 const WIDTH = 912;
 const HEIGHT = 544;
@@ -86,13 +91,36 @@ describe("1280 x 720의 기본 시점", () => {
     }
   });
 
-  it("웨이퍼의 화면 폭이 80 CSS px 이상이다", () => {
+  it("웨이퍼의 화면 폭이 110 CSS px 이상이다", () => {
     const wafer = scene.parts
       .find((p) => p.id === "stage")
       ?.faces.find((f) => f.role === "wafer");
     if (!wafer) throw new Error("웨이퍼 원판이 없다");
     const xs = vertices(wafer.geometry).map((v) => toPixels(v).x);
-    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThanOrEqual(80);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThanOrEqual(110);
+  });
+
+  it("여섯 부품의 라벨의 점이 캔버스 가장자리에서 8px 넘게 안쪽이다", () => {
+    for (const [id, anchor] of Object.entries(labelAnchors)) {
+      const at = toPixels(new Vector3(...anchor));
+      expect(at.x, id).toBeGreaterThan(8);
+      expect(at.x, id).toBeLessThan(WIDTH - 8);
+      expect(at.y, id).toBeGreaterThan(8);
+      expect(at.y, id).toBeLessThan(HEIGHT - 8);
+    }
+  });
+
+  it("부품은 위아래에 2% 이상을 남기고 오른쪽 라벨의 자리를 넘지 않는다", () => {
+    for (const part of scene.parts) {
+      for (const { geometry } of part.faces) {
+        for (const vertex of vertices(geometry)) {
+          const at = toPixels(vertex);
+          expect(at.y, part.id).toBeGreaterThanOrEqual(HEIGHT * 0.02);
+          expect(at.y, part.id).toBeLessThanOrEqual(HEIGHT * 0.98);
+          expect(at.x, part.id).toBeLessThanOrEqual(WIDTH * 0.8);
+        }
+      }
+    }
   });
 
   it("웨이퍼 무늬 자리의 앞쪽 절반이 후드와 렌즈에 가리지 않는다", () => {

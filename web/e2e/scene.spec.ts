@@ -292,7 +292,7 @@ test("(9) 단계를 누르면 카메라가 여러 프레임에 걸쳐 그 정거
   await expect(scene(page)).toHaveAttribute("data-azimuth", "-20.0");
   await expect(scene(page)).toHaveAttribute("data-polar", "62.0");
   const overview = await distance(page);
-  expect(overview).toBeCloseTo(2.7, 3);
+  expect(overview).toBeCloseTo(2.03, 3);
 
   await record(page);
   const before = await frames(page);

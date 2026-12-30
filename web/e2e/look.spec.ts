@@ -77,3 +77,34 @@ test("(1) 빛의 길은 점 일곱이고 레이저 정거장에서도 여섯 라
   await at(page, "laser");
   await expectLabelsInside(page);
 });
+
+test("(2) 1280 × 720의 기본 시점에서 여섯 라벨이 겹치지 않고 장면 안에 있으며 세로 스크롤이 없다", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await open(page);
+  await expectLabelsInside(page);
+  const boxes = [];
+  for (const id of PARTS) boxes.push({ id, ...(await boxOf(page, id)) });
+  const hit: string[] = [];
+  for (const [i, a] of boxes.entries()) {
+    for (const b of boxes.slice(i + 1)) {
+      if (
+        a.x < b.x + b.width &&
+        b.x < a.x + a.width &&
+        a.y < b.y + b.height &&
+        b.y < a.y + a.height
+      ) {
+        hit.push(`${a.id}+${b.id}`);
+      }
+    }
+  }
+  expect(hit).toEqual([]);
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollHeight -
+        document.documentElement.clientHeight,
+    ),
+  ).toBe(0);
+});
