@@ -512,6 +512,39 @@ test("(15) 카메라가 도착하면 보는 곳과 축척을 알린다", async (
   await expect(announced(page)).toHaveText(ko["status.done_sr"]);
 });
 
+test("(15b) 카메라가 도착한 뒤 2D로 바꿔도 완료를 다시 알리지 않는다", async ({
+  page,
+}) => {
+  await open(page);
+  await expect(announced(page)).toHaveText(ko["status.done_sr"]);
+  await label(page, "lens").click();
+  await at(page, "lens");
+  await expect(announced(page)).toHaveText(
+    ko["scene.moved_sr"]({
+      name: ko["part.lens"],
+      scale: ko["scale.machine"],
+    }),
+  );
+
+  // 계산하지 않았으므로 완료의 글은 어느 조각에도 다시 들어오지 않는다. 문단의 글을 바뀔 때마다 모은다.
+  await watchAnnounced(page);
+  await page.getByTestId("screen-2d").click();
+  await expect(page.getByTestId("plot-aerial")).toBeVisible();
+  await expect(announced(page)).toHaveText("");
+  await page.getByTestId("screen-3d").click();
+  await idle(page);
+  await page.getByTestId("screen-2d").click();
+  await expect(page.getByTestId("plot-aerial")).toBeVisible();
+  await page.waitForTimeout(500);
+  expect((await changes(page)).filter((text) => text !== "")).toEqual([]);
+
+  // 새 계산의 완료는 알린다.
+  const na = page.getByTestId("control-na-input");
+  await na.fill("1.2");
+  await na.press("Enter");
+  await expect(announced(page)).toHaveText(ko["status.done_sr"]);
+});
+
 /** 지금부터 알림 문단에 새로 들어온 글을 모은다. */
 async function watchAnnounced(page: Page) {
   await announced(page).evaluate((element) => {

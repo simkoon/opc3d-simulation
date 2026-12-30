@@ -146,11 +146,16 @@ export function App() {
       : "";
 
   // 결과의 알림과 카메라의 알림은 뒤에 생긴 하나만 둔다. 결과의 글이 새로 생기면 이동의 글을 지우고,
-  // 2D에는 이동의 글이 없다.
+  // 2D에는 이동의 글이 없다. 이동의 글에 자리를 내준 결과의 글은 새 결과가 올 때까지 비워 둔다. 2D로
+  // 바꿔 이동의 글이 지워질 때 같은 완료 문장이 다시 들어오면 계산한 것처럼 다시 읽힌다.
   const [heard, setHeard] = useState(announcement);
+  const [spent, setSpent] = useState(false);
   if (heard !== announcement) {
     setHeard(announcement);
+    setSpent(false);
     if (announcement) setMoved("");
+  } else if (moved && !spent) {
+    setSpent(true);
   }
   if (!scene && moved) setMoved("");
 
@@ -344,7 +349,8 @@ export function App() {
       {/* 문단은 통째로 읽는 영역(atomic)이 아니라 바뀐 조각만 읽힌다. 복사 결과가 나타나고 사라져도
           완료 문장은 다시 읽히지 않는다. */}
       <p aria-live="polite" className="sr-only">
-        <span>{moved || announcement}</span>
+        <span>{moved}</span>
+        <span>{spent ? "" : announcement}</span>
         <span>{shared}</span>
       </p>
 
