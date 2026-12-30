@@ -43,6 +43,9 @@ export const ko = {
   "dim.reticle": (p: { d: string }) => `레티클 ${p.d} mm`,
   "dim.mask_bar": (p: { len: string }) => `레티클 위 ${p.len} nm`,
   "dim.thickness": (p: { t: string }) => `두께 ${p.t} nm (예시 값)`,
+  "section.toggle": "단면",
+  "section.sr": (p: { axis: string; v: string; n: string }) =>
+    `${p.axis} = ${p.v} nm 선의 단면. 레지스트가 남는 구간 ${p.n}곳.`,
   "note.conceptual":
     "공개 자료에 바탕한 개념 모델이며 특정 장비의 설계가 아닙니다.",
   "note.beam": "193 nm 빛은 눈에 보이지 않아 보라색으로 그렸습니다.",

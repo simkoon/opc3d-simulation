@@ -312,8 +312,8 @@ test("(16) 컷라인을 옮기고 단면을 여닫아도 형상이 쌓이지 않
 
 /** 두 상자가 겹치지 않는다. */
 async function apart(page: Page, a: string, b: string) {
-  const p = await inScene(page, a).boundingBox();
-  const q = await inScene(page, b).boundingBox();
+  const p = await page.getByTestId(a).boundingBox();
+  const q = await page.getByTestId(b).boundingBox();
   if (!p || !q) throw new Error("상자가 없다");
   expect(
     p.x + p.width <= q.x ||
@@ -324,23 +324,32 @@ async function apart(page: Page, a: string, b: string) {
   ).toBe(true);
 }
 
-for (const [width, height] of [
-  [1280, 720],
-  [390, 844],
-]) {
-  test(`(17) 단면의 조작은 ${width}x${height}에서 다른 버튼을 덮지 않는다`, async ({
+/** 방향과 위치가 서는 곳. 좁거나 낮은 화면에서는 장면 상자 아래다. */
+for (const [width, height, below] of [
+  [1280, 720, false],
+  [800, 500, true],
+  [390, 844, true],
+] as const) {
+  test(`(17) 단면의 조작은 ${width}x${height}에서 입체의 조작을 덮지 않는다`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height });
     await open(page, SECTION);
+    const frame = await scene(page).boundingBox();
+    if (!frame) throw new Error("상자가 없다");
     for (const id of [
       "section-toggle",
       "section-horizontal",
       "section-position-input",
     ]) {
-      await expect(inScene(page, id)).toBeVisible();
+      await expect(page.getByTestId(id)).toBeVisible();
       await apart(page, id, "view-buttons");
       await apart(page, id, "show-resist");
+    }
+    for (const id of ["section-horizontal", "section-position-input"]) {
+      const box = await page.getByTestId(id).boundingBox();
+      if (!box) throw new Error("상자가 없다");
+      expect(box.y >= frame.y + frame.height, id).toBe(below);
     }
     if (width >= 900) {
       expect(

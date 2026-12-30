@@ -27,6 +27,7 @@ import { WAFER_ANCHORS, WaferLevel } from "./levels/WaferLevel";
 import { selectOrders } from "./orders";
 import { type ResultState, resultState } from "./resultState";
 import { thicknessBar } from "./results/Resist";
+import { useSectionCut } from "./results/Section";
 import { readSceneColors, type SceneColors } from "./tokens";
 import { type SceneResult, useSceneResult } from "./useResult";
 
@@ -40,6 +41,7 @@ const LEVEL_COMPONENTS: Record<
     box: RefObject<HTMLDivElement | null>;
     result: SceneResult | null;
     state: ResultState;
+    onSection: (intervals: number | null) => void;
   }) => React.ReactNode
 > = {
   machine: MachineLevel,
@@ -58,15 +60,21 @@ const NO_ANCHORS: readonly Anchor[] = [];
 /** 그려진 장면의 라벨 자리. 같은 창에서는 같은 목록이다. */
 function useAnchors(scene: SceneKey, solid: boolean): readonly Anchor[] {
   const meta = useSimStore((s) => s.meta);
+  const cut = useSectionCut();
   return useMemo(() => {
     if (scene === "pattern" || scene === "mask") {
       if (!meta) return NO_ANCHORS;
-      const floor = floorBar(`dim-${scene}-bar`, meta).anchor;
+      // 단면은 인쇄 패턴의 입체에만 있다. 바닥 치수선도 잘린 면으로 간다.
+      const floor = floorBar(
+        `dim-${scene}-bar`,
+        meta,
+        scene === "pattern" && solid ? cut : null,
+      ).anchor;
       // 입체가 없으면 두께의 자리도 없고, 자리가 없는 라벨은 숨는다.
-      return solid ? [floor, thicknessBar(meta, null).anchor] : [floor];
+      return solid ? [floor, thicknessBar(meta, cut).anchor] : [floor];
     }
     return ANCHORS[scene] ?? NO_ANCHORS;
-  }, [scene, meta, solid]);
+  }, [scene, meta, solid, cut]);
 }
 
 /** 지금 보는 곳의 치수 라벨(장비와 웨이퍼). 숫자는 dimensions.ts의 것이다. nm 단계의 것은 DimLabels가 짓는다. */
@@ -132,6 +140,8 @@ interface Drawn {
   /** 그린 레지스트 입체의 높이(장면 단위)와 구멍의 수. 입체를 그리지 않으면 null */
   resistHeight: number | null;
   resistHoles: number | null;
+  /** 그린 단면의 레지스트 구간 수. 단면을 그리지 않으면 null */
+  sectionIntervals: number | null;
   /** 컨투어를 읽은 창(nm) `왼쪽,오른쪽,아래,위`. 컨투어가 없으면 null */
   window: string | null;
   /** 그린 회절 차수, 광원 조각의 수와 스펙트럼을 그렸는가(1). 퓨필 데이터가 없으면 null */
@@ -155,6 +165,7 @@ const DRAWN_ATTRIBUTES = [
   "data-resist-polygons",
   "data-resist-height",
   "data-resist-holes",
+  "data-section-intervals",
   "data-resist-window",
   "data-orders",
   "data-source-arcs",
@@ -179,6 +190,7 @@ function writeDrawn(
           drawn.resistPolygons,
           drawn.resistHeight,
           drawn.resistHoles,
+          drawn.sectionIntervals,
           drawn.window,
           drawn.orders,
           drawn.sourceArcs,
@@ -246,7 +258,11 @@ function useResultState(): ResultState {
  * 지금 장면, 결과, 표시에서 무엇이 그려지는가. 그 장면이 그리지 않는 종류(마스크 무늬의 차수와 타깃)는
  * null이라 속성이 없다. "그리지 않는 곳"과 "0개"를 섞지 않는다.
  */
-function useDrawn(result: SceneResult | null, scene: SceneKey): Drawn | null {
+function useDrawn(
+  result: SceneResult | null,
+  scene: SceneKey,
+  sectionIntervals: number | null,
+): Drawn | null {
   const show = useSimStore((s) => s.view.show);
   return useMemo(() => {
     if (!result || scene === "wafer") return null;
@@ -280,6 +296,7 @@ function useDrawn(result: SceneResult | null, scene: SceneKey): Drawn | null {
       resistHoles: solid
         ? solid.ringOffsets.length - solid.polygonRings.length
         : null,
+      sectionIntervals,
       window: printed?.windowNm.join(",") ?? null,
       orders:
         content?.kind === "orders"
@@ -290,7 +307,7 @@ function useDrawn(result: SceneResult | null, scene: SceneKey): Drawn | null {
       sourceArcs: optics?.source.length ?? null,
       spectrum: content ? Number(content.kind === "continuous") : null,
     };
-  }, [result, scene, show]);
+  }, [result, scene, show, sectionIntervals]);
 }
 
 export default function SceneCanvas({
@@ -318,7 +335,9 @@ export default function SceneCanvas({
   // 결과는 여기에서 한 번만 읽어 내려 준다.
   const result = useSceneResult();
   const state = useResultState();
-  const shown = useDrawn(result, sceneOf(drawnLevel));
+  // 단면을 그린 쪽이 알리는 구간의 수
+  const [intervals, setIntervals] = useState<number | null>(null);
+  const shown = useDrawn(result, sceneOf(drawnLevel), intervals);
   const anchors = useAnchors(
     sceneOf(drawnLevel),
     shown !== null && shown.resistHeight !== null,
@@ -333,12 +352,20 @@ export default function SceneCanvas({
           dpr={[1, 2]}
           camera={CAMERA}
           onCreated={({ gl }) => {
+            // 단면이 재질의 `clippingPlanes`를 쓴다.
+            gl.localClippingEnabled = true;
             // 강제 색 모드에서도 결과의 색은 바뀌지 않는다.
             gl.domElement.style.setProperty("forced-color-adjust", "none");
           }}
         >
           <color attach="background" args={[colors.page]} />
-          <Level colors={colors} box={box} result={result} state={state} />
+          <Level
+            colors={colors}
+            box={box}
+            result={result}
+            state={state}
+            onSection={setIntervals}
+          />
           <CameraRig
             box={box}
             wrapper={wrapper}

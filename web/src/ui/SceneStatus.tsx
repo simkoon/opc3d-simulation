@@ -30,7 +30,7 @@ function subscribeRoomy(changed: () => void) {
   return () => query.removeEventListener("change", changed);
 }
 
-const useRoomy = () =>
+export const useRoomy = () =>
   useSyncExternalStore(subscribeRoomy, () => window.matchMedia(ROOMY).matches);
 
 /** 인쇄 패턴 단계의 빛의 세기 지도를 보는가. 결과 전에는 지도가 없다. */

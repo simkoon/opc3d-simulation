@@ -52,7 +52,7 @@ const OVER_LABEL_GAP = 24;
 /** 그 글자의 기준선(px). 곡선을 가리지 않게 플롯 위, 제목 줄과의 12px 틈에 쓴다. */
 const OVER_LABEL_Y = -3;
 /** 좌우 방향키와 Shift+방향키의 한 걸음(nm) */
-const STEP_NM = 1;
+export const STEP_NM = 1;
 const BIG_STEP_NM = 10;
 
 /** 컷라인 방향 토글의 한 칸. 고칠 수 없으면 점선 테두리이고 눌리지 않는다. */

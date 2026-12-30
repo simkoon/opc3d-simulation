@@ -58,6 +58,8 @@ export function touchPolarSpeed(activeTouches: number): number {
 
 const TOP_LOOK_DOWN_DEG = 90 - POLAR_MIN_DEG;
 const SECTION_LOOK_DOWN_DEG = 12;
+/** 단면에서 다가가는 비의 위 끝. 이보다 가까우면 오른쪽의 두께 라벨이 설 자리가 없어 면을 덮는다. */
+const SECTION_CLOSE_MAX = 1.3;
 /** 창의 긴 변이 화면 높이에 들어오고 남는 여유 */
 const WINDOW_MARGIN = 1.25;
 
@@ -232,14 +234,17 @@ export function topPose(pose: Pose): Pose {
 
 /**
  * 단면을 정면에 가깝게 본다. 가로 컷의 면은 앞에서, 세로 컷의 면은 옆이라 방위각 한계 쪽에서 본다
- * (02.1-RESEARCH B7).
+ * (02.1-RESEARCH B7). 거의 옆에서 보면 창이 낮은 띠가 되어 위아래가 비므로, 상자(`aspect`는 가로 /
+ * 세로)가 가로로 넓은 만큼 다가가 90 nm의 면이 읽히게 한다.
  */
 export function sectionPose(
   pose: Pose,
   orientation: "horizontal" | "vertical",
+  aspect: number = 1,
 ): Pose {
   return {
     ...pose,
+    distance: pose.distance / Math.min(SECTION_CLOSE_MAX, Math.max(1, aspect)),
     azimuthDeg: orientation === "horizontal" ? 0 : -AZIMUTH_LIMIT_DEG,
     lookDownDeg: SECTION_LOOK_DOWN_DEG,
   };

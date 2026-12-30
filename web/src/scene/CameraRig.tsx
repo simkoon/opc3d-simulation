@@ -36,6 +36,7 @@ import {
   ROTATE_STEP_DEG,
   SMOOTH_TIME_S,
   sceneOf,
+  sectionPose,
   stationPose,
   topPose,
   touchPolarSpeed,
@@ -59,6 +60,15 @@ const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 const FADE_IN = "opacity var(--motion-base) var(--ease-standard)";
 /** 한 손가락의 세로 끌기는 페이지 스크롤이다(D-40). 컨트롤은 `none`을 쓰므로 덮는다. */
 const TOUCH_ACTION = "pan-y";
+
+/** 인쇄 패턴의 레지스트를 자르고 있으면 컷라인의 방향. 아니면 null이다. */
+const sectionOf = ({
+  view,
+  cutline,
+}: ReturnType<typeof useSimStore.getState>) =>
+  view.at === "pattern" && view.show === "resist" && view.section
+    ? (cutline?.orientation ?? "horizontal")
+    : null;
 
 const radians = (deg: number) => (deg * Math.PI) / 180;
 const degrees = (rad: number) => (rad * 180) / Math.PI;
@@ -142,15 +152,18 @@ export function CameraRig({
     arriving.current = null;
   }, [setInput]);
 
-  const poseOf = useCallback(
-    (station: Station): Pose =>
-      stationPose(
-        station,
-        { halfWidthNm: half.current, halfHeightNm: half.current },
-        aspect.current,
-      ),
-    [],
-  );
+  const poseOf = useCallback((station: Station): Pose => {
+    const pose = stationPose(
+      station,
+      { halfWidthNm: half.current, halfHeightNm: half.current },
+      aspect.current,
+    );
+    // 단면을 켜면 인쇄 패턴의 기본 자세는 잘린 면을 정면에 가깝게 본다.
+    const section = sectionOf(useSimStore.getState());
+    return station === "pattern" && section
+      ? sectionPose(pose, section, aspect.current)
+      : pose;
+  }, []);
 
   const go = useCallback(
     (pose: Pose, transition: boolean) => {
@@ -457,6 +470,18 @@ export function CameraRig({
   useLayoutEffect(() => {
     moveTo(at);
   }, [at, moveTo]);
+
+  // 단면을 켜거나 방향을 바꾸거나 끄면 그때의 기본 자세로 옮겨 간다. 단계를 옮길 때는 위의 이동이 이미
+  // 그 자세로 간다.
+  const section = useSimStore(sectionOf);
+  const cutFrom = useRef({ at, section });
+  useLayoutEffect(() => {
+    const before = cutFrom.current;
+    cutFrom.current = { at, section };
+    if (before.at !== at || before.section === section) return;
+    onBusy(true);
+    moveTo(at);
+  }, [at, section, moveTo, onBusy]);
 
   // 시점 버튼과 키의 명령. 돌리기와 확대는 전환 없이 바로 적용하고, 처음 시점만 옮겨 간다.
   const command = useCallback(

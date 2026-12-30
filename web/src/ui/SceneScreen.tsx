@@ -21,6 +21,7 @@ import { ScaleLadder } from "./ScaleLadder";
 import { SceneBoundary, SceneError, SceneLoading } from "./SceneFallback";
 import { SceneNotes } from "./SceneNotes";
 import { LegendBelow, SceneStatus } from "./SceneStatus";
+import { SectionBelow, SectionControls } from "./SectionControls";
 import { ShowToggle } from "./ShowToggle";
 import { ViewButtons } from "./ViewButtons";
 import { useWheelHint, WheelHint } from "./WheelHint";
@@ -134,8 +135,9 @@ export function SceneScreen() {
                 시점 버튼 왼쪽에 표시 토글과 다음 버튼이 위아래로 선다. 다음 버튼은 시점 버튼을 뺀
                 나머지의 가운데다. 어느 폭에서도 겹치지 않는다. */}
             <div className="pointer-events-none absolute inset-x-2 bottom-2 grid grid-cols-[1fr_auto] items-end gap-2 min-[600px]:grid-cols-[1fr_auto_1fr]">
-              <div className="col-start-1 row-start-1">
+              <div className="col-start-1 row-start-1 flex flex-wrap items-end gap-2">
                 <ShowToggle />
+                <SectionControls />
               </div>
               <div className="relative col-start-1 row-start-2 flex justify-center min-[600px]:col-start-2 min-[600px]:row-start-1">
                 <WheelHint state={hint} />
@@ -154,6 +156,7 @@ export function SceneScreen() {
         </p>
       </div>
       <LegendBelow />
+      <SectionBelow />
       <SceneNotes />
     </div>
   );

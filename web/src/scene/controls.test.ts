@@ -209,6 +209,16 @@ describe("자세와 좌표", () => {
     expect(Math.abs(along.azimuthDeg)).toBe(AZIMUTH_LIMIT_DEG);
     expect(along.distance).toBe(pose.distance);
   });
+
+  it("단면은 가로가 넓은 상자에서 다가가고, 좁거나 정사각인 상자에서는 그대로다", () => {
+    const pose = stationPose("pattern", ROI);
+    const at = (aspect: number) =>
+      sectionPose(pose, "horizontal", aspect).distance;
+    expect(at(0.8)).toBe(pose.distance);
+    expect(at(1)).toBe(pose.distance);
+    expect(at(1.25)).toBeCloseTo(pose.distance / 1.25, 12);
+    expect(at(3)).toBeCloseTo(pose.distance / 1.3, 12);
+  });
 });
 
 describe("축척 단계를 바꾸는 이동", () => {
