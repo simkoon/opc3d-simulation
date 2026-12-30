@@ -1,0 +1,172 @@
+import { expect, type Page, test } from "@playwright/test";
+import { ko } from "../src/i18n/ko";
+
+// 2D 화면의 타깃 점선과 인쇄 컨투어의 e2e(RES-01, 성공 기준 3). 컨투어의 위치가 맞는지는 코어의
+// 해석해 시험이 본다. 여기서는 화면까지 이어져 있고 값을 따라 움직이는지를 본다. 값을 바꾼 뒤에는
+// 화면의 글자나 속성이 바뀔 때까지 기다린다(고정 sleep 없음).
+
+const KEY = "점선 타깃 레이아웃 · 주황 실선 인쇄 컨투어";
+const ALL_RESIST =
+  /^레지스트가 전면에 남습니다\. 도즈를 (\d+\.\d+) 이상으로 올리면 열립니다\.$/;
+
+let consoleErrors: string[] = [];
+
+test.beforeEach(async ({ page }) => {
+  consoleErrors = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") consoleErrors.push(msg.text());
+  });
+  page.on("pageerror", (err) => consoleErrors.push(String(err)));
+});
+
+test.afterEach(() => {
+  expect(consoleErrors).toEqual([]);
+});
+
+async function open(page: Page, search = "") {
+  await page.goto(`./${search}`);
+  await expect(page.getByTestId("stat-center")).toHaveText(/\d\.\d{4}/);
+}
+
+async function commit(page: Page, field: string, value: string) {
+  const input = page.getByTestId(`control-${field}-input`);
+  await input.fill(value);
+  await input.press("Enter");
+}
+
+/** 그 path의 `d`. 요소가 없으면 시험이 실패한다. */
+const dOf = async (page: Page, testId: string) =>
+  (await page.getByTestId(testId).getAttribute("d")) ?? "";
+
+const changesFrom = (page: Page, testId: string, before: string) =>
+  expect.poll(() => dOf(page, testId)).not.toBe(before);
+
+const pixels = (page: Page) =>
+  page
+    .getByTestId("plot-aerial")
+    .locator("canvas")
+    .evaluate((c) => (c as HTMLCanvasElement).toDataURL());
+
+async function box(page: Page, testId: string) {
+  const b = await page.getByTestId(testId).boundingBox();
+  if (!b) throw new Error(`${testId}의 위치를 알 수 없다`);
+  return b;
+}
+
+test("(1) 두 플롯에 타깃 점선과 인쇄 컨투어가 있고 범례 줄이 두 선을 말한다", async ({
+  page,
+}) => {
+  await open(page);
+  for (const panel of ["mask", "aerial"]) {
+    await expect(page.getByTestId(`target-${panel}`)).toHaveCount(1);
+    await expect(page.getByTestId(`contour-${panel}`)).toHaveCount(1);
+  }
+  expect(await dOf(page, "target-aerial")).toMatch(/^M /);
+  expect(await dOf(page, "contour-aerial")).toMatch(/^M /);
+  // 두 패널은 같은 표시 영역이라 같은 선이다.
+  expect(await dOf(page, "contour-mask")).toBe(
+    await dOf(page, "contour-aerial"),
+  );
+  await expect(page.getByTestId("contour-key")).toHaveText(KEY);
+  await expect(page.getByTestId("contour-key-mask")).toHaveText(KEY);
+});
+
+test("(2) 도즈와 디포커스를 한 칸 바꾸면 컨투어가 바뀐다. 도즈는 영상을 바꾸지 않는다", async ({
+  page,
+}) => {
+  await open(page);
+  const before = await dOf(page, "contour-aerial");
+  const image = await pixels(page);
+
+  await commit(page, "dose", "1.01");
+  await changesFrom(page, "contour-aerial", before);
+  expect(await pixels(page)).toBe(image);
+
+  const dosed = await dOf(page, "contour-aerial");
+  await commit(page, "defocus", "1");
+  await changesFrom(page, "contour-aerial", dosed);
+});
+
+test("(3) 인쇄되는 모양이 없으면 열리는 도즈를 말하고, 그 도즈를 넣으면 열린다", async ({
+  page,
+}) => {
+  await open(page, "?p=contact_array");
+  await expect(page.getByTestId("contour-aerial")).toHaveAttribute("d", "");
+  // 타깃은 인쇄와 상관없이 그린다.
+  expect(await dOf(page, "target-aerial")).toMatch(/^M /);
+  const key = page.getByTestId("contour-key");
+  await expect(key).toHaveText(ALL_RESIST);
+  const dose = ALL_RESIST.exec((await key.textContent()) ?? "")?.[1];
+  if (!dose) throw new Error("범례 줄에서 도즈를 읽지 못했다");
+
+  // 말한 값보다 한 칸 아래에서는 아직 열리지 않는다.
+  const below = (Number(dose) - 0.01).toFixed(2);
+  await commit(page, "dose", below);
+  await expect(page.getByTestId("control-dose-input")).toHaveValue(below);
+  await expect(page.getByTestId("result-status")).toHaveText(
+    ko["status.final"],
+  );
+  await expect(page.getByTestId("contour-aerial")).toHaveAttribute("d", "");
+
+  await commit(page, "dose", dose);
+  await expect.poll(() => dOf(page, "contour-aerial")).toMatch(/^M /);
+  await expect(key).toHaveText(KEY);
+});
+
+test("(4) 계산 타일 전체에서도 컨투어를 그리고 검증 범위 문구는 그대로다", async ({
+  page,
+}) => {
+  await open(page, "?p=iso_line");
+  const before = await dOf(page, "contour-aerial");
+  await page.getByTestId("view-full").click();
+  await changesFrom(page, "contour-aerial", before);
+  // 끝이 없는 선이라 새 창의 컨투어는 플롯의 위에서 아래까지다. 관심 영역의 점을 새 좌표로 옮기기만
+  // 했다면 가운데의 30%뿐이다.
+  const plot = await box(page, "plot-aerial");
+  await expect
+    .poll(async () => (await box(page, "contour-aerial")).height / plot.height)
+    .toBeGreaterThan(0.9);
+  await expect(page.getByTestId("result-status")).toHaveText(
+    ko["status.final"],
+  );
+  await expect(page.getByTestId("verified-caption")).toHaveText(
+    ko["view.caption.verified"]({ half: "600" }),
+  );
+});
+
+test("(5) L 형상의 컨투어는 타깃 위에 있다", async ({ page }) => {
+  await open(page, "?p=l_shape");
+  const target = await box(page, "target-aerial");
+  const contour = await box(page, "contour-aerial");
+  const cx = contour.x + contour.width / 2;
+  const cy = contour.y + contour.height / 2;
+  expect(cx).toBeGreaterThan(target.x);
+  expect(cx).toBeLessThan(target.x + target.width);
+  expect(cy).toBeGreaterThan(target.y);
+  expect(cy).toBeLessThan(target.y + target.height);
+});
+
+test("(6) 계산할 수 없는 값에서는 옛 컨투어를 지금 결과처럼 그리지 않는다", async ({
+  page,
+}) => {
+  // 처음부터 계산할 수 없으면 그릴 것이 없다.
+  await page.goto("./?na=2");
+  await expect(page.getByTestId("control-na-error")).toBeVisible();
+  await expect(page.getByTestId("contour-aerial")).toHaveCount(0);
+  await expect(page.getByTestId("target-aerial")).toHaveCount(0);
+
+  // 계산한 뒤에 계산할 수 없는 값을 넣으면 옛 그림은 흐려지고 선은 숨는다.
+  await commit(page, "na", "1.2");
+  await expect(page.getByTestId("contour-aerial")).toHaveCount(1);
+  await commit(page, "na", "2");
+  await expect(page.getByTestId("control-na-error")).toBeVisible();
+  await expect(page.getByTestId("contour-aerial")).toHaveCount(0);
+  await expect(page.getByTestId("contour-mask")).toHaveCount(0);
+  await expect(page.getByTestId("plot-aerial").locator("canvas")).toHaveCSS(
+    "opacity",
+    "0.4",
+  );
+
+  await commit(page, "na", "1.2");
+  await expect.poll(() => dOf(page, "contour-aerial")).toMatch(/^M /);
+});
