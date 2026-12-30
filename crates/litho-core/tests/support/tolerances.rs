@@ -106,3 +106,14 @@ pub const STATS_EXTREMA_ABS: f64 = 1e-5;
 /// 같은 영상의 `(최댓값 + 최솟값) / 2`와 평균의 차에도 쓴다. 상수를 소수 4자리로 적어서 생기는
 /// 차이를 덮는 값이다(D-34). 넘으면 넓히지 않는다; C-12, C-14.
 pub const THRESHOLD_ANCHOR_ABS: f64 = 1e-4;
+
+/// Amplitude of a diffused two-beam image against `b·exp(−2π²σ²/Λ²)`, relative. The factor
+/// is computed in f64 and rounded to f32 once per coefficient, about 6e-8; the same bound
+/// holds the mean, which the diffusion must leave alone; C-12, C-16.
+pub const DIFFUSION_ATTENUATION_REL: f64 = 1e-6;
+
+/// Intensity difference between two readings of the same band-limited image that decide
+/// where a contour is, absolute, clear field = 1: the folded series and the grid against
+/// `BandLimited::sample` (f32 output, f64 sum), and every contour point against the level
+/// through an independent f64 Fourier sum; C-12, C-16.
+pub const CONTOUR_RESIDUAL_ABS: f64 = 1e-5;
