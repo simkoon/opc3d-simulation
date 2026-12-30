@@ -51,6 +51,38 @@ const TAB_ORDER = [
   "plot-cutline",
 ];
 
+/** 사이드바의 컨트롤. 두 화면이 같다. */
+const SIDEBAR = TAB_ORDER.slice(
+  TAB_ORDER.indexOf("preset-radio-dense_ls"),
+  TAB_ORDER.indexOf("control-diffusion-input") + 1,
+);
+
+/**
+ * 3D 화면의 Tab 순서(02.1-UI-SPEC "Accessibility Contract", 1280 x 720). 묶음은 고른 칸 하나만 Tab을
+ * 받고, 장면 상자 안은 부품 라벨, 표시 토글, 다음 버튼, 시점 버튼의 순서다.
+ */
+const sceneTabOrder = (next: string[]) => [
+  "screen-3d",
+  ...TAB_ORDER.slice(1, TAB_ORDER.indexOf("preset-radio-dense_ls")),
+  ...SIDEBAR,
+  "ladder-machine",
+  "scene",
+  "part-laser",
+  "part-illuminator",
+  "part-reticle",
+  "part-lens",
+  "part-hood",
+  "part-stage",
+  "show-light",
+  ...next,
+  "rotate-left",
+  "rotate-right",
+  "zoom-in",
+  "zoom-out",
+  "view-reset",
+  "view-top",
+];
+
 /** aerial 플롯은 문서 처음에서 이 횟수 안의 Tab으로 닿아야 한다. */
 const AERIAL_WITHIN = 35;
 
@@ -614,4 +646,74 @@ test("(10) 언어는 ko이고 알림 영역은 앱 알림과 포커스된 읽기
       explicit: ["P.sr-only", line],
     });
   }
+});
+
+/** 3D 장면을 열고 첫 도착, 첫 결과, 라벨의 자리잡기까지 기다린다. */
+async function openScene(page: Page, query = "") {
+  await page.goto(`./${query}`);
+  await expect(page.getByTestId("scene")).toHaveAttribute(
+    "data-camera",
+    "idle",
+  );
+  await expect(page.getByTestId("scene")).toHaveAttribute(
+    "data-result-version",
+    /\d/,
+  );
+  await expect(page.getByTestId("part-stage")).toBeVisible();
+}
+
+for (const [query, next] of [
+  ["", []],
+  ["?at=stage", ["next-level"]],
+] as const) {
+  test(`(12) 3D 화면${query}의 Tab 순서가 규격과 같고 포커스가 보인다`, async ({
+    page,
+  }) => {
+    await openScene(page, query);
+    await collect(page, INTERACTIVE);
+    const stops = await tabWalk(page);
+    expect(stops.map((s) => s.id)).toEqual(sceneTabOrder([...next]));
+    expect(withoutFocusMark(stops)).toEqual([]);
+    expect(stops.filter((s) => !s.inViewport).map((s) => s.id)).toEqual([]);
+  });
+}
+
+test("(13) 3D 화면의 모든 버튼과 토글에 접근 가능한 이름이 있다", async ({
+  page,
+}) => {
+  await openScene(page);
+  await expectNames(page);
+  await openScene(page, "?at=pattern&show=resist");
+  await page.getByTestId("section-toggle").click();
+  await expectNames(page);
+});
+
+test("(14) 강제 색에서 장면의 그림은 그대로이고 고른 것은 Highlight 테두리다", async ({
+  page,
+}) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  await openScene(page);
+  const lens = page.getByTestId("part-lens");
+  await lens.click();
+  await expect(lens).toHaveAttribute("aria-current", "true");
+  await expect(
+    page.getByTestId("scene").getByTestId("scene-view").locator("canvas"),
+  ).toHaveCSS("forced-color-adjust", "none");
+  const highlight = await page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement("span"));
+    probe.style.color = "Highlight";
+    const { color } = getComputedStyle(probe);
+    probe.remove();
+    return color;
+  });
+  for (const chosen of ["part-lens", "ladder-machine", "show-light"]) {
+    await expect(page.getByTestId(chosen)).toHaveCSS(
+      "border-top-color",
+      highlight,
+    );
+  }
+  await expect(page.getByTestId("part-hood")).not.toHaveCSS(
+    "border-top-color",
+    highlight,
+  );
 });

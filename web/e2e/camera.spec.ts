@@ -165,9 +165,9 @@ test("(6) 장면에 포커스가 있으면 키로 돌리고 확대한다", async
   await open(page);
   const first = await pose(page);
   const describedBy = await scene(page).getAttribute("aria-describedby");
-  await expect(page.locator(`[id="${describedBy}"]`)).toHaveText(
-    ko["scene.keys"],
-  );
+  // 장면의 요약(scene-summary) 뒤에 조작 키의 안내가 온다.
+  const keys = describedBy?.split(" ").at(-1);
+  await expect(page.locator(`[id="${keys}"]`)).toHaveText(ko["scene.keys"]);
 
   await scene(page).focus();
   await expect(scene(page)).toBeFocused();

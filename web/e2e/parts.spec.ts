@@ -408,3 +408,102 @@ test("(13) 컨트롤에 포커스가 가도 카메라는 그 부품에 있다", 
     "step",
   );
 });
+
+const PATH_SENTENCE =
+  "빛은 ArF 레이저에서 조명계, 레티클, 투영 렌즈, 액침 후드를 지나 웨이퍼에 닿습니다.";
+
+/** 앱의 알림 문단(하나뿐인 live 영역) */
+const announced = (page: Page) => page.locator("p[aria-live='polite']");
+
+test("(14) 장면 상자가 빛의 길과 지금 값을 적은 요약을 가리킨다", async ({
+  page,
+}) => {
+  await open(page);
+  const summary = page.getByTestId("scene-summary");
+  const ids = (await scene(page).getAttribute("aria-describedby"))?.split(" ");
+  expect(ids).toHaveLength(2);
+  await expect(page.locator(`[id="${ids?.[0]}"]`)).toHaveAttribute(
+    "data-testid",
+    "scene-summary",
+  );
+  await expect(page.locator(`[id="${ids?.[1]}"]`)).toHaveText(ko["scene.keys"]);
+  await expect(summary).toHaveText(
+    ko["scene.summary"]({
+      shape: ko["shape.annular"],
+      preset: ko["preset.dense_ls.name"],
+      na: "1.35",
+      f: "0",
+    }),
+  );
+  expect(await summary.textContent()).toContain(PATH_SENTENCE);
+  expect((await summary.textContent())?.startsWith(PATH_SENTENCE)).toBe(true);
+
+  const na = page.getByTestId("control-na-input");
+  await na.fill("1.2");
+  await na.press("Enter");
+  await expect(summary).toContainText("NA 1.20");
+});
+
+test("(15) 카메라가 도착하면 보는 곳과 축척을 알린다", async ({ page }) => {
+  await open(page);
+  // 처음 열 때의 도착은 알리지 않는다.
+  await expect(announced(page)).toHaveText(ko["status.done_sr"]);
+  const moved = (name: string, scale: string) =>
+    ko["scene.moved_sr"]({ name, scale });
+
+  await label(page, "lens").click();
+  await at(page, "lens");
+  await expect(announced(page)).toHaveText(
+    moved(ko["part.lens"], ko["scale.machine"]),
+  );
+
+  // 돌리고 확대하는 것은 알리지 않는다. 처음 시점도 같은 곳이다.
+  await watchAnnounced(page);
+  for (const button of ["rotate-right", "zoom-in", "view-reset"]) {
+    await page.getByTestId(button).click();
+    await idle(page);
+  }
+  await scene(page).focus();
+  await page.keyboard.press("ArrowLeft");
+  await idle(page);
+  expect(await changes(page)).toEqual([]);
+
+  await page.getByTestId("ladder-wafer").click();
+  await at(page, "wafer");
+  await expect(announced(page)).toHaveText(
+    moved(ko["ladder.wafer"], ko["scale.wafer"]),
+  );
+  await page.getByTestId("ladder-machine").click();
+  await at(page, "overview");
+  await expect(announced(page)).toHaveText(
+    moved(ko["scene.overview"], ko["scale.machine"]),
+  );
+  await page.getByTestId("rail-source").click();
+  await at(page, "source");
+  await expect(announced(page)).toHaveText(
+    moved(ko["part.illuminator"], ko["scale.machine"]),
+  );
+
+  // 값을 바꿔 새 결과가 오면 마지막 알림 하나만 남는다.
+  const na = page.getByTestId("control-na-input");
+  await na.fill("1.2");
+  await na.press("Enter");
+  await expect(announced(page)).toHaveText(ko["status.done_sr"]);
+});
+
+/** 지금부터 알림 문단에 새로 들어온 글을 모은다. */
+async function watchAnnounced(page: Page) {
+  await announced(page).evaluate((element) => {
+    const seen: string[] = [];
+    Object.assign(window, { announcements: seen });
+    new MutationObserver(() => seen.push(element.textContent ?? "")).observe(
+      element,
+      { subtree: true, childList: true, characterData: true },
+    );
+  });
+}
+
+const changes = (page: Page) =>
+  page.evaluate(
+    () => (window as unknown as { announcements: string[] }).announcements,
+  );
