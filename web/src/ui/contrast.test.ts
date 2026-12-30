@@ -164,6 +164,17 @@ describe("Phase 2 그림의 짝", () => {
 // Phase 2.1이 더한 그림의 짝.
 const PHASE_2_1_PAIRS: [string, string, string, number][] = [
   ["그래프의 확산 뒤 곡선", "series-before", "page", 3],
+  ["3D 장비 몸체", "scene-body", "page", 3],
+  ["3D 부품의 모서리선", "scene-edge", "page", 3],
+  ["3D 막힌 회절 차수", "scene-edge", "scene-body-dim", 3],
+  ["3D 안쪽 벽 앞의 빛", "beam", "scene-body-dim", 3],
+  ["3D 빛", "beam", "page", 3],
+  ["3D 웨이퍼 원판", "scene-wafer", "page", 3],
+  ["레지스트 윗면", "scene-resist", "scene-substrate", 3],
+  ["레지스트 측벽", "scene-resist-side", "scene-substrate", 3],
+  ["레지스트 단면", "scene-resist-cut", "scene-substrate", 3],
+  ["3D 인쇄 컨투어", "overlay-before", "scene-substrate", 3],
+  ["3D 타깃 점선", "overlay-line", "scene-substrate", 3],
 ];
 
 describe("Phase 2.1 그림의 짝", () => {
@@ -173,6 +184,17 @@ describe("Phase 2.1 그림의 짝", () => {
       expect(contrast(opaque(front), opaque(back))).toBeGreaterThanOrEqual(
         least,
       );
+    },
+  );
+});
+
+// 3D 캔버스 위의 글자는 칩 위에 둔다. 가장 밝은 장면색은 흰색(overlay-line)이다.
+describe("3D 캔버스 위 칩의 글자", () => {
+  it.each(["ink", "ink-secondary"])(
+    "%s는 가장 밝은 장면 위의 칩에서 4.5:1 이상이다",
+    (name) => {
+      const back = over(token("overlay-chip"), opaque("overlay-line"));
+      expect(contrast(opaque(name), back)).toBeGreaterThanOrEqual(4.5);
     },
   );
 });
