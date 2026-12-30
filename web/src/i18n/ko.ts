@@ -19,6 +19,16 @@ export const ko = {
     "3D 장면을 불러오지 못했습니다. 연결을 확인한 뒤 다시 시도하세요.",
   "scene.retry": "3D 장면 다시 불러오기",
   "scene.to_analysis": "2D 분석 보기",
+  "scene.keys":
+    "방향키로 돌리고 +와 −로 확대합니다. Home은 처음 시점, Esc는 장비 전체입니다.",
+  // 시점
+  "camera.group": "시점",
+  "camera.left": "왼쪽으로 돌리기",
+  "camera.right": "오른쪽으로 돌리기",
+  "camera.zoom_in": "확대",
+  "camera.zoom_out": "축소",
+  "camera.reset": "처음 시점",
+  "camera.top": "위에서 보기",
   "webgl.unavailable":
     "이 브라우저에서는 WebGL을 쓸 수 없어 2D 분석으로 열었습니다. 그래픽 가속을 켜거나 다른 브라우저에서 열면 3D 장면을 볼 수 있습니다.",
   // 링크 공유

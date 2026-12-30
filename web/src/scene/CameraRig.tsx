@@ -13,6 +13,7 @@ import {
 } from "react";
 import { Vector3 } from "three";
 import { computeView, ROI_MIN_HALF_WIDTH_NM } from "../render/view";
+import { type CameraCommand, onCamera } from "../state/cameraBus";
 import { type Level, levelOf, type Station } from "../state/viewState";
 import { useSimStore } from "../store/simStore";
 import {
@@ -21,6 +22,7 @@ import {
   approachGoal,
   approachPose,
   arrivalPose,
+  clampAzimuth,
   clampDelta,
   distanceLimits,
   LEVEL_VIEW,
@@ -30,9 +32,12 @@ import {
   POLAR_MIN_DEG,
   type Pose,
   poseToLookAt,
+  ROTATE_STEP_DEG,
   SMOOTH_TIME_S,
   sceneOf,
   stationPose,
+  topPose,
+  ZOOM_STEP,
 } from "./controls";
 
 /**
@@ -58,6 +63,7 @@ export function CameraRig({
   level,
   onLevel,
   onArrive,
+  onBusy,
 }: {
   /** 장면 상자. 도착할 때 시험용 속성을 여기에 적는다. */
   box: RefObject<HTMLDivElement | null>;
@@ -67,6 +73,8 @@ export function CameraRig({
   level: Level;
   onLevel: (level: Level) => void;
   onArrive: (at: Station) => void;
+  /** `at`이 그대로인 채 카메라가 움직이기 시작하거나 끝났다. */
+  onBusy: (busy: boolean) => void;
 }) {
   const controls = useRef<CameraControlsImpl>(null);
   const camera = useThree((s) => s.camera);
@@ -246,6 +254,8 @@ export function CameraRig({
         if (next !== drawn.current) enter(next);
         limit(station);
         show("1", false);
+        // 정거장의 기본 자세에는 렌즈 확대가 없다.
+        c.zoomTo(1, !instant);
         go(poseOf(station), !instant);
         if (instant) finish(station);
         else timer.current = window.setTimeout(settle, MOVE_MS);
@@ -297,6 +307,42 @@ export function CameraRig({
     moveTo(at);
   }, [at, moveTo]);
 
+  // 시점 버튼과 키의 명령. 돌리기와 확대는 전환 없이 바로 적용하고, 처음 시점만 옮겨 간다.
+  const command = useCallback(
+    (next: CameraCommand) => {
+      const c = controls.current;
+      // 장면을 바꾸는 동안에는 받지 않는다.
+      if (!c || swapping.current) return;
+      const station = useSimStore.getState().view.at;
+      if (next.kind === "reset") {
+        onBusy(true);
+        moveTo(station);
+        return;
+      }
+      takeOver();
+      if (next.kind === "rotate") {
+        const azimuth = clampAzimuth(
+          degrees(c.azimuthAngle) + next.azimuthSteps * ROTATE_STEP_DEG,
+        );
+        // 내려다보는 각이 커지면 polar 각은 작아진다.
+        c.rotateTo(
+          radians(azimuth),
+          c.polarAngle - radians(next.lookDownSteps * ROTATE_STEP_DEG),
+          false,
+        );
+      } else if (next.kind === "zoom") {
+        c.dollyTo(c.distance / ZOOM_STEP ** next.steps, false);
+      } else {
+        go(topPose(poseOf(station)), false);
+      }
+      invalidate();
+      readouts();
+    },
+    [go, invalidate, moveTo, onBusy, poseOf, readouts, takeOver],
+  );
+
+  useEffect(() => onCamera(command), [command]);
+
   // 결과의 창이 바뀌면 무늬 단계의 거리를 같은 비율로 옮긴다. 전환은 없고 돌린 각도는 남는다.
   const framed = useRef(halfNm);
   useEffect(() => {
@@ -335,6 +381,7 @@ export function CameraRig({
       reportFrame.current = requestAnimationFrame(() => {
         readouts();
         onArrive(station);
+        onBusy(false);
       });
     }
     if (rested.current) {

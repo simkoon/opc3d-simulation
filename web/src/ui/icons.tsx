@@ -157,3 +157,68 @@ export function Spinner() {
     </LineIcon>
   );
 }
+
+/** 왼쪽으로 돌리기: 세로축 둘레의 타원 호와 왼쪽을 가리키는 끝 */
+export function RotateLeftIcon() {
+  return (
+    <LineIcon className="shrink-0">
+      <path d="M11 6c2 .5 3 1.3 3 2.2C14 9.7 11.3 11 8 11S2 9.7 2 8.2c0-.9 1-1.7 3-2.2" />
+      <path d="M5.5 3.5 2.8 6.3 6 7.5" />
+    </LineIcon>
+  );
+}
+
+export function RotateRightIcon() {
+  return (
+    <LineIcon className="shrink-0">
+      <path d="M5 6c-2 .5-3 1.3-3 2.2C2 9.7 4.7 11 8 11s6-1.3 6-2.8c0-.9-1-1.7-3-2.2" />
+      <path d="M10.5 3.5 13.2 6.3 10 7.5" />
+    </LineIcon>
+  );
+}
+
+function Magnifier({ children }: { children: ReactNode }) {
+  return (
+    <LineIcon className="shrink-0">
+      <circle cx="6.8" cy="6.8" r="4.8" />
+      <path d="M10.4 10.4 14 14" />
+      {children}
+    </LineIcon>
+  );
+}
+
+export function ZoomInIcon() {
+  return (
+    <Magnifier>
+      <path d="M4.6 6.8H9M6.8 4.6V9" />
+    </Magnifier>
+  );
+}
+
+export function ZoomOutIcon() {
+  return (
+    <Magnifier>
+      <path d="M4.6 6.8H9" />
+    </Magnifier>
+  );
+}
+
+/** 처음 시점: 집 */
+export function HomeIcon() {
+  return (
+    <LineIcon className="shrink-0">
+      <path d="M2 7.5 8 2.5l6 5" />
+      <path d="M3.5 7v6.5h9V7" />
+    </LineIcon>
+  );
+}
+
+/** 위에서 보기: 판을 향해 내려오는 화살표 */
+export function TopViewIcon() {
+  return (
+    <LineIcon className="shrink-0">
+      <path d="M8 1.5V8M5.5 5.8 8 8.3l2.5-2.5" />
+      <path d="M2 11.5 8 9.8l6 1.7-6 2.7Z" />
+    </LineIcon>
+  );
+}

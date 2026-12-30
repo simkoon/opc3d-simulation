@@ -1,15 +1,37 @@
 // 3D 화면의 본문(D-26). 장면 상자를 그리고 3D 코드를 지연 청크로 불러온다. 상자의 `data-*`는 e2e가
 // 읽는 계약이다.
 
-import { lazy, Suspense, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  lazy,
+  Suspense,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { t } from "../i18n/t";
+import { type CameraCommand, sendCamera } from "../state/cameraBus";
 import { flushUrl } from "../state/urlSync";
 import { levelOf, type Station } from "../state/viewState";
 import { useSimStore } from "../store/simStore";
+import { focusRing } from "./ParamRow";
 import { SceneBoundary, SceneError, SceneLoading } from "./SceneFallback";
+import { ViewButtons } from "./ViewButtons";
 
 // 3D 코드로 가는 길은 이 동적 import 하나다.
 const load = () => import("../scene/SceneCanvas");
+
+/** 장면 상자의 키가 보내는 카메라 명령. `Escape`는 보는 곳을 바꾸므로 따로 다룬다. */
+const KEY_COMMANDS: Record<string, CameraCommand> = {
+  ArrowLeft: { kind: "rotate", azimuthSteps: -1, lookDownSteps: 0 },
+  ArrowRight: { kind: "rotate", azimuthSteps: 1, lookDownSteps: 0 },
+  ArrowUp: { kind: "rotate", azimuthSteps: 0, lookDownSteps: 1 },
+  ArrowDown: { kind: "rotate", azimuthSteps: 0, lookDownSteps: -1 },
+  "+": { kind: "zoom", steps: 1 },
+  "=": { kind: "zoom", steps: 1 },
+  "-": { kind: "zoom", steps: -1 },
+  Home: { kind: "reset" },
+};
 
 export function SceneScreen() {
   const view = useSimStore((s) => s.view);
@@ -26,12 +48,29 @@ export function SceneScreen() {
     setTarget(view.at);
     setArrived(null);
   }
+  // 보는 곳이 그대로인 채 카메라가 움직이는 중(처음 시점으로 돌아가기)
+  const [busy, setBusy] = useState(false);
+  const keysId = useId();
+
+  // 장면 상자 자신에 포커스가 있을 때만 키를 가져간다. Tab은 건드리지 않고, Ctrl·⌘과 함께 누른
+  // +와 −는 브라우저의 확대·축소다.
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === "Escape") {
+      useSimStore.getState().goTo("overview");
+    } else if (Object.hasOwn(KEY_COMMANDS, event.key)) {
+      sendCamera(KEY_COMMANDS[event.key]);
+    } else return;
+    event.preventDefault();
+  };
 
   const retry = () => {
     load().then(
       () => {
         setScene(() => lazy(load));
         setArrived(null);
+        setBusy(false);
         setAttempt((n) => n + 1);
       },
       () => {
@@ -52,12 +91,16 @@ export function SceneScreen() {
         data-testid="scene"
         role="group"
         aria-label={t("scene.aria")}
+        aria-describedby={keysId}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: 키로 카메라를 다루는 곳이다(02.1-UI-SPEC "Camera and Input").
+        tabIndex={0}
+        onKeyDown={onKeyDown}
         data-level={levelOf(view.at)}
         data-at={view.at}
-        data-camera={arrived === view.at ? "idle" : "moving"}
+        data-camera={arrived === view.at && !busy ? "idle" : "moving"}
         data-show={view.show}
         data-section={view.section ? "1" : "0"}
-        className="h-[clamp(260px,48dvh,480px)] w-full overflow-hidden rounded-lg border border-line bg-page xl:h-[clamp(360px,calc(100dvh-176px),820px)]"
+        className={`relative h-[clamp(260px,48dvh,480px)] w-full overflow-hidden rounded-lg border border-line bg-page xl:h-[clamp(360px,calc(100dvh-176px),820px)] ${focusRing}`}
       >
         <SceneBoundary
           key={attempt}
@@ -66,9 +109,14 @@ export function SceneScreen() {
           }
         >
           <Suspense fallback={<SceneLoading />}>
-            <Scene box={box} onArrive={setArrived} />
+            <Scene box={box} onArrive={setArrived} onBusy={setBusy} />
+            {/* 장면이 올라온 뒤에만 보인다. */}
+            <ViewButtons />
           </Suspense>
         </SceneBoundary>
+        <p id={keysId} className="sr-only">
+          {t("scene.keys")}
+        </p>
       </div>
     </div>
   );
