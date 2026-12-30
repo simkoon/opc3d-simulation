@@ -341,3 +341,130 @@ test("(16) 광원, 차수, 컨투어는 결과 번호와 함께 바뀐다", asyn
     expect([before, after]).toContainEqual(record);
   }
 });
+
+const inScene = (page: Page, id: string) => scene(page).getByTestId(id);
+const state = (page: Page, value: string) =>
+  expect(scene(page)).toHaveAttribute("data-result-state", value);
+
+test("(17) 엔진을 불러오는 동안에는 장비 형상과 그 사실만 있다", async ({
+  page,
+}) => {
+  let arrive = () => {};
+  const held = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  await page.route("**/*.wasm", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto("./");
+  await expect(scene(page)).toHaveAttribute("data-camera", "idle");
+  await state(page, "none");
+  await expect(scene(page)).toContainText(ko["status.loading_engine"]);
+  await expect(scene(page)).toHaveAttribute("data-parts", "6");
+  await expect(scene(page)).not.toHaveAttribute("data-orders", /[1-9]/);
+  await expect(scene(page)).not.toHaveAttribute("data-contour-lines", /[1-9]/);
+  await expect(inScene(page, "result-status")).toHaveCount(0);
+
+  arrive();
+  await state(page, "final");
+  await expect(scene(page)).not.toContainText(ko["status.loading_engine"]);
+});
+
+test("(18) 첫 결과 뒤에는 최종이고 오른쪽 위의 칩이 말한다", async ({
+  page,
+}) => {
+  await open(page);
+  await state(page, "final");
+  const chip = inScene(page, "result-status");
+  await expect(chip).toHaveText(ko["status.final"]);
+  const box = await scene(page).boundingBox();
+  const at = await chip.boundingBox();
+  if (!box || !at) throw new Error("상자가 없다");
+  expect(box.x + box.width - (at.x + at.width)).toBeLessThanOrEqual(18);
+  expect(at.y - box.y).toBeLessThanOrEqual(18);
+});
+
+/** NA 썸을 눌러 왼쪽으로 옮긴다. 누른 채로 돌아온다. */
+async function dragNa(page: Page) {
+  const slider = page.getByTestId("control-na-slider");
+  const thumb = slider.getByRole("slider");
+  await thumb.scrollIntoViewIfNeeded();
+  const track = await slider.boundingBox();
+  const knob = await thumb.boundingBox();
+  if (!track || !knob) throw new Error("NA 슬라이더의 위치를 읽지 못했다");
+  const x = knob.x + knob.width / 2;
+  const y = knob.y + knob.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - track.width * 0.2, y, { steps: 10 });
+}
+
+test("(19) 끄는 동안은 미리보기이고 놓은 값의 답이 오면 최종이다", async ({
+  page,
+}) => {
+  await installHold(page);
+  // 광원점을 줄일 수 있는 패턴이라야 미리보기가 있다.
+  await open(page, "./?p=l_shape");
+  await dragNa(page);
+  await state(page, "preview");
+  await expect(inScene(page, "result-status")).toHaveText(ko["status.preview"]);
+  await hold(page);
+  await page.mouse.up();
+  await release(page);
+  await state(page, "final");
+});
+
+test("(20) 답이 늦으면 이전 결과라고 말하고 번호는 그대로다", async ({
+  page,
+}) => {
+  await installHold(page);
+  await open(page);
+  const before = await version(page);
+  await hold(page);
+  await commit(page, "na", "1.08");
+  await state(page, "computing");
+  await expect(inScene(page, "scene-stale")).toHaveText(ko["scene.stale"]);
+  expect(await version(page)).toBe(before);
+  await release(page);
+  await state(page, "final");
+  await expect(inScene(page, "scene-stale")).toHaveCount(0);
+  expect(await version(page)).toBeGreaterThan(before);
+});
+
+test("(21) 계산되지 않는 값이면 배지를 달고 조리개는 남는다", async ({
+  page,
+}) => {
+  await open(page, "./?v=1&show=resist");
+  const before = await version(page);
+  await commit(page, "na", "2");
+  await state(page, "not-computed");
+  await expect(inScene(page, "badge-not-computed")).toBeVisible();
+  await expect(scene(page)).toHaveAttribute("data-aperture", "1.000");
+  await expect(scene(page)).toHaveAttribute("data-resist-polygons", "0");
+  await expect(scene(page)).toHaveAttribute("data-contour-lines", "0");
+  expect(await version(page)).toBe(before);
+  await commit(page, "na", "1.35");
+  await state(page, "final");
+  await expect(inScene(page, "badge-not-computed")).toHaveCount(0);
+});
+
+test("(22) 콘택 홀의 전면 남음 문장은 열리는 도즈를 말한다", async ({
+  page,
+}) => {
+  await open(page, "./?p=contact_array");
+  const message = inScene(page, "scene-message");
+  await expect(message).toContainText(
+    ko["contour.all_resist"]({ d: "" }).split("도즈를")[0],
+  );
+  const dose = /도즈를 ([\d.]+) 이상/.exec(await message.innerText())?.[1];
+  if (!dose) throw new Error("도즈가 없다");
+  // 웨이퍼의 결과가 보이지 않는 단계에는 없다.
+  await page.getByTestId("ladder-wafer").click();
+  await expect(scene(page)).toHaveAttribute("data-level", "wafer");
+  await expect(message).toHaveCount(0);
+  await page.getByTestId("ladder-machine").click();
+  await expect(scene(page)).toHaveAttribute("data-level", "machine");
+  await redraw(page, () => commit(page, "dose", dose));
+  await expect(message).toHaveCount(0);
+});

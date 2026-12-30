@@ -14,6 +14,7 @@ export const ko = {
   "screen.analysis": "2D 분석",
   "screen.scene_disabled": "이 브라우저에서는 3D 장면을 열 수 없습니다.",
   "scene.aria": "스캐너 3D 장면",
+  "scene.stale": "이전 결과",
   "scene.loading": "3D 장면을 불러오는 중…",
   "scene.load_failed":
     "3D 장면을 불러오지 못했습니다. 연결을 확인한 뒤 다시 시도하세요.",
