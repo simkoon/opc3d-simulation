@@ -14,6 +14,41 @@ export function waferToScene(
   return [xNm / unitNm, hNm / unitNm, -yNm / unitNm];
 }
 
+/** 정사각 창: 중심과 반폭(웨이퍼 nm). `render/view.ts`의 `View`와 같은 모양이다. */
+export interface SquareWindow {
+  cx: number;
+  cy: number;
+  halfWidth: number;
+}
+
+/**
+ * 웨이퍼의 점을 창의 텍스처 좌표로. (-x, -y) 끝이 (0, 0)이고 (+x, +y) 끝이 (1, 1)이다. 창을 덮는
+ * 평면(`PlaneGeometry`)의 UV와 그 위 텍스처의 `offset`·`repeat`가 따르는 규칙이다. v 0이 -y라 코어의
+ * 행 순서(C-03)와 같다.
+ */
+export function windowUv(
+  xNm: number,
+  yNm: number,
+  { cx, cy, halfWidth }: SquareWindow,
+): [number, number] {
+  const side = 2 * halfWidth;
+  return [(xNm - cx) / side + 0.5, (yNm - cy) / side + 0.5];
+}
+
+/**
+ * 텍스처 좌표가 놓이는 장면의 점. 창의 중심이 원점이고 높이는 0이다. XY에 만든 평면을 x축으로 -90도
+ * 돌린 것과 같다(`waferToScene`).
+ */
+export function uvToScene(
+  u: number,
+  v: number,
+  { halfWidth }: SquareWindow,
+  unitNm: number,
+): [number, number, number] {
+  const side = 2 * halfWidth;
+  return waferToScene((u - 0.5) * side, (v - 0.5) * side, 0, unitNm);
+}
+
 /** 겹쳐 그리는 층의 높이 오프셋(nm). 위에 있는 것이 아래를 가린다. */
 export const LAYER = { map: 0, target: 1, contour: 2 } as const;
 

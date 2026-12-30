@@ -154,8 +154,7 @@ describe("L 형상의 실제 계산 결과로 본 방향", () => {
       ];
       const outside = flipped.filter((q) => !inside(q, target));
       expect(outside.length).toBeGreaterThan(0);
-      for (const q of outside)
-        expect(texel(...q), `바탕 ${q}`).toEqual(ground);
+      for (const q of outside) expect(texel(...q), `바탕 ${q}`).toEqual(ground);
     }
   });
 
