@@ -376,3 +376,28 @@ test("(17) high에서도 윤곽의 수와 호의 수는 같다", async ({ page }
   expect(images + dots).toBe(orders);
   await expect(scene(page)).toHaveAttribute("data-order-arcs", "2");
 });
+
+/** 이어진 스펙트럼일 때만 어두운 바탕을 깐다. 밀집 선으로 돌아가면 없다. */
+async function expectSpectrumBacking(page: Page) {
+  await expect(scene(page)).toHaveAttribute("data-spectrum", "1");
+  await expect(scene(page)).toHaveAttribute("data-spectrum-backing", "1");
+  await page.getByTestId("preset-radio-dense_ls").click();
+  await expect(scene(page)).toHaveAttribute("data-spectrum", "0");
+  await expect(scene(page)).not.toHaveAttribute("data-spectrum-backing");
+}
+
+test("(18) low에서 고립 선의 스펙트럼 밑에는 어두운 바탕이 있다", async ({
+  page,
+}) => {
+  await open(page, "./?p=iso_line");
+  await expect(scene(page)).toHaveAttribute("data-tier", "low");
+  await expectSpectrumBacking(page);
+});
+
+test("(19) high에서도 같은 바탕이다", async ({ page }) => {
+  await pretendHardwareGpu(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page, "./?p=iso_line");
+  await expect(scene(page)).toHaveAttribute("data-tier", "high");
+  await expectSpectrumBacking(page);
+});

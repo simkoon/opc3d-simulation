@@ -186,6 +186,8 @@ const PHASE_2_1_PAIRS: [string, string, string, number][] = [
   // 명도가 한 단계 낮다.
   ["3D 마스크의 크롬과 석영", "scene-chrome", "scene-quartz", 3],
   ["3D 크롬과 잘린 면", "scene-cut", "scene-chrome", 1.5],
+  // 이어진 스펙트럼은 어두운 바탕 원판 위에 빛의 색 한 가지의 농담이다(D-42 L8).
+  ["3D 스펙트럼의 빛과 바탕", "beam", "scene-base", 3],
 ];
 
 describe("Phase 2.1 그림의 짝", () => {
