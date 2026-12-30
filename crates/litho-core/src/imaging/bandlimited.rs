@@ -1,8 +1,11 @@
-//! 대역 제한 영상 객체. see docs/CONVENTIONS.md C-04, C-10, C-13
+//! 대역 제한 영상 객체. see docs/CONVENTIONS.md C-04, C-10, C-13, C-16
 //!
 //! 계산 격자의 표본으로 정방향 스펙트럼을 한 번만 만들고, 표시 격자 업샘플과
 //! 임의의 점의 값을 그 스펙트럼에서 계산한다. 픽셀 중심 표본(C-04)을 따르고
 //! 짝수 격자의 Nyquist 지수는 버린다(C-10).
+//!
+//! 레지스트의 확산(C-16)은 계수에 가우시안을 곱한 새 객체다. 한 줄([`Folded`])과
+//! 직사각형 격자의 값은 고정된 축의 합을 먼저 접어 f64로 읽는다.
 //!
 //! 타일 전체의 극값은 표시 격자의 표본에서 후보를 고른 뒤 같은 스펙트럼의
 //! 삼각합을 직접 평가해 다듬는다. 다듬기의 길이 단위는 표시 픽셀이고 원점은
@@ -11,7 +14,7 @@
 //! 최댓값은 부호를 뒤집어 같은 절차를 쓴다.
 
 use super::fft2::Fft2;
-use crate::error::Axis;
+use crate::error::{Axis, LithoError, ParamField};
 use rustfft::num_complex::{Complex32, Complex64};
 use std::ops::Range;
 
@@ -405,7 +408,119 @@ fn offset(k: i64, n: usize) -> f64 {
     k as f64 * (1.0 / n as f64 - 1.0)
 }
 
+/// 영상의 한 줄을 고정된 축의 합까지 접은 1차원 급수.
+/// `value(t) = Re Σ_{m=0}^{h} d_m · exp(2πi·m·t/L)`이고 `t`는 타일 중심에서 잰 nm다.
+/// [`BandLimited::folded`]가 만든다.
+#[derive(Clone, Debug)]
+pub struct Folded {
+    /// `d_m`. `m > 0`은 `±m` 두 지수를 합친 값이고 픽셀 중심 위상(C-04)을 이미
+    /// 되돌렸다.
+    d: Vec<Complex64>,
+    /// 지수 1의 각주파수 `2π/L`(rad/nm).
+    k: f64,
+}
+
+impl Folded {
+    /// 줄 위의 점 `t_nm`의 값.
+    pub fn value(&self, t_nm: f64) -> f64 {
+        self.value_and_slope(t_nm).0
+    }
+
+    /// 줄 위의 점 `t_nm`의 값과 줄 방향 기울기(1/nm).
+    pub fn value_and_slope(&self, t_nm: f64) -> (f64, f64) {
+        let step = Complex64::from_polar(1.0, self.k * t_nm);
+        let mut turn = Complex64::new(1.0, 0.0);
+        let (mut value, mut slope) = (0.0, 0.0);
+        for (m, d) in self.d.iter().enumerate() {
+            let term = d * turn;
+            value += term.re;
+            slope -= m as f64 * term.im;
+            turn *= step;
+        }
+        (value, self.k * slope)
+    }
+}
+
+/// [`Folded`]를 여러 줄에 걸쳐 만드는 데 드는, 줄의 위치와 무관한 부분.
+struct Fold {
+    /// 줄을 따라가는 지수의 최댓값.
+    along: i64,
+    /// 고정된 축의 지수의 최댓값.
+    across: i64,
+    /// 고정된 축의 타일 길이(nm).
+    across_nm: f64,
+    /// 줄을 따라가는 축의 타일 길이(nm).
+    along_nm: f64,
+    /// 픽셀 중심 위상(C-04)을 되돌린 계수, row-major
+    /// `[m + along][q + across]`. `m`은 줄 방향, `q`는 고정 축의 지수다.
+    b: Vec<Complex64>,
+}
+
+impl Fold {
+    fn new(band: &BandLimited, lx_nm: f64, ly_nm: f64, along: Axis) -> Self {
+        let (hx, hy) = band.half_band();
+        let horizontal = along == Axis::X;
+        let ((h_along, n_along, along_nm), (h_across, n_across, across_nm)) = if horizontal {
+            ((hx, band.nx, lx_nm), (hy, band.ny, ly_nm))
+        } else {
+            ((hy, band.ny, ly_nm), (hx, band.nx, lx_nm))
+        };
+        let mut b = Vec::with_capacity(((2 * h_along + 1) * (2 * h_across + 1)) as usize);
+        for m in -h_along..=h_along {
+            for q in -h_across..=h_across {
+                let v = if horizontal {
+                    band.coefficient(m, q)
+                } else {
+                    band.coefficient(q, m)
+                };
+                let back = phase(0.0, offset(m, n_along) + offset(q, n_across));
+                b.push(
+                    Complex64::new(f64::from(v.re), f64::from(v.im))
+                        * Complex64::from_polar(1.0, back),
+                );
+            }
+        }
+        Self {
+            along: h_along,
+            across: h_across,
+            across_nm,
+            along_nm,
+            b,
+        }
+    }
+
+    /// 고정 축의 좌표가 `position_nm`인 줄. `Re S_{-m}·e^{-imu} = Re S̄_{-m}·e^{imu}`라
+    /// `d_m = S_m + S̄_{-m}`이면 `m ≥ 0`만 남는다. 영상의 대칭성을 가정하지 않는다.
+    fn at(&self, position_nm: f64) -> Folded {
+        let turns: Vec<Complex64> = (-self.across..=self.across)
+            .map(|q| {
+                Complex64::from_polar(1.0, phase(q as f64 * position_nm / self.across_nm, 0.0))
+            })
+            .collect();
+        let sums: Vec<Complex64> = self
+            .b
+            .chunks_exact(turns.len())
+            .map(|row| row.iter().zip(&turns).map(|(b, t)| b * t).sum())
+            .collect();
+        let h = self.along as usize;
+        let d = (0..=h)
+            .map(|m| {
+                if m == 0 {
+                    sums[h]
+                } else {
+                    sums[h + m] + sums[h - m].conj()
+                }
+            })
+            .collect();
+        Folded {
+            d,
+            k: std::f64::consts::TAU / self.along_nm,
+        }
+    }
+}
+
 /// 한 영상의 대역 제한 보간. 스펙트럼은 [`BandLimited::new`]에서 한 번 만든다.
+#[derive(Clone, Debug, PartialEq)]
 pub struct BandLimited {
     nx: usize,
     ny: usize,
@@ -585,6 +700,89 @@ impl BandLimited {
             }
         }
         sum as f32
+    }
+
+    /// 가우시안 확산(C-16). 대역 안 계수 `(kx, ky)`에
+    /// `exp(−2π²σ²((kx/lx)² + (ky/ly)²))`를 곱한 새 영상이다. 주기 대역 제한
+    /// 영상에서는 표준편차 `sigma_nm`의 가우시안과의 합성곱이 정확히 이것이다.
+    /// `sigma_nm == 0`이면 곱하지 않고 복사본을 돌려준다.
+    ///
+    /// # Errors
+    ///
+    /// `sigma_nm`이 NaN이나 무한대면 [`LithoError::NotFinite`], 음수면
+    /// [`LithoError::OutOfRange`]다.
+    pub fn gaussian_blurred(
+        &self,
+        lx_nm: f64,
+        ly_nm: f64,
+        sigma_nm: f64,
+    ) -> Result<BandLimited, LithoError> {
+        let field = ParamField::Diffusion;
+        if !sigma_nm.is_finite() {
+            return Err(LithoError::NotFinite { field });
+        }
+        if sigma_nm < 0.0 {
+            return Err(LithoError::OutOfRange {
+                field,
+                value: sigma_nm,
+                min: 0.0,
+                max: f64::MAX,
+            });
+        }
+        let mut out = self.clone();
+        if sigma_nm == 0.0 {
+            return Ok(out);
+        }
+        let exponent = -2.0 * (std::f64::consts::PI * sigma_nm).powi(2);
+        let (hx, hy) = self.half_band();
+        let (nx, ny) = (self.nx as i64, self.ny as i64);
+        for ky in -hy..=hy {
+            for kx in -hx..=hx {
+                let f2 = (kx as f64 / lx_nm).powi(2) + (ky as f64 / ly_nm).powi(2);
+                // The mean stays as it is for any length, also one whose square overflows.
+                let factor = if f2 == 0.0 {
+                    1.0
+                } else {
+                    (exponent * f2).exp() as f32
+                };
+                let at = (ky.rem_euclid(ny) * nx + kx.rem_euclid(nx)) as usize;
+                out.c[at] *= factor;
+            }
+        }
+        Ok(out)
+    }
+
+    /// `along` 방향으로 뻗고 다른 좌표가 `position_nm`인 줄의 1차원 급수. 값의 위상
+    /// 규약은 [`sample`](Self::sample)과 같고 합은 f64다.
+    pub fn folded(&self, lx_nm: f64, ly_nm: f64, along: Axis, position_nm: f64) -> Folded {
+        Fold::new(self, lx_nm, ly_nm, along).at(position_nm)
+    }
+
+    /// 직사각형 격자 `xs` x `ys`(타일 중심에서 잰 nm)의 보간값, row-major
+    /// `[j * xs.len() + i]`. 행마다 ky를 접고 열마다 kx를 더하는 분리형 합이다.
+    pub fn grid_values(&self, lx_nm: f64, ly_nm: f64, xs: &[f64], ys: &[f64]) -> Vec<f64> {
+        let fold = Fold::new(self, lx_nm, ly_nm, Axis::X);
+        // `exp(2πi·m·x/lx)` of every column, row-major `[i][m]`.
+        let terms = fold.along as usize + 1;
+        let turns: Vec<Complex64> = xs
+            .iter()
+            .flat_map(|&x| {
+                (0..terms)
+                    .map(move |m| Complex64::from_polar(1.0, phase(m as f64 * x / lx_nm, 0.0)))
+            })
+            .collect();
+        let mut values = Vec::with_capacity(xs.len() * ys.len());
+        for &y in ys {
+            let row = fold.at(y);
+            values.extend(turns.chunks_exact(terms).map(|column| {
+                row.d
+                    .iter()
+                    .zip(column)
+                    .map(|(d, t)| d.re * t.re - d.im * t.im)
+                    .sum::<f64>()
+            }));
+        }
+        values
     }
 
     /// 주기 `r`의 배수가 아닌 `axis`(0 = x) 지수의 계수가 대역 안 전체에서

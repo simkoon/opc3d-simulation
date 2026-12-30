@@ -19,7 +19,7 @@ pub use grid::{
     MAX_GRID_N, MAX_ROW_N, MIN_ISOLATED_TILE_NM, PERIODIC_TILE_TARGET_NM, TileKind, smooth_ceil,
 };
 pub use imaging::{
-    BandLimited, CellImage, Extrema, KernelBank, MAX_SOCS_PAD_N, SocsError, abbe_aerial,
+    BandLimited, CellImage, Extrema, Folded, KernelBank, MAX_SOCS_PAD_N, SocsError, abbe_aerial,
     abbe_isolated, abbe_unit_cell, fft2_forward, fft2_inverse, fourier_upsample,
     sample_bandlimited, sample_phase, socs_aerial,
 };

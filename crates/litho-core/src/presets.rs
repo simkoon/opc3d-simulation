@@ -719,6 +719,8 @@ fn value_of(s: &Scenario, spec: &ControlSpec) -> f64 {
         ParamField::PoleAngle => s.optics.pole_angle,
         ParamField::Defocus => s.optics.defocus,
         ParamField::Dose => s.optics.dose,
+        // A scenario has no diffusion length yet and no control asks for one.
+        ParamField::Diffusion => None,
     };
     given.unwrap_or(spec.default)
 }

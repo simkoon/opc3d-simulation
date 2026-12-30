@@ -27,6 +27,8 @@ pub enum ParamField {
     Defocus,
     /// Relative exposure dose.
     Dose,
+    /// Diffusion length of the resist (C-16).
+    Diffusion,
 }
 
 /// Grid axis.

@@ -134,7 +134,7 @@
 | `PREVIEW_ABS` | 5.0 * 1.2 / 255.0 | 콘택 최대 1.93e-2(피치 414 CD 311, 환형 0/0.95, 디포커스 200, `preview_vs_final_contact`), 라인 엔드·L 최대 1.64e-2(L 90, 환형 0/0.95, 디포커스 200, `preview_vs_final_2d`) | 미리보기 영상 대 같은 시나리오의 최종 영상, 표시 영상 전체. 0~1.2를 256색으로 칠하는 눈금의 다섯 칸(약 2.35e-2)이다. 실측의 배수가 아니라 미리보기에 준 한도라서, 넘는 조건은 넓히지 않고 `optics/source.rs`의 미리보기 점 수를 늘려 맞춘다. L 90(원형 0.95, 디포커스 200)이 144점에서 2.44e-2로 넘어 192점으로 늘렸다. 시험하는 것은 210개 조건이고 그 사이는 재지 않았다 |
 | `STATS_EXTREMA_ABS` | 1e-5 | 오라클 대비 최대 1.12e-6(접점 배열 피치 622, CD 522, `stats_extrema.oracle_error_max`), 전수 다듬기 대비 거친 스캔점 164개 모두 0(`preset_scan.pruned_vs_exhaustive_max`) | 보고한 `stats.min`/`stats.max` 대 조밀 재표본 오라클의 절대 차, clear field = 1, 오라클 시나리오 15개(C-13). 같은 값이 거친 스캔점에서 운영 경로 대 전수 다듬기 비교의 허용이기도 하다. 화면에 보이는 소수 넷째 자리 단위 1e-4의 10분의 1이고 f32 대 f64 상한 1e-5와 같다. 상수는 바꾸지 않았고, 지금은 두 실측 가운데 큰 쪽의 약 9배다 |
 | `THRESHOLD_ANCHOR_ABS` | 1e-4 | 영상 평균 0.313144와 임계값의 차 4.4e-5, `(최대+최소)/2`와 평균의 차 4.0e-9 | D-34: 상수를 소수 4자리로 적어서 생기는 차이(4.4e-5 안팎)를 덮는다. 기본 광학의 밀집 L/S 120/60에서 잰다(`resist_threshold_anchor_*`, C-14). 실측의 약 2.3배이고, 넘으면 넓히지 않는다 |
-| `DIFFUSION_ATTENUATION_REL` | 1e-6 | 최대 7.4e-8 미만을 기대, 잰 값은 `resist_diffusion_attenuation_rel` | 확산 뒤 2광속 진폭 대 `b·exp(−2π²σ²/Λ²)`의 상대 차. 계수마다 곱하는 인자를 f32로 내리는 것이 약 6e-8이다(C-16) |
+| `DIFFUSION_ATTENUATION_REL` | 1e-6 | 최대 1.7e-7(`resist_diffusion_attenuation_rel`) | 확산 뒤 2광속 진폭 대 `b·exp(−2π²σ²/Λ²)`의 상대 차. 계수마다 곱하는 인자를 f32로 내리는 것이 약 6e-8이다(C-16) |
 | `CONTOUR_RESIDUAL_ABS` | 1e-5 | 잰 값은 `resist_contour_residual` | 같은 대역 제한 영상을 다른 방법으로 읽은 값의 차(clear field = 1): 접은 급수와 격자 값 대 `BandLimited::sample`, 컨투어 점 대 독립 f64 푸리에 합. f32 대 f64 상한 1e-5와 같다(C-16, C-17) |
 
 #### 구적 시험점
@@ -199,6 +199,14 @@
 - 코드 위치: `optics/orders.rs`(`pupil_data`), `mask/spectrum.rs`(`cell_coefficient`, `mask_transform`), `optics/pupil.rs`(`pupil_contains`), 화면은 `web/src/ui/PupilView.tsx`.
 - 테스트(`tests/optics.rs`의 `orders` 모듈): `pass_fractions_follow_the_overlap_of_two_discs_c15`(원 두 개의 겹침 넓이로 구한 닫힌 식과 `QUADRATURE_ABS` 안), 음성 대조 `a_rule_on_the_order_centre_fails_the_same_check_c15`, `orders_without_light_are_left_out_c15`, `the_zero_order_passes_whole_and_dark_orders_get_zero_c15`, `contact_dipoles_swap_the_two_axes_c15`, `the_source_outline_is_the_continuous_region_c15`, `patterns_that_do_not_repeat_give_a_spectrum_c15`, `the_spectrum_matches_the_mask_coefficients_c15`, `a_preview_counts_the_points_it_solved_c15`.
 
+### C-16 레지스트 모델: 확산과 임계
+
+- **확산:** 확산 길이 σ는 가우시안의 표준편차(nm)다. 영상의 대역 제한 계수(C-13)에 `exp(−2π²σ²((kx/Lx)² + (ky/Ly)²))`를 곱한다. 주기 대역 제한 영상에서는 이것이 가우시안과의 정확한 합성곱이다. 평균(0차)은 그대로다. σ = 0은 곱하지 않으므로 영상이 비트까지 그대로다.
+- **임계:** 포지티브 레지스트다. 확산 뒤 세기가 임계선 `임계값 ÷ 도즈`(C-14) **이하**인 곳에 레지스트가 남고, 넘는 곳은 없어진다.
+- **한계:** 확산은 원래 노광 후 굽기에서 산 잠상에 일어나는데 여기서는 세기에 가우시안을 씌운 근사다. 깊이 방향, 현상, 쓰러짐은 모델에 없다. 고립 패턴의 영상은 잘라낸 타일이라(C-10) 흐림이 타일 가장자리를 감아 돌지만 ±600 nm 창에는 닿지 않는다.
+- 코드 위치: `imaging/bandlimited.rs`(`gaussian_blurred`, `folded`, `grid_values`).
+- 테스트(`tests/resist.rs`): `diffusion_of_zero_length_leaves_every_bit`, `diffusion_attenuates_a_cosine_by_the_gaussian_factor_c16`, `diffusion_folded_line_reads_what_a_point_reads_c13`, `diffusion_grid_values_read_what_points_read`, `diffusion_rejects_a_length_that_is_negative_or_not_finite`.
+
 ## 불일치 처리 순서
 
 값이 어긋나면 다음 순서로 믿는다(D-17).
@@ -244,7 +252,7 @@ Abbe 경로의 통과 기준은 해석해이고, OPC Studio 골든과의 차이�
 - **통계 극값의 정확도(C-13)는 다른 광학에서 일부만 확인했다.** 테스트가 매번 확인하는 것은 오라클 시나리오 15개 가운데 기본 광학이 아닌 셋(쿼사 둘, 원형 하나)뿐이고, `preset_scan`의 전수 다듬기 비교는 치수만 바꾼다. 그 밖에는 운영 경로를 전수 다듬기와 한 번 견준 값이고 후보를 건너뛰는 영향만 본다. 차가 밀집 L/S와 고립 라인의 무작위 조건 23854개에서는 모두 0이었고, 라인 엔드와 L 형상의 무작위 광학 1500개씩에서는 1e-5를 넘는 조건이 라인 엔드 1개(9.3e-5), L 5개(최대 1.3e-4)였다. 콘택 어레이의 극값은 다른 광학에서 재지 않았다.
 - **색 범위를 넘는 광학이 있다.** 기본 광학 밖에서는 강도가 상한 1.2를 넘을 수 있다. 접점 배열 세 치수의 144점에서 본 최댓값은 1.80이었다(`preset_scan.other_optics_max`, 통과 기준 없음, 전 범위의 최댓값이 아니다). 화면은 넘는 것을 범례, 통계, 그래프에 알린다.
 - **미리보기는 최종과 다르다.** 시험한 210개 조건에서 가장 큰 차는 1.93e-2다(C-12 `PREVIEW_ABS`). 그 사이의 조건은 재지 않았다.
-- **모델에 없는 것.** 벡터 결상과 편광, 두꺼운 마스크, 레지스트, 렌즈 수차.
+- **모델에 없는 것.** 벡터 결상과 편광, 두꺼운 마스크, 레지스트의 현상과 깊이 방향(C-16의 확산과 임계 근사만 있다), 렌즈 수차.
 
 ## 가정
 
