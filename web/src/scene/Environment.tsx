@@ -1,6 +1,7 @@
 // 장비 단계의 빛: 방향광 하나, 코드로 만든 방을 한 번 구운 환경 반사, 바닥의 접촉 그림자(D-30,
 // 02.1-UI-SPEC "재질과 조명"). 낮은 화질에서는 환경과 그림자 대신 반구광 하나다(D-33, D-41). 내려받는
-// 파일이 없다. 환경은 배경으로 그리지 않는다. 장비 단계에서만 마운트한다.
+// 파일이 없다. 환경은 배경으로 그리지 않는다. `Environment`는 장비 단계에서만 마운트한다. 웨이퍼와 노광
+// 필드 단계는 높은 화질에서 `RoomReflection`만 쓴다(D-42 L3).
 
 import { useFrame, useThree } from "@react-three/fiber";
 import { memo, useEffect, useMemo, useRef } from "react";
@@ -186,7 +187,14 @@ function ContactShadow({ color }: { color: string }) {
 }
 
 /** 코드로 만든 방을 한 번 구워 장면의 환경으로 둔다. 벗어나면 버린다. */
-function RoomReflection() {
+export function RoomReflection({
+  pitch = 0,
+  yaw = ENVIRONMENT_YAW,
+}: {
+  /** 방을 x축, y축으로 돌리는 각(rad). 밝은 판이 그 카메라의 거울 방향에 오게 한다. */
+  pitch?: number;
+  yaw?: number;
+}) {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
   const invalidate = useThree((s) => s.invalidate);
@@ -199,7 +207,7 @@ function RoomReflection() {
     });
     scene.environment = target.texture;
     scene.environmentIntensity = ENVIRONMENT_INTENSITY;
-    scene.environmentRotation.set(0, ENVIRONMENT_YAW, 0);
+    scene.environmentRotation.set(pitch, yaw, 0);
     room.dispose();
     generator.dispose();
     invalidate();
@@ -209,7 +217,7 @@ function RoomReflection() {
       scene.environmentRotation.set(0, 0, 0);
       target.dispose();
     };
-  }, [gl, scene, invalidate]);
+  }, [gl, scene, invalidate, pitch, yaw]);
 
   return null;
 }

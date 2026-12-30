@@ -64,7 +64,12 @@ import { ResistPlan } from "../results/ResistPlan";
 import { ResultFrame } from "../results/ResultFrame";
 import { SourceDisc } from "../results/SourceDisc";
 import type { TierSettings } from "../tier";
-import { GLASS_OPACITY, type SceneColors, WATER_OPACITY } from "../tokens";
+import {
+  GLASS_OPACITY,
+  type SceneColors,
+  WAFER_LOOK,
+  WATER_OPACITY,
+} from "../tokens";
 import type { SceneResult } from "../useResult";
 
 /** 면이 모서리선 뒤로 조금 물러난다. 겹치는 선이 깜빡이지 않는다. */
@@ -109,7 +114,12 @@ function materials(colors: SceneColors, reflective: boolean) {
       opacity: WATER_OPACITY,
       ...clear,
     }),
-    wafer: solid(colors["scene-wafer"], 0.9, 0.15),
+    // 웨이퍼 단계와 같은 값(D-42 L3)
+    wafer: new MeshStandardMaterial({
+      color: colors["scene-wafer"],
+      ...WAFER_LOOK[reflective ? "high" : "low"],
+      ...BEHIND_LINES,
+    }),
   };
   const edge = new LineBasicMaterial({
     color: colors["scene-edge"],
@@ -430,6 +440,24 @@ export function MachineLevel({
     [colors, settings.cylinderSegments],
   );
   useEffect(() => () => floor.dispose(), [floor]);
+
+  // 시험용. 웨이퍼의 모습과, 어두운 웨이퍼의 둘레를 긋는 `stage`의 모서리선을 올리는가.
+  useEffect(() => {
+    const element = box.current;
+    element?.setAttribute(
+      "data-wafer-look",
+      settings.environment ? "mirror" : "flat",
+    );
+    return () => element?.removeAttribute("data-wafer-look");
+  }, [box, settings.environment]);
+  useEffect(() => {
+    const element = box.current;
+    const rim = scene.parts.find((p) => p.id === "stage")?.edges;
+    if (rim && rim.getAttribute("position").count > 0) {
+      element?.setAttribute("data-wafer-rim", "1");
+    }
+    return () => element?.removeAttribute("data-wafer-rim");
+  }, [box, scene]);
 
   // 첫 프레임이 그려진 다음에 부품 수를 적는다(시험용).
   const written = useRef(false);

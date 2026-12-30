@@ -2,6 +2,8 @@
 // `--color-scene-*`와 몇 개의 기존 토큰에만 있고, 장면은 실행 때 CSS 변수로 읽는다.
 // 이 파일은 three를 가져오지 않고 document를 직접 만지지 않는다.
 
+import type { Tier } from "./tier";
+
 /** 장면이 읽는 토큰의 이름(`--color-` 뒤) */
 export const SCENE_COLOR_NAMES = [
   "scene-body",
@@ -45,6 +47,20 @@ export function readSceneColors(style: {
     }),
   ) as SceneColors;
 }
+
+/**
+ * 웨이퍼의 재질(D-42 L3). 장비, 웨이퍼, 노광 필드 단계가 이 값 하나를 쓴다. `high`는 환경을 비추는
+ * 거울 같은 실리콘이고, `low`는 환경이 없어 금속이 검게 죽으므로 비금속의 평면이다. 색은 두 단계 모두
+ * `scene-wafer`다. 반사의 세기는 값을 두지 않는다. three는 `scene.environment`를 쓰는 재질에
+ * `material.envMapIntensity`가 아니라 `scene.environmentIntensity`를 넣는다(`Environment.tsx`의 값).
+ */
+export const WAFER_LOOK: Record<
+  Tier,
+  { metalness: number; roughness: number }
+> = {
+  high: { metalness: 1, roughness: 0.1 },
+  low: { metalness: 0, roughness: 0.6 },
+};
 
 /** 렌즈 알과 레티클 유리 */
 export const GLASS_OPACITY = 0.28;

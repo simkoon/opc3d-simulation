@@ -170,6 +170,8 @@ test("(6) low에서 세 단계의 웨이퍼는 평면 색이고 둘레의 선이
 });
 
 test("(7) 웨이퍼 단계의 노광 필드 수는 그대로다", async ({ page }) => {
-  await open(page, "./?at=wafer");
+  // 웨이퍼 단계는 결과를 그리지 않아 `open`의 기다림(결과와 부품 라벨)을 쓰지 않는다.
+  await page.goto("./?at=wafer");
+  await at(page, "wafer");
   await expect(scene(page)).toHaveAttribute("data-fields", "63");
 });

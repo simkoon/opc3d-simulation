@@ -1,11 +1,12 @@
 // 웨이퍼와 노광 필드 단계(1 = 10 mm). 두 단계는 같은 장면이고 카메라만 다르다(D-31). 노치가 있는 지름
 // 300 mm 원판, 원 안에 온전히 드는 노광 필드의 격자(예시 배치), 강조한 가운데 필드, 그 안의 무늬 자리
-// 표시, 치수선. 웨이퍼의 +y는 장면의 -z다(coords.ts).
+// 표시, 치수선. 웨이퍼의 +y는 장면의 -z다(coords.ts). 원판은 장비 단계와 같은 어두운 실리콘이고 둘레를
+// `scene-edge` 선이 긋는다(D-42 L3).
 
 import { Line } from "@react-three/drei";
 import { type ThreeEvent, useThree } from "@react-three/fiber";
 import { type RefObject, useEffect, useMemo } from "react";
-import { Shape } from "three";
+import { Shape, Vector2 } from "three";
 import type { Station } from "../../state/viewState";
 import { useSimStore } from "../../store/simStore";
 import { LEVEL_VIEW } from "../controls";
@@ -17,9 +18,11 @@ import {
   PATTERN_MARK_MM,
   WAFER_DIAMETER_MM,
 } from "../dimensions";
-import { fieldGrid } from "../fields";
+import { RoomReflection } from "../Environment";
+import { fieldGrid, waferOutline } from "../fields";
 import type { Anchor } from "../LabelProjector";
-import type { SceneColors } from "../tokens";
+import type { TierSettings } from "../tier";
+import { type SceneColors, WAFER_LOOK } from "../tokens";
 
 /** mm를 장면 단위로 */
 const units = (mm: number) => (mm * 1e6) / LEVEL_VIEW.wafer.unitNm;
@@ -28,7 +31,22 @@ const RADIUS = units(WAFER_DIAMETER_MM) / 2;
 /** 원판의 두께(장면 단위). 그림에만 쓰는 값이다. */
 const THICKNESS = 0.2;
 /** 원판 면 위에 겹치는 것의 높이(장면 단위). z-fighting을 막고, 위의 것이 아래를 가린다. */
-const LIFT = { grid: 0.02, center: 0.03, mark: 0.04, dimension: 0.05 } as const;
+const LIFT = {
+  rim: 0.02,
+  grid: 0.02,
+  center: 0.03,
+  mark: 0.04,
+  dimension: 0.05,
+} as const;
+/**
+ * 방을 돌리는 각(rad). 이 단계의 카메라(위에서 55~65도)에서 밝은 판 하나가 원판의 왼쪽 위에 비쳐
+ * 거울로 읽힌다. 장비 단계의 각으로는 판이 거울 방향에 없어 원판이 고르게 어둡다.
+ */
+const REFLECTION = { pitch: 0.2, yaw: 1.8 };
+/** 둘레의 원호를 나누는 수 */
+const RIM_SEGMENTS = 128;
+/** 원판의 둘레(장면 단위의 XY). 원판의 모양과 가장자리 선이 같은 점을 쓴다. */
+const OUTLINE = waferOutline(RADIUS, units(NOTCH_DRAW_MM), RIM_SEGMENTS);
 /** 누른 곳과 뗀 곳이 이보다 멀면 누름이 아니라 끌기다(px). */
 const CLICK_SLOP_PX = 6;
 
@@ -88,31 +106,32 @@ export const WAFER_ANCHORS: readonly Anchor[] = [
   FIELD_WIDTH_DIMENSION,
 ].map((d) => ({ id: d.id, position: labelPoint(d) }));
 
-/** 아래쪽(-y)에 V 홈이 있는 원. XY에 그려 x축으로 -90도 돌린다. */
+/** XY에 그려 x축으로 -90도 돌린다. 마지막 점은 첫 점과 같아 뺀다. */
 function waferShape(): Shape {
-  const depth = units(NOTCH_DRAW_MM);
-  // 홈의 반폭은 깊이와 같다(직각 홈).
-  const half = depth / RADIUS;
-  const shape = new Shape();
-  shape.absarc(0, 0, RADIUS, -Math.PI / 2 + half, (3 * Math.PI) / 2 - half);
-  shape.lineTo(0, -(RADIUS - depth));
-  shape.closePath();
-  return shape;
+  return new Shape(OUTLINE.slice(0, -1).map(([x, y]) => new Vector2(x, y)));
 }
 
-const EXTRUDE = { depth: THICKNESS, bevelEnabled: false, curveSegments: 128 };
+const EXTRUDE = { depth: THICKNESS, bevelEnabled: false };
 
 export function WaferLevel({
   colors,
+  settings,
   box,
 }: {
   colors: SceneColors;
+  /** 화질 단계의 값. 환경 반사와 웨이퍼의 재질만 정한다. */
+  settings: TierSettings;
   /** 장면 상자. 시험용 속성을 적는다. */
   box: RefObject<HTMLDivElement | null>;
 }) {
   const at = useSimStore((s) => s.view.at);
   const canvas = useThree((s) => s.gl.domElement);
   const shape = useMemo(waferShape, []);
+  const rim = useMemo(
+    () => OUTLINE.map(([x, y]): Point => [x, LIFT.rim, -y]),
+    [],
+  );
+  const look = WAFER_LOOK[settings.environment ? "high" : "low"];
   const fields = useMemo(() => fieldGrid(WAFER_DIAMETER_MM, FIELD_MM), []);
   const grid = useMemo(
     () =>
@@ -135,6 +154,21 @@ export function WaferLevel({
     element?.setAttribute("data-fields", String(fields.length));
     return () => element?.removeAttribute("data-fields");
   }, [box, fields]);
+
+  // 시험용. 웨이퍼의 모습과, 둘레의 선을 올리는가.
+  useEffect(() => {
+    const element = box.current;
+    element?.setAttribute(
+      "data-wafer-look",
+      settings.environment ? "mirror" : "flat",
+    );
+    return () => element?.removeAttribute("data-wafer-look");
+  }, [box, settings.environment]);
+  useEffect(() => {
+    const element = box.current;
+    if (rim.length > 0) element?.setAttribute("data-wafer-rim", "1");
+    return () => element?.removeAttribute("data-wafer-rim");
+  }, [box, rim]);
 
   // 누르는 면이 사라지면 pointerout이 오지 않는다. 정거장이 바뀌면 포인터 모양을 되돌린다.
   // biome-ignore lint/correctness/useExhaustiveDependencies: at이 바뀔 때마다 되돌린다.
@@ -174,16 +208,13 @@ export function WaferLevel({
 
   return (
     <group>
-      {/* 윗면이 y = 0이다. 거울 같은 값(metalness 0.9, roughness 0.15)은 비칠 환경이 있어야 한다. 방향광
-          하나로는 원판이 검게 죽어, 환경을 굽기 전까지 낮춘 값을 쓴다(02.1-UI-SPEC "재질과 조명"). */}
+      {/* 윗면이 y = 0이다. 거울 같은 값은 비칠 환경이 있어야 해서, 환경이 없는 낮은 화질은 비금속이다. */}
       <mesh position={[0, -THICKNESS, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <extrudeGeometry args={[shape, EXTRUDE]} />
-        <meshStandardMaterial
-          color={colors["scene-wafer"]}
-          metalness={0.35}
-          roughness={0.35}
-        />
+        <meshStandardMaterial color={colors["scene-wafer"]} {...look} />
       </mesh>
+      {/* 가장자리 선. 조명도 환경도 쓰지 않아 두 화질 단계에서 같다. */}
+      <Line points={rim} color={colors["scene-edge"]} lineWidth={1.5} />
       <Line points={grid} segments color={colors["scene-edge"]} lineWidth={1} />
       <Line points={center} segments color={colors.ink} lineWidth={1} />
 
@@ -215,6 +246,7 @@ export function WaferLevel({
 
       {/* 왼쪽 위 앞 */}
       <directionalLight position={[-20, 40, 30]} intensity={2.5} />
+      {settings.environment && <RoomReflection {...REFLECTION} />}
     </group>
   );
 }

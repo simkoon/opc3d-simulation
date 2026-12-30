@@ -23,7 +23,7 @@ const SCENE_TOKENS: Record<string, string> = {
   "scene-edge": "#97a4ba",
   "scene-glass": "#a9cbe0",
   "scene-water": "#4fa8c4",
-  "scene-wafer": "#161c26",
+  "scene-wafer": "#2a3344",
   "scene-substrate": "#2a313d",
   "scene-resist": "#d99a6b",
   "scene-resist-side": "#b07a54",
