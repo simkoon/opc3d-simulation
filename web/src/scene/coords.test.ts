@@ -1,6 +1,13 @@
 import { Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { fitRect, LAYER, UNIT_NM, waferToScene } from "./coords";
+import {
+  fitRect,
+  LAYER,
+  UNIT_NM,
+  uvToScene,
+  waferToScene,
+  windowUv,
+} from "./coords";
 
 // 웨이퍼 좌표를 장면 좌표로 옮기는 규칙(SCN-02). 2D의 위쪽(+y)이 3D의 뒤쪽(-z)이다.
 
@@ -19,6 +26,33 @@ describe("waferToScene", () => {
     expect(turned.x).toBeCloseTo(x, 12);
     expect(turned.y).toBeCloseTo(y, 12);
     expect(turned.z).toBeCloseTo(z, 12);
+  });
+});
+
+describe("창의 점, 텍스처 좌표, 장면 좌표", () => {
+  // 중심이 원점이 아닌 창. 중심을 빼는 것을 잊으면 걸린다.
+  const window = { cx: 100, cy: -50, halfWidth: 600 };
+
+  it("창의 -x, -y 끝이 (0, 0)이고 +x, +y 끝이 (1, 1)이다", () => {
+    expect(windowUv(-500, -650, window)).toEqual([0, 0]);
+    expect(windowUv(700, 550, window)).toEqual([1, 1]);
+    expect(windowUv(100, -50, window)).toEqual([0.5, 0.5]);
+    expect(windowUv(-500, 550, window)).toEqual([0, 1]);
+  });
+
+  it("uvToScene은 창의 중심을 원점에 둔 waferToScene과 같은 점이다", () => {
+    for (const [x, y] of [
+      [-500, -650],
+      [700, 550],
+      [130, 42],
+      [-260, 310],
+      [555, -333],
+    ]) {
+      const [u, v] = windowUv(x, y, window);
+      const got = uvToScene(u, v, window, 100);
+      const want = waferToScene(x - window.cx, y - window.cy, 0, 100);
+      for (let i = 0; i < 3; i++) expect(got[i]).toBeCloseTo(want[i], 9);
+    }
   });
 });
 
