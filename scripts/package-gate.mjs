@@ -38,11 +38,14 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const packagePath = resolve(root, "web/package.json");
 const lockPath = resolve(root, "web/package-lock.json");
 
-// 저장소 주소가 github.com의 그 저장소인지 본다. 이름이 일부로만 겹치는 주소는 받지 않는다.
+// 저장소 주소가 github.com의 그 저장소인지 본다. 호스트는 github.com과 정확히 같아야 하고,
+// 이름이 일부로만 겹치는 주소는 받지 않는다. 게시자가 스스로 적는 값이라 출처의 증명은 아니다.
 function isRepository(repository, expected) {
   const url = typeof repository === "string" ? repository : repository?.url;
   if (typeof url !== "string") return false;
-  const match = url.match(/github\.com[/:]([^/]+\/[^/#]+?)(?:\.git)?\/?$/);
+  const match = url.match(
+    /^(?:git\+)?(?:(?:https?|git|ssh):\/\/(?:git@)?|git@)github\.com[/:]([^/]+\/[^/#]+?)(?:\.git)?\/?$/i,
+  );
   return match !== null && match[1].toLowerCase() === expected.toLowerCase();
 }
 
@@ -197,6 +200,27 @@ function selfTest() {
         repository: { url: "git+https://github.com/other-owner/repo.git" },
       },
       "repository:",
+    ],
+    [
+      "이름이 겹치는 다른 호스트",
+      {
+        ...good,
+        repository: { url: "https://evilgithub.com/owner/repo" },
+      },
+      "repository:",
+    ],
+    [
+      "경로에 github.com을 넣은 다른 호스트",
+      {
+        ...good,
+        repository: { url: "https://evil.example/github.com/owner/repo" },
+      },
+      "repository:",
+    ],
+    [
+      "ssh 꼴의 같은 저장소",
+      { ...good, repository: "git+ssh://git@github.com/owner/repo.git" },
+      null,
     ],
     ["integrity 없음", { ...good, dist: {} }, "integrity:"],
   ];
