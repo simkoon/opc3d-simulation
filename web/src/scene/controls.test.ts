@@ -95,6 +95,16 @@ describe("정거장 자세", () => {
     expect(pose.lookDownDeg).toBe(28);
   });
 
+  it("좁은 화면에서는 처음 시점만 화면 비만큼 물러선다", () => {
+    const wide = stationPose("overview", ROI);
+    expect(stationPose("overview", ROI, 1.7).distance).toBe(wide.distance);
+    expect(stationPose("overview", ROI, 0.8).distance).toBeCloseTo(
+      wide.distance / 0.8,
+      9,
+    );
+    expect(stationPose("lens", ROI, 0.8)).toEqual(stationPose("lens", ROI));
+  });
+
   it("부품 정거장은 그 부품의 중심을 더 가까이에서 본다", () => {
     const overview = stationPose("overview", ROI);
     const parts = {
