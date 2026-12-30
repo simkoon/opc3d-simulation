@@ -248,6 +248,8 @@ interface Drawn {
   orders: number | null;
   sourceArcs: number | null;
   spectrum: number | null;
+  /** 스펙트럼 밑에 어두운 바탕을 깔았는가(1). 차수를 그리면 null */
+  spectrumBacking: number | null;
   /** 퓨필 면에 광원의 윤곽을 그린 차수와 기호를 남긴 차수의 수. 이어진 스펙트럼이면 0 */
   orderImages: number | null;
   orderDots: number | null;
@@ -277,6 +279,7 @@ const DRAWN_ATTRIBUTES = [
   "data-orders",
   "data-source-arcs",
   "data-spectrum",
+  "data-spectrum-backing",
   "data-order-images",
   "data-order-dots",
   "data-order-arcs",
@@ -306,6 +309,7 @@ function writeDrawn(
           drawn.orders,
           drawn.sourceArcs,
           drawn.spectrum,
+          drawn.spectrumBacking,
           drawn.orderImages,
           drawn.orderDots,
           drawn.orderArcs,
@@ -444,6 +448,7 @@ function useDrawn(
             : null,
       sourceArcs: optics?.source.length ?? null,
       spectrum: content ? Number(content.kind === "continuous") : null,
+      spectrumBacking: content?.kind === "continuous" ? 1 : null,
       orderImages: content ? (marks?.images.length ?? 0) : null,
       orderDots: content ? (marks?.dots.length ?? 0) : null,
       orderArcs: marks?.images.length ? (optics?.source.length ?? null) : null,

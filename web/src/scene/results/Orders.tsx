@@ -22,7 +22,6 @@ import {
   CircleGeometry,
   Color,
   CylinderGeometry,
-  type DataTexture,
   DoubleSide,
   InstancedMesh,
   LineBasicMaterial,
@@ -79,7 +78,7 @@ const RING_INNER = 0.62;
 const INNER_DOT = 0.34;
 /** 기호는 조리개 날(반투명) 뒤에 그려야 날에 덮이지 않는다. 날은 깊이를 쓰지 않는다. */
 const SYMBOL_ORDER = 10;
-/** 스펙트럼 원판이 조리개 면보다 위에 서는 높이 */
+/** 스펙트럼 원판이 조리개 면보다 위에 서고 바탕이 아래에 서는 높이 */
 const LIFT = 0.002;
 /** 빛이 가로축에만 있는 스펙트럼의 띠의 높이(장면 단위) */
 const BAND = 0.06;
@@ -95,7 +94,19 @@ const CAPACITY = { solid: 2 * MAX_ORDERS, other: MAX_ORDERS };
  */
 const OUTLINE_VERTICES = 6 * 160 * MAX_ORDERS;
 
-// 윤곽의 구역은 퓨필 면에서 중심까지의 거리다. orders.ts의 `pupilZone`과 같은 식이다.
+// 윤곽과 스펙트럼의 구역은 퓨필 면에서 중심까지의 거리다. orders.ts의 `pupilZone`과 같은 식이다.
+const ZONE = `
+uniform float aperture;
+uniform float barrel;
+varying vec2 vPupil;
+
+float pupilZone() {
+  float r = length(vPupil);
+  if (r > barrel) discard;
+  return r <= aperture ? 1.0 : ${DIM_ZONE_OPACITY.toFixed(2)};
+}
+`;
+
 const OUTLINE_VERTEX = `
 uniform vec2 center;
 varying vec2 vPupil;
@@ -108,16 +119,37 @@ void main() {
 
 const OUTLINE_FRAGMENT = `
 uniform vec3 color;
-uniform float aperture;
-uniform float barrel;
 uniform float opacity;
+${ZONE}
+void main() {
+  gl_FragColor = vec4(color, opacity * pupilZone());
+  #include <colorspace_fragment>
+}
+`;
+
+// 스펙트럼 면의 형상은 퓨필 중심이 원점이라 `position.xz`가 중심에서의 차다.
+const SPECTRUM_VERTEX = `
+uniform vec2 uvOffset;
+uniform vec2 uvRepeat;
+varying vec2 vSample;
 varying vec2 vPupil;
 
 void main() {
-  float r = length(vPupil);
-  if (r > barrel) discard;
-  float zone = r <= aperture ? 1.0 : ${DIM_ZONE_OPACITY.toFixed(2)};
-  gl_FragColor = vec4(color, opacity * zone);
+  vSample = uvOffset + uv * uvRepeat;
+  vPupil = position.xz;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+// 색은 텍스처의 RGB(빛의 색 한 가지)이고 크기는 알파다. 알파를 키우거나 감마를 주지 않는다(T-02.1-75).
+const SPECTRUM_FRAGMENT = `
+uniform sampler2D spectrum;
+uniform float opacity;
+varying vec2 vSample;
+${ZONE}
+void main() {
+  vec4 value = texture2D(spectrum, vSample);
+  gl_FragColor = vec4(value.rgb, value.a * opacity * pupilZone());
   #include <colorspace_fragment>
 }
 `;
@@ -367,7 +399,10 @@ function Lines({
   ));
 }
 
-/** 퓨필 면의 스펙트럼과 레티클에서 조리개까지의 옅은 원뿔. 선은 긋지 않는다. */
+/**
+ * 퓨필 면의 스펙트럼과 레티클에서 조리개까지의 옅은 원뿔. 선은 긋지 않는다. 회색 경통 안에서 보이도록
+ * 어두운 바탕(`scene-base`) 위에 빛의 색의 농담으로 그린다(D-42 L8). 조리개 밖은 흐리다.
+ */
 function Spectrum({
   content,
   na,
@@ -384,6 +419,8 @@ function Spectrum({
   const { nx, ny, step } = content;
   const k = apertureMaxRadius / naMax;
   const line = ny === 1;
+  // 차수와 같은 한계이고 경통의 안쪽보다 크지 않다.
+  const disc = Math.min(ORDER_LIMIT * k, barrelInnerRadius);
 
   const texture = useMemo(
     () => makeDataTexture(new Uint8Array(nx * ny * 4), nx, ny),
@@ -391,14 +428,36 @@ function Spectrum({
   );
   useEffect(() => () => texture.dispose(), [texture]);
 
+  // 스펙트럼과 바탕이 함께 쓰는 형상
   const plane = useMemo(() => {
-    const radius = ORDER_LIMIT * k;
     const geometry = line
-      ? new PlaneGeometry(2 * radius, BAND)
-      : new CircleGeometry(radius, 64);
+      ? new PlaneGeometry(2 * disc, BAND)
+      : new CircleGeometry(disc, 64);
     return geometry.rotateX(-Math.PI / 2);
-  }, [k, line]);
+  }, [disc, line]);
   useEffect(() => () => plane.dispose(), [plane]);
+
+  const material = useMemo(
+    () =>
+      new ShaderMaterial({
+        uniforms: {
+          spectrum: { value: texture },
+          uvOffset: { value: new Vector2(0, 0) },
+          uvRepeat: { value: new Vector2(1, 1) },
+          aperture: { value: apertureMaxRadius },
+          barrel: { value: barrelInnerRadius },
+          opacity: { value: 1 },
+        },
+        vertexShader: SPECTRUM_VERTEX,
+        fragmentShader: SPECTRUM_FRAGMENT,
+        transparent: true,
+        depthWrite: false,
+        side: DoubleSide,
+        toneMapped: false,
+      }),
+    [texture],
+  );
+  useEffect(() => () => material.dispose(), [material]);
 
   const cone = useMemo(
     () =>
@@ -414,46 +473,63 @@ function Spectrum({
   );
   useEffect(() => () => cone.dispose(), [cone]);
 
+  const radius = (apertureMaxRadius * na) / naMax;
   const invalidate = useThree((s) => s.invalidate);
   useLayoutEffect(() => {
-    const hex = new Color(colors["scene-edge"]).getHex();
+    const hex = new Color(colors.beam).getHex();
     (texture.image.data as Uint8Array).set(
       spectrumBytes(content, [hex >> 16, (hex >> 8) & 255, hex & 255]),
     );
-    // 면의 u, v가 방향 사인 -ORDER_LIMIT ~ ORDER_LIMIT에 걸친다. 표본 전체는 nx * step이다.
+    texture.needsUpdate = true;
+    // 면의 u, v가 방향 사인 -edge ~ edge에 걸친다(edge는 면의 끝). 표본 전체는 nx * step이다.
+    const edge = disc / k;
     const across = (count: number): [number, number] => {
-      const span = (2 * ORDER_LIMIT) / (step * count);
+      const span = (2 * edge) / (step * count);
       return [0.5 - span / 2, span];
     };
     const [u, width] = across(nx);
     const [v, height] = line ? [0, 1] : across(ny);
-    (texture as DataTexture).offset.set(u, v);
-    texture.repeat.set(width, height);
-    texture.needsUpdate = true;
+    material.uniforms.uvOffset.value.set(u, v);
+    material.uniforms.uvRepeat.value.set(width, height);
     invalidate();
-  }, [texture, content, colors, nx, ny, step, line, invalidate]);
+  }, [
+    texture,
+    material,
+    content,
+    colors,
+    nx,
+    ny,
+    step,
+    line,
+    disc,
+    k,
+    invalidate,
+  ]);
+  useLayoutEffect(() => {
+    material.uniforms.aperture.value = radius;
+    material.uniforms.opacity.value = dimmed ? NOT_COMPUTED_OPACITY : 1;
+    invalidate();
+  }, [material, radius, dimmed, invalidate]);
 
-  const radius = (apertureMaxRadius * na) / naMax;
+  const [x, y, z] = apertureCenter;
   return (
     <group>
-      <mesh
-        geometry={plane}
-        position={[
-          apertureCenter[0],
-          apertureCenter[1] + LIFT,
-          apertureCenter[2],
-        ]}
-        dispose={null}
-      >
+      {/* 바탕은 조리개 날 바로 아래라 날이 그 위에 그려져 NA의 자리가 남는다. */}
+      <mesh geometry={plane} position={[x, y - LIFT, z]} dispose={null}>
         <meshBasicMaterial
-          map={texture}
-          opacity={dimmed ? NOT_COMPUTED_OPACITY : 1}
-          transparent
-          depthWrite={false}
+          color={colors["scene-base"]}
           side={DoubleSide}
           toneMapped={false}
         />
       </mesh>
+      {/* 스펙트럼은 날에 덮이지 않게 윤곽과 같은 차례로 뒤에 그린다. */}
+      <mesh
+        geometry={plane}
+        material={material}
+        position={[x, y + LIFT, z]}
+        renderOrder={SYMBOL_ORDER}
+        dispose={null}
+      />
       <mesh geometry={cone} scale={[radius, 1, radius]} dispose={null}>
         <meshBasicMaterial
           color={colors.beam}
