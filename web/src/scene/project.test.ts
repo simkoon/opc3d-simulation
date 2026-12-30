@@ -1,0 +1,44 @@
+import { PerspectiveCamera, Vector3 } from "three";
+import { describe, expect, it } from "vitest";
+import { projectPoint } from "./project";
+
+const W = 800;
+const H = 500;
+
+/** (0, 0, 10)에서 원점을 보는 카메라 */
+function camera() {
+  const c = new PerspectiveCamera(35, W / H, 0.1, 100);
+  c.position.set(0, 0, 10);
+  c.lookAt(0, 0, 0);
+  c.updateMatrixWorld();
+  return c;
+}
+
+const project = (x: number, y: number, z: number) =>
+  projectPoint(new Vector3(x, y, z), camera(), W, H);
+
+describe("projectPoint", () => {
+  it("카메라가 보는 점은 상자의 가운데다", () => {
+    const p = project(0, 0, 0);
+    expect(p.visible).toBe(true);
+    expect(p.x).toBeCloseTo(W / 2, 6);
+    expect(p.y).toBeCloseTo(H / 2, 6);
+  });
+
+  it("오른쪽의 점은 x가 크고 위의 점은 y가 작다(CSS 좌표)", () => {
+    expect(project(1, 0, 0).x).toBeGreaterThan(W / 2);
+    expect(project(0, 1, 0).y).toBeLessThan(H / 2);
+  });
+
+  it("카메라 뒤의 점은 보이지 않는다", () => {
+    expect(project(0, 0, 20).visible).toBe(false);
+  });
+
+  it("넘긴 임시 벡터를 쓰고 점은 바꾸지 않는다", () => {
+    const point = new Vector3(1, 2, 3);
+    const scratch = new Vector3();
+    projectPoint(point, camera(), W, H, scratch);
+    expect(point.toArray()).toEqual([1, 2, 3]);
+    expect(scratch.lengthSq()).toBeGreaterThan(0);
+  });
+});
