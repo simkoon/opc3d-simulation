@@ -1,6 +1,6 @@
 import { PerspectiveCamera, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { clearOf, projectPoint } from "./project";
+import { clampCenter, clearOf, projectPoint } from "./project";
 
 const W = 800;
 const H = 500;
@@ -56,5 +56,13 @@ describe("clearOf", () => {
     // 아래 끝 48 + 4 + 높이의 절반 10
     expect(clearOf(100, 30, size, badge)).toBe(62);
     expect(clearOf(240, 50, size, badge)).toBe(62);
+  });
+});
+
+describe("clampCenter", () => {
+  it("상자 안의 가운데는 그대로 두고 밖이면 가장자리에서 여유만큼 안으로 당긴다", () => {
+    expect(clampCenter(200, 100, 400)).toBe(200);
+    expect(clampCenter(390, 100, 400)).toBe(346);
+    expect(clampCenter(10, 100, 400)).toBe(54);
   });
 });

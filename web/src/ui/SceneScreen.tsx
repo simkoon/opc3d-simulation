@@ -19,6 +19,7 @@ import { focusRing } from "./ParamRow";
 import { ScaleBadge } from "./ScaleBadge";
 import { ScaleLadder } from "./ScaleLadder";
 import { SceneBoundary, SceneError, SceneLoading } from "./SceneFallback";
+import { SceneNotes } from "./SceneNotes";
 import { ViewButtons } from "./ViewButtons";
 import { useWheelHint, WheelHint } from "./WheelHint";
 
@@ -141,6 +142,7 @@ export function SceneScreen() {
           {t("scene.keys")}
         </p>
       </div>
+      <SceneNotes />
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
 import { Vector3 } from "three";
 import { getLabels, onLabels } from "../state/labels";
-import { clearOf, projectPoint } from "./project";
+import { clampCenter, clearOf, projectPoint } from "./project";
 
 export interface Anchor {
   id: string;
@@ -48,12 +48,14 @@ export function LabelProjector({ anchors }: { anchors: readonly Anchor[] }) {
         element.style.visibility = "hidden";
         continue;
       }
+      // 좁은 상자에서 글자가 옆으로 잘리지 않게 한다.
+      const x = clampCenter(at.x, element.offsetWidth, size.width);
       const avoid = element.parentElement?.querySelector<HTMLElement>(
         "[data-avoid-labels]",
       );
       const y = avoid
         ? clearOf(
-            at.x,
+            x,
             at.y,
             { width: element.offsetWidth, height: element.offsetHeight },
             {
@@ -64,7 +66,7 @@ export function LabelProjector({ anchors }: { anchors: readonly Anchor[] }) {
             },
           )
         : at.y;
-      element.style.transform = `translate3d(${at.x}px, ${y}px, 0) translate(-50%, -50%)`;
+      element.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
       element.style.visibility = "visible";
     }
   });

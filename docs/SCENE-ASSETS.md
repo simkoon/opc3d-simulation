@@ -12,9 +12,9 @@
 | 조명계 | 이 저장소의 코드로 만든 형상 (`web/src/scene/parts.ts`): 앞을 연 상자, 거울, 광원 원판의 고리, 렌즈 알 둘 | 노광 장치의 일반 구성(광원, 조명계, 레티클 스테이지, 투영 광학, 후드, 웨이퍼 스테이지). USPTO 특허 검색 요약, 확인 수준 낮음 | 자체 코드 | 조명 광학의 실제 요소와 수는 그리지 않는다 |
 | 레티클 스테이지 | 이 저장소의 코드로 만든 형상 (`web/src/scene/parts.ts`): 뒤와 양옆의 틀, 받침, 유리판 | 레티클은 6인치 정사각 기판(152.4 mm), 스캐너는 4배 축소. [Wikipedia "Stepper"](https://en.wikipedia.org/wiki/Stepper). 기판 규격이 SEMI P1이라는 것은 확인하지 않았다 | 자체 코드 | 판의 크기만 실제 값이다. 스테이지의 모양은 예시다 |
 | 투영 렌즈 | 이 저장소의 코드로 만든 형상 (`web/src/scene/parts.ts`): 앞을 160° 연 경통, 렌즈 알 일곱 | 물 액침, 실용 NA 1.35. [Wikipedia "Immersion lithography"](https://en.wikipedia.org/wiki/Immersion_lithography) | 자체 코드 | 실제 hyper-NA 액침 투영계는 거울을 섞은 반사-굴절형이 흔하다(확인하지 않은 일반 지식). 직선 광축의 렌즈 일곱 장은 개념도다 |
-| 액침 후드 | 이 저장소의 코드로 만든 형상 (`web/src/scene/parts.ts`): 뒤쪽 절반의 고리와 물 | 끝 렌즈와 웨이퍼 사이를 물(193 nm에서 n ≈ 1.44)로 채운다. [Wikipedia "Immersion lithography"](https://en.wikipedia.org/wiki/Immersion_lithography) | 자체 코드 | 물의 공급과 회수 구조는 그리지 않는다. 물의 모양과 크기는 예시다 |
+| 액침 후드 | 이 저장소의 코드로 만든 형상 (`web/src/scene/parts.ts`): 뒤쪽 절반의 두 단 고리와 물 | 끝 렌즈와 웨이퍼 사이를 물(193 nm에서 n ≈ 1.44)로 채운다. [Wikipedia "Immersion lithography"](https://en.wikipedia.org/wiki/Immersion_lithography) | 자체 코드 | 물의 공급과 회수 구조는 그리지 않는다. 물의 모양과 크기는 예시다 |
 | 웨이퍼 스테이지 | 이 저장소의 코드로 만든 형상 (`web/src/scene/parts.ts`): 레일, 블록, 거울 막대, 척, 원판 | 웨이퍼 지름 300 mm. [Wikipedia "Wafer (electronics)"](https://en.wikipedia.org/wiki/Wafer_(electronics)), SEMI M1 | 자체 코드 | 원판의 지름만 실제 값이다. 장비 단계에서는 노치를 그리지 않는다 |
-| 받침 뼈대 | 이 저장소의 코드로 만든 형상 (`web/src/scene/parts.ts`): 뒤의 기둥, 부품의 팔, 레이저의 다리 | 없음(부품이 뜨지 않게 받치는 그림) | 자체 코드 | 실제 장비의 프레임, 방진, 덮개를 그리지 않는다 |
+| 받침 뼈대 | 이 저장소의 코드로 만든 형상 (`web/src/scene/parts.ts`): 뒤의 기둥, 부품의 팔, 레이저를 받치는 장과 다리 | 없음(부품이 뜨지 않게 받치는 그림) | 자체 코드 | 실제 장비의 프레임, 방진, 덮개를 그리지 않는다 |
 
 ## 환경 반사
 

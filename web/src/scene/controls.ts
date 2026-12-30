@@ -140,7 +140,7 @@ export function stationPose(
   switch (at) {
     case "overview":
       return {
-        target: [-0.42, 0.83, 0],
+        target: [-0.43, 0.81, 0],
         azimuthDeg: -20,
         lookDownDeg: 28,
         distance: 2.7 * Math.max(1, OVERVIEW_ASPECT / aspect),
@@ -152,7 +152,7 @@ export function stationPose(
     case "reticle":
       return partPose("reticle", -20, 32, 1.5);
     case "lens":
-      return partPose("lens", -15, 14, 1.9);
+      return partPose("lens", -15, 14, 1.6);
     case "hood":
       return partPose("hood", -20, 14, 0.8);
     case "stage":

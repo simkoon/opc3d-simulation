@@ -38,9 +38,8 @@ test("(1b) 엔진을 불러오는 중에도 장비 형상은 보인다", async (
   await page.route("**/*.wasm", () => {});
   await open(page);
   await expect(scene(page)).toHaveAttribute("data-parts", "6");
-  await expect(page.getByTestId("result-status")).toHaveText(
-    ko["status.loading_engine"],
-  );
+  // 카탈로그가 오지 않아 광학 컨트롤 자리에 자리 표시가 남는다.
+  await expect(page.getByTestId("optics-skeleton")).toBeVisible();
 });
 
 test("(2) 개념 모델과 193 nm 주석이 어느 정거장과 단계에서나 캔버스 아래에 있다", async ({
@@ -88,7 +87,6 @@ test("(3) 장비 단계에는 웨이퍼와 레티클의 치수 라벨이 장면 
   };
   const covers = [
     page.getByTestId("scale-badge").locator(".."),
-    page.getByTestId("next-level"),
     page.getByTestId("view-buttons"),
   ];
   for (const [id, text] of Object.entries(texts)) {

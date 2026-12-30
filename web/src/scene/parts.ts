@@ -69,18 +69,22 @@ const FULL: Arc = { start: 0, length: 2 * Math.PI };
 
 // 높이. 아래에서 위로 쌓는다.
 const WAFER_TOP = 0.18;
-const HOOD_Y = { bottom: 0.195, top: 0.255 };
-const TAPER_TOP = 0.44;
+const HOOD_Y = { bottom: 0.19, top: 0.245 };
+/** 경통의 끝. 후드와 사이를 띄워 위에서 내려다봐도 후드와 물이 보인다. */
+const NOSE_Y = 0.29;
+/** 물의 윗면. 끝 렌즈 알의 아랫면에 닿는다. */
+const WATER_TOP = 0.282;
+const TAPER_TOP = 0.47;
 const BARREL_TOP = 0.91;
 const LENS_TOP = 0.955;
-const PLATE_TOP = 1.037;
+const PLATE_TOP = 1.015;
 /** 빛이 꺾이는 높이. 레이저의 출구와 같다. */
 const BEAM_HEIGHT = 1.365;
 
 const LENS_RADIUS = PARTS.lens.radius ?? 0.24;
 const NOSE_RADIUS = 0.075;
 const HOOD_RADIUS = PARTS.hood.radius ?? 0.1;
-const WATER_RADIUS = 0.055;
+const WATER_RADIUS = 0.058;
 const WAFER_RADIUS = metres(WAFER_DIAMETER_MM) / 2;
 const PLATE = metres(RETICLE_SIDE_MM);
 const TUBE_RADIUS = 0.04;
@@ -94,7 +98,7 @@ export const apertureCenter: Point3 = [0, 0.625, 0];
 /** 조리개가 가장 클 때의 반지름 */
 export const apertureMaxRadius = 0.19;
 /** 광원 원판의 자리 */
-export const sourceCenter: Point3 = [0, 1.305, 0];
+export const sourceCenter: Point3 = [0, 1.325, 0];
 export const sourceRadius = 0.085;
 export const reticlePatternRect: PatternRect = {
   center: [0, PLATE_TOP + 0.001, 0],
@@ -110,7 +114,7 @@ export const beamPath: readonly Point3[] = [
   [0, BEAM_HEIGHT, 0],
   [0, PLATE_TOP, 0],
   apertureCenter,
-  [0, HOOD_Y.top, 0],
+  [0, NOSE_Y, 0],
   [0, WAFER_TOP, 0],
 ];
 
@@ -292,8 +296,8 @@ function laser(segments: number): PartGeometry {
   // 앞면의 방열 홈
   const slats = [-2, -1, 0, 1, 2].map((i) =>
     box(
-      [LASER_W * 0.72, 0.022, 0.012],
-      [LASER_X - LASER_W * 0.04, LASER_Y + i * 0.056, front + 0.006],
+      [LASER_W * 0.72, 0.016, 0.012],
+      [LASER_X - LASER_W * 0.04, LASER_Y + i * 0.038, front + 0.006],
     ),
   );
   // 빛이 나가는 목
@@ -409,8 +413,8 @@ function illuminator(segments: number): PartGeometry {
     segments,
   );
   const lenses = [
-    { y: 1.237, r: 0.1 },
-    { y: 1.163, r: 0.115 },
+    { y: 1.263, r: 0.095 },
+    { y: 1.195, r: 0.11 },
   ];
   return assemble(
     "illuminator",
@@ -425,24 +429,24 @@ function illuminator(segments: number): PartGeometry {
 
 function reticle(): PartGeometry {
   const [w, , d] = PARTS.reticle.size;
-  const railW = 0.085;
+  const railW = 0.066;
   // 뒤와 양옆만 있는 틀. 앞은 열려 있다.
   const rails = [
-    box([railW, 0.045, d], [-(w - railW) / 2, 0.997, 0]),
-    box([railW, 0.045, d], [(w - railW) / 2, 0.997, 0]),
-    box([w - 2 * railW, 0.045, 0.08], [0, 0.997, -d / 2 + 0.04]),
+    box([railW, 0.045, d], [-(w - railW) / 2, 0.975, 0]),
+    box([railW, 0.045, d], [(w - railW) / 2, 0.975, 0]),
+    box([w - 2 * railW, 0.045, 0.08], [0, 0.975, -d / 2 + 0.04]),
   ];
   // 판을 잡는 받침. 판의 윗면보다 낮아 판을 가리지 않는다.
   const rim = 0.026;
   const outer = PLATE + 2 * rim;
   const arm = (w - 2 * railW - outer) / 2;
   const carriage = [
-    box([rim, 0.014, outer], [-(PLATE + rim) / 2, 1.018, 0]),
-    box([rim, 0.014, outer], [(PLATE + rim) / 2, 1.018, 0]),
-    box([PLATE, 0.014, rim], [0, 1.018, -(PLATE + rim) / 2]),
-    box([PLATE, 0.014, rim], [0, 1.018, (PLATE + rim) / 2]),
-    box([arm, 0.012, 0.03], [-(outer + arm) / 2, 1.015, 0]),
-    box([arm, 0.012, 0.03], [(outer + arm) / 2, 1.015, 0]),
+    box([rim, 0.014, outer], [-(PLATE + rim) / 2, 0.996, 0]),
+    box([rim, 0.014, outer], [(PLATE + rim) / 2, 0.996, 0]),
+    box([PLATE, 0.014, rim], [0, 0.996, -(PLATE + rim) / 2]),
+    box([PLATE, 0.014, rim], [0, 0.996, (PLATE + rim) / 2]),
+    box([arm, 0.012, 0.03], [-(outer + arm) / 2, 0.993, 0]),
+    box([arm, 0.012, 0.03], [(outer + arm) / 2, 0.993, 0]),
   ];
   const plate = box([PLATE, 0.014, PLATE], [0, PLATE_TOP - 0.007, 0]);
   return assemble(
@@ -456,18 +460,18 @@ function reticle(): PartGeometry {
 /** 렌즈 알 일곱의 [높이, 반지름, 두께]. 가운데(0.625)는 조리개의 자리다. */
 const LENS_ELEMENTS: readonly [number, number, number][] = [
   [0.868, 0.165, 0.036],
-  [0.788, 0.2, 0.05],
-  [0.708, 0.18, 0.034],
+  [0.793, 0.2, 0.05],
+  [0.718, 0.18, 0.034],
   [0.545, 0.195, 0.048],
-  [0.465, 0.17, 0.036],
-  [0.385, 0.125, 0.046],
-  [0.3, 0.066, 0.036],
+  [0.473, 0.17, 0.036],
+  [0.4, 0.12, 0.046],
+  [0.3, 0.062, 0.044],
 ];
 
 function lens(segments: number): PartGeometry {
   const R = LENS_RADIUS;
   const wall = 0.016;
-  const nose = HOOD_Y.top;
+  const nose = NOSE_Y;
   const collar = R * 0.84;
   const body = [
     // 곧은 경통과 아래의 좁아지는 끝
@@ -478,7 +482,7 @@ function lens(segments: number): PartGeometry {
     shell(collar, collar, BARREL_TOP, LENS_TOP, BARREL, segments),
     annulus(collar - wall, collar, LENS_TOP, BARREL, segments),
     // 겉의 띠
-    ...[0.49, 0.77, 0.87].flatMap((y) => [
+    ...[0.5, 0.775, 0.87].flatMap((y) => [
       shell(R + 0.008, R + 0.008, y, y + 0.022, BARREL, segments),
       annulus(R, R + 0.008, y + 0.022, BARREL, segments),
     ]),
@@ -539,14 +543,19 @@ function hood(segments: number): PartGeometry {
   const { bottom, top } = HOOD_Y;
   const outer = HOOD_RADIUS;
   const inner = WATER_RADIUS + 0.004;
+  const step = outer * 0.8;
+  const mid = bottom + (top - bottom) * 0.55;
   const half = segments / 2;
-  // 뒤쪽 절반만 남긴다. 축을 지나는 단면이 보인다.
+  // 뒤쪽 절반만 남긴다. 축을 지나는 단면이 보인다. 넓은 테와 그 위의 목, 두 단이다.
   const body = [
-    shell(outer * 0.82, outer, bottom, top, BACK, half),
-    annulus(inner, outer * 0.82, top, BACK, half),
+    shell(outer, outer, bottom, mid, BACK, half),
+    annulus(step, outer, mid, BACK, half),
+    shell(step, step, mid, top, BACK, half),
+    annulus(inner, step, top, BACK, half),
+    ...cuts({ y: mid, inner, outer }, { y: bottom, inner, outer }, BACK),
     ...cuts(
-      { y: top, inner, outer: outer * 0.82 },
-      { y: bottom, inner, outer },
+      { y: top, inner, outer: step },
+      { y: mid, inner, outer: step },
       BACK,
     ),
   ];
@@ -554,13 +563,13 @@ function hood(segments: number): PartGeometry {
   // 물: 웨이퍼와 끝 렌즈 사이. 잘린 면은 축의 평면이다.
   const r = WATER_RADIUS;
   const water = merge([
-    shell(r, r, WAFER_TOP + 0.001, top, BACK, half),
-    annulus(0.001, r, top, BACK, half),
+    shell(r, r, WAFER_TOP + 0.001, WATER_TOP, BACK, half),
+    annulus(0.001, r, WATER_TOP, BACK, half),
     quad(
       [-r, WAFER_TOP + 0.001, 0],
       [r, WAFER_TOP + 0.001, 0],
-      [r, top, 0],
-      [-r, top, 0],
+      [r, WATER_TOP, 0],
+      [-r, WATER_TOP, 0],
     ),
   ]);
   return assemble(
@@ -598,27 +607,34 @@ function stage(segments: number): PartGeometry {
 /** 뒤의 기둥과 부품마다의 받침, 레이저의 다리. 빛과 열린 면을 가리지 않는 뒤쪽에 둔다. */
 function support(): PartGeometry {
   const z = -0.34;
-  const columnTop = 1.24;
+  const columnTop = 1.26;
   const column = box([0.16, columnTop, 0.08], [0, columnTop / 2, z]);
   const arm = (y: number, to: number, width: number) =>
     box([width, 0.045, to - (z + 0.04)], [0, y, (to + z + 0.04) / 2]);
   const foot = box([0.36, 0.035, 0.2], [0, 0.0175, z]);
-  const legs = [-0.25, 0.25].map((dx) =>
+  // 레이저를 받치는 바닥의 장과 다리 둘
+  const under = LASER_Y - LASER_H / 2;
+  const cabinet = 0.5;
+  const base = box([0.4, cabinet, 0.26], [LASER_X, cabinet / 2, LASER_Z]);
+  const posts = [-0.14, 0.14].map((dx) =>
     box(
-      [0.055, LASER_Y - LASER_H / 2, 0.055],
-      [LASER_X + dx, (LASER_Y - LASER_H / 2) / 2, LASER_Z],
+      [0.04, under - cabinet, 0.04],
+      [LASER_X + dx, (under + cabinet) / 2, LASER_Z],
     ),
   );
-  const tie = box([0.5, 0.035, 0.04], [LASER_X, 0.45, LASER_Z]);
+  const seams = [0.17, 0.33].map((y) =>
+    box([0.34, 0.01, 0.008], [LASER_X, y, LASER_Z + 0.134]),
+  );
   return assemble("support", {
     "body-dim": [
       column,
       foot,
-      arm(1.14, -PARTS.illuminator.size[2] / 2, 0.12),
-      arm(0.995, -PARTS.reticle.size[2] / 2, 0.12),
+      arm(1.19, -PARTS.illuminator.size[2] / 2, 0.12),
+      arm(0.975, -PARTS.reticle.size[2] / 2, 0.12),
       arm(0.7, -LENS_RADIUS, 0.12),
-      ...legs,
-      tie,
+      base,
+      ...posts,
+      ...seams,
     ],
   });
 }

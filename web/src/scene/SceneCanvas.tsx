@@ -10,9 +10,9 @@ import { useSimStore } from "../store/simStore";
 import { type DimLabel, DimLabels } from "../ui/DimLabels";
 import { CameraRig } from "./CameraRig";
 import { FOV_DEG, type SceneKey, sceneOf } from "./controls";
-import { FIELD_MM, WAFER_DIAMETER_MM } from "./dimensions";
+import { FIELD_MM, RETICLE_SIDE_MM, WAFER_DIAMETER_MM } from "./dimensions";
 import { type Anchor, LabelProjector } from "./LabelProjector";
-import { MachineLevel } from "./levels/MachineLevel";
+import { MACHINE_ANCHORS, MachineLevel } from "./levels/MachineLevel";
 import { MaskLevel } from "./levels/MaskLevel";
 import { PatternLevel } from "./levels/PatternLevel";
 import { WAFER_ANCHORS, WaferLevel } from "./levels/WaferLevel";
@@ -36,20 +36,29 @@ const LEVEL_COMPONENTS: Record<
 
 /** 장면마다 DOM 라벨이 서는 곳 */
 const ANCHORS: Partial<Record<SceneKey, readonly Anchor[]>> = {
+  machine: MACHINE_ANCHORS,
   wafer: WAFER_ANCHORS,
 };
 const NO_ANCHORS: readonly Anchor[] = [];
 
 /** 지금 보는 곳의 치수 라벨. 숫자는 dimensions.ts의 것이다. */
 function dimLabels(at: Station): DimLabel[] {
+  const wafer = {
+    id: "dim-wafer",
+    text: t("dim.wafer", { d: formatDim(WAFER_DIAMETER_MM) }),
+  };
+  if (levelOf(at) === "machine") {
+    return [
+      wafer,
+      {
+        id: "dim-reticle",
+        text: t("dim.reticle", { d: formatDim(RETICLE_SIDE_MM) }),
+      },
+    ];
+  }
   switch (at) {
     case "wafer":
-      return [
-        {
-          id: "dim-wafer",
-          text: t("dim.wafer", { d: formatDim(WAFER_DIAMETER_MM) }),
-        },
-      ];
+      return [wafer];
     case "field":
       return [
         {

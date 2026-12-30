@@ -19,7 +19,9 @@ export const NOTCH_DRAW_MM = 5;
 export const PATTERN_MARK_MM = 4;
 
 /** 장비 바닥 평판의 크기 [가로, 두께, 깊이]. 윗면이 y = 0이다. 그림에만 쓰는 값이다. 단위 m. */
-export const FLOOR_SIZE_M: [number, number, number] = [2.6, 0.04, 1.4];
+export const FLOOR_SIZE_M: [number, number, number] = [2, 0.04, 0.9];
+/** 바닥 평판의 가운데 x. 왼쪽의 레이저까지 받친다. */
+export const FLOOR_X_M = -0.35;
 
 /** 부품의 id. 화면 라벨의 testid와 같다(02.1-UI-SPEC). 정거장 `source`는 `illuminator`를 본다. */
 export type PartId =
@@ -45,29 +47,29 @@ export interface Part {
  */
 export const PARTS: Readonly<Record<PartId, Part>> = {
   /** ArF 엑시머 레이저(광원 종류는 IMG-02). 상자. 왼쪽 뒤. */
-  laser: { id: "laser", center: [-0.7, 1.28, -0.18], size: [0.62, 0.34, 0.4] },
+  laser: { id: "laser", center: [-0.7, 1.3, -0.18], size: [0.5, 0.26, 0.32] },
   /** 조명계. 앞이 열린 상자. */
   illuminator: {
     id: "illuminator",
-    center: [0, 1.255, 0],
-    size: [0.44, 0.3, 0.42],
+    center: [0, 1.295, 0],
+    size: [0.42, 0.27, 0.34],
   },
   /** 레티클 스테이지와 152 mm 판. */
-  reticle: { id: "reticle", center: [0, 1.01, 0], size: [0.52, 0.07, 0.36] },
+  reticle: { id: "reticle", center: [0, 0.99, 0], size: [0.46, 0.07, 0.32] },
   /** 투영 렌즈. 앞을 연 경통. */
   lens: {
     id: "lens",
-    center: [0, 0.605, 0],
-    size: [0.48, 0.7, 0.48],
+    center: [0, 0.62, 0],
+    size: [0.48, 0.67, 0.48],
     radius: 0.24,
-    length: 0.7,
+    length: 0.67,
   },
   /** 액침 후드. 앞을 잘라 낸 고리와 물. */
   hood: {
     id: "hood",
-    center: [0, 0.22, 0],
-    size: [0.2, 0.08, 0.2],
-    radius: 0.1,
+    center: [0, 0.23, 0],
+    size: [0.26, 0.1, 0.26],
+    radius: 0.13,
     length: 0.06,
   },
   /** 웨이퍼 스테이지. 레일과 블록 위에 척과 300 mm 원판이 놓인다. */

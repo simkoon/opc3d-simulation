@@ -49,3 +49,14 @@ export function clearOf(
     y + label.height / 2 > avoid.top;
   return overlaps ? avoid.top + avoid.height + 4 + label.height / 2 : y;
 }
+
+/** 라벨의 가운데 x를 상자 안에 남긴다. 양옆에 `margin`을 둔다. */
+export function clampCenter(
+  x: number,
+  width: number,
+  boxWidth: number,
+  margin = 4,
+): number {
+  const half = width / 2 + margin;
+  return Math.max(half, Math.min(boxWidth - half, x));
+}
