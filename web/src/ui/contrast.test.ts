@@ -175,6 +175,9 @@ const PHASE_2_1_PAIRS: [string, string, string, number][] = [
   ["레지스트 단면", "scene-resist-cut", "scene-substrate", 3],
   ["3D 인쇄 컨투어", "overlay-before", "scene-substrate", 3],
   ["3D 타깃 점선", "overlay-line", "scene-substrate", 3],
+  ["3D 잘린 면", "scene-cut", "scene-body", 3],
+  ["3D 잘린 면과 안쪽 벽", "scene-cut", "scene-body-dim", 3],
+  ["3D 하우징과 받침", "scene-body", "scene-base", 3],
 ];
 
 describe("Phase 2.1 그림의 짝", () => {

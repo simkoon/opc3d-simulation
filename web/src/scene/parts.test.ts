@@ -27,7 +27,15 @@ import {
 
 const scene = buildParts();
 const IDS = Object.keys(PARTS) as PartId[];
-const ROLES: FaceRole[] = ["body", "body-dim", "glass", "water", "wafer"];
+const ROLES: FaceRole[] = [
+  "body",
+  "body-dim",
+  "cut",
+  "base",
+  "glass",
+  "water",
+  "wafer",
+];
 
 function part(id: PartGeometry["id"]): PartGeometry {
   const found = scene.parts.find((p) => p.id === id);
@@ -342,5 +350,77 @@ describe("buildParts", () => {
         0,
       );
     expect(vertices(32)).toBeLessThan(vertices(64));
+  });
+});
+
+// 잘린 면과 받침의 역할(D-42 L2). 잘린 면은 조명과 무관한 한 가지 색으로 칠한다.
+describe("잘린 면과 받침", () => {
+  const cutVertices = (built: PartGeometry) =>
+    built.faces.filter((f) => f.role === "cut").flatMap(vertices);
+
+  it("받침의 면은 모두 base이고 다른 부품에는 base가 없다", () => {
+    expect(new Set(scene.support.faces.map((f) => f.role))).toEqual(
+      new Set(["base"]),
+    );
+    for (const p of scene.parts) {
+      expect(faces(p.id, "base"), p.id).toHaveLength(0);
+    }
+  });
+
+  it.each([64, 32])(
+    "분할 수 %i에서 경통, 조명계, 빔 전달관에 cut 면이 있다",
+    (segments) => {
+      const built = buildParts(segments);
+      for (const id of ["lens", "illuminator", "tube"]) {
+        const found = built.parts.find((p) => p.id === id);
+        if (!found) throw new Error(`부품 ${id}이 없다`);
+        expect(cutVertices(found).length, id).toBeGreaterThan(0);
+      }
+    },
+  );
+
+  it("조명계의 cut 면은 열린 앞면의 바로 앞에 놓이고 하우징의 폭을 덮는다", () => {
+    const [w, h, d] = PARTS.illuminator.size;
+    const [, cy] = PARTS.illuminator.center;
+    const wall = 0.018;
+    const all = cutVertices(part("illuminator"));
+    const front = all.filter((at) => at.z > d / 2);
+    for (const at of front) {
+      expect(at.z).toBeLessThanOrEqual(d / 2 + 0.002);
+    }
+    expect(Math.min(...front.map((at) => at.x))).toBeCloseTo(-w / 2, 6);
+    expect(Math.max(...front.map((at) => at.x))).toBeCloseTo(w / 2, 6);
+    expect(Math.max(...front.map((at) => at.y))).toBeCloseTo(cy + h / 2, 6);
+    // 앞면에 놓이지 않은 것은 앞 끝을 물린 바닥 틀의 끝면뿐이다.
+    const rest = all.filter((at) => at.z <= d / 2);
+    expect(rest.length).toBeGreaterThan(0);
+    for (const at of rest) {
+      expect(at.y).toBeLessThanOrEqual(cy - h / 2 + wall + 1e-6);
+    }
+  });
+
+  it("빔 전달관의 cut 면은 자른 평면의 바로 앞에 있고 세로 구간, 굽이, 가로 구간에 모두 있다", () => {
+    const plane = beamPoints.laser[2];
+    const all = cutVertices(part("tube"));
+    for (const at of all) {
+      expect(at.z).toBeGreaterThan(plane);
+      expect(at.z).toBeLessThanOrEqual(plane + 0.002);
+    }
+    const [x, y] = beamPoints.elbow;
+    // 굽이 덮개의 반 변
+    const half = 0.06;
+    const rise = all.filter(
+      (at) => Math.abs(at.x - x) < half && at.y < y - half - 1e-6,
+    );
+    const elbow = all.filter(
+      (at) =>
+        Math.abs(at.x - x) <= half + 1e-6 && Math.abs(at.y - y) <= half + 1e-6,
+    );
+    const level = all.filter(
+      (at) => at.x > x + half + 1e-6 && Math.abs(at.y - y) < half,
+    );
+    expect(rise.length).toBeGreaterThan(0);
+    expect(elbow.length).toBeGreaterThan(0);
+    expect(level.length).toBeGreaterThan(0);
   });
 });
