@@ -1492,3 +1492,112 @@ mod dose {
         assert_eq!(serde_json::to_value(ParamField::Dose).unwrap(), "dose");
     }
 }
+
+/// 확산 길이는 도즈처럼 영상을 바꾸지 않는 레지스트의 값이다(D-35). 규약 C-16.
+mod diffusion {
+    use super::*;
+    use litho_core::{DIFFUSION_CONTROL, RESIST_THICKNESS_NM, resist_catalog};
+
+    fn diffused(preset: PresetId, diffusion_nm: f64) -> Scenario {
+        Scenario {
+            diffusion_nm: Some(diffusion_nm),
+            ..Scenario::of(preset)
+        }
+    }
+
+    #[test]
+    fn a_scenario_without_a_length_is_computed_at_the_default() {
+        for preset in ALL {
+            let s = Scenario::of(preset);
+            assert_eq!(s.diffusion_nm, None);
+            let meta = simulate(&s).unwrap().meta;
+            assert_eq!(meta.diffusion_nm, 5.0, "{preset:?}");
+            assert_eq!(meta.resist_thickness_nm, 90.0, "{preset:?}");
+            let json = serde_json::to_value(&meta).unwrap();
+            assert_eq!(json["diffusion_nm"], 5.0);
+            assert_eq!(json["resist_thickness_nm"], 90.0);
+        }
+    }
+
+    #[test]
+    fn the_length_is_read_and_written_and_left_out_when_missing() {
+        let read: Scenario =
+            serde_json::from_str(r#"{"preset": "dense_ls", "diffusion_nm": 12}"#).unwrap();
+        assert_eq!(read.diffusion_nm, Some(12.0));
+        assert_eq!(serde_json::to_value(read).unwrap()["diffusion_nm"], 12.0);
+        let none = serde_json::to_value(Scenario::of(PresetId::DenseLs)).unwrap();
+        assert!(!none.as_object().unwrap().contains_key("diffusion_nm"));
+        let null: Scenario =
+            serde_json::from_str(r#"{"preset": "dense_ls", "diffusion_nm": null}"#).unwrap();
+        assert_eq!(null, Scenario::of(PresetId::DenseLs));
+    }
+
+    #[test]
+    fn a_length_outside_its_range_is_rejected_on_the_diffusion_field() {
+        for preset in ALL {
+            for sigma in [0.0, 5.0, 50.0] {
+                assert!(validate(&diffused(preset, sigma)).is_empty(), "{sigma}");
+            }
+            for value in [-1.0, 50.5] {
+                let v = simulate(&diffused(preset, value)).unwrap_err();
+                assert_eq!(v.len(), 1, "{v:?}");
+                assert_eq!(v[0].field, Some(ParamField::Diffusion));
+                assert_eq!(
+                    v[0].error,
+                    LithoError::OutOfRange {
+                        field: ParamField::Diffusion,
+                        value,
+                        min: 0.0,
+                        max: 50.0
+                    }
+                );
+            }
+            for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+                let v = validate(&diffused(preset, value));
+                assert_eq!(v.len(), 1, "{v:?}");
+                assert_eq!(
+                    v[0].error,
+                    LithoError::NotFinite {
+                        field: ParamField::Diffusion
+                    }
+                );
+            }
+        }
+        assert_eq!(
+            serde_json::to_value(ParamField::Diffusion).unwrap(),
+            "diffusion"
+        );
+    }
+
+    #[test]
+    fn the_resist_catalog_has_one_control_and_the_example_thickness() {
+        let catalog = resist_catalog();
+        assert_eq!(catalog.thickness_nm, 90.0);
+        assert_eq!(RESIST_THICKNESS_NM, 90.0);
+        assert_eq!(catalog.controls, [DIFFUSION_CONTROL]);
+        let c = DIFFUSION_CONTROL;
+        assert_eq!(c.field, ParamField::Diffusion);
+        assert_eq!((c.min, c.max, c.step, c.default), (0.0, 50.0, 1.0, 5.0));
+        assert_eq!(c.unit, Unit::Nm);
+        assert_eq!(
+            c.digits,
+            control(PresetId::DenseLs, ParamField::Pitch).digits
+        );
+        let json = serde_json::to_value(&catalog).unwrap();
+        assert_eq!(json["thickness_nm"], 90.0);
+        assert_eq!(json["controls"][0]["field"], "diffusion");
+    }
+
+    /// 확산 길이는 광학 값이 아니므로 형태별 광학 컨트롤에 없다.
+    #[test]
+    fn the_length_is_not_an_optical_control() {
+        for shape in optics_catalog().shapes {
+            assert!(
+                shape
+                    .controls
+                    .iter()
+                    .all(|c| c.field != ParamField::Diffusion)
+            );
+        }
+    }
+}

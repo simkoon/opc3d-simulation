@@ -315,4 +315,52 @@ mod tests {
         let low = held.compute(&odd(1.1), Quality::Preview).unwrap();
         assert_eq!((held.solves, low.meta.quality), (1, Quality::Final));
     }
+
+    fn diffused(preset: PresetId, diffusion_nm: f64) -> Scenario {
+        Scenario {
+            diffusion_nm: Some(diffusion_nm),
+            ..Scenario::of(preset)
+        }
+    }
+
+    #[test]
+    fn diffusion_alone_reuses_the_image_c16() {
+        for preset in [PresetId::DenseLs, PresetId::LineEnd] {
+            let mut held = Simulator::new();
+            let base = held
+                .compute(&diffused(preset, 0.0), Quality::Final)
+                .unwrap();
+            assert_eq!(base.meta.diffusion_nm, 0.0);
+            for sigma in [5.0, 20.0] {
+                let out = held
+                    .compute(&diffused(preset, sigma), Quality::Final)
+                    .unwrap();
+                assert_eq!(bits(&out), bits(&base), "{preset:?} {sigma}");
+                assert_eq!(out.meta.diffusion_nm, sigma);
+                // Nothing else of the result moves.
+                let mut same = out.clone();
+                same.meta.diffusion_nm = base.meta.diffusion_nm;
+                assert_eq!(same, base, "{preset:?} {sigma}");
+                let fresh = Simulator::new()
+                    .compute(&diffused(preset, sigma), Quality::Final)
+                    .unwrap();
+                assert_eq!(out, fresh, "{preset:?} {sigma}");
+            }
+            assert_eq!(held.solves, 1, "{preset:?}");
+        }
+    }
+
+    #[test]
+    fn diffusion_out_of_range_is_a_violation_and_does_not_solve() {
+        let mut held = Simulator::new();
+        for sigma in [-1.0, 50.5, f64::NAN, f64::INFINITY] {
+            let v = held
+                .compute(&diffused(PresetId::DenseLs, sigma), Quality::Final)
+                .unwrap_err();
+            assert_eq!(v.len(), 1, "{v:?}");
+            assert_eq!(v[0].field, Some(ParamField::Diffusion));
+            assert_eq!(held.sample(0.0, 0.0), None);
+        }
+        assert_eq!(held.solves, 0);
+    }
 }
