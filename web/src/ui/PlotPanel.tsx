@@ -1,10 +1,16 @@
 import type { ReactNode } from "react";
 import { formatLegendTick } from "../i18n/format";
 import { fixedText, toneText } from "../i18n/presets";
+import { contourMessage } from "../i18n/resist";
 import { t } from "../i18n/t";
 import { AERIAL_DISPLAY_MAX } from "../render/lut";
 import { tileRectInPlot, type View, type ViewMeta } from "../render/view";
-import { selectMaskPreset, useSimStore } from "../store/simStore";
+import {
+  getResist,
+  selectMaskPreset,
+  useControlSpecs,
+  useSimStore,
+} from "../store/simStore";
 import {
   AxisX,
   AxisY,
@@ -137,23 +143,40 @@ function Swatch({ className, dash }: { className: string; dash?: string }) {
 }
 
 /**
- * 캡션 아래의 16px 줄: 플롯 위의 점선과 실선이 무엇인지. aerial 쪽 줄은 뒤의 단계 띠가 포커스를
- * 옮겨 오는 곳이다.
+ * 캡션 아래의 16px 줄: 플롯 위의 점선과 실선이 무엇인지. 인쇄되는 모양이 없으면 그 자리에 제목과
+ * 어느 도즈부터 바뀌는지를 적는다(D-34). 긴 문장은 줄을 바꿔 아래를 민다. aerial 쪽 줄은 뒤의 단계
+ * 띠가 포커스를 옮겨 오는 곳이다.
  */
 function ContourKey({ panel }: { panel: PanelId }) {
   const aerial = panel === "aerial";
+  // 컨투어는 React 상태가 아니다. resistVersion이 바뀜을 알린다.
+  useSimStore((s) => s.resistVersion);
+  const resist = getResist();
+  const dose = useControlSpecs().find((c) => c.field === "dose");
+  const message = resist && dose ? contourMessage(resist, dose) : null;
   return (
-    <p
-      id={aerial ? "contour-key" : undefined}
-      data-testid={aerial ? "contour-key" : "contour-key-mask"}
-      data-region={aerial ? "contour" : undefined}
-      tabIndex={aerial ? -1 : undefined}
-      className={`m-0 flex min-h-4 items-center gap-2 text-label text-ink-secondary ${focusRing}`}
-    >
-      <Swatch className="stroke-overlay-line" dash="3 3" />
-      <Swatch className="stroke-overlay-before" />
-      <span className="min-w-0">{t("contour.key")}</span>
-    </p>
+    <div>
+      {message !== null && (
+        <p className="m-0 text-label font-semibold text-ink">
+          {t("contour.empty_heading")}
+        </p>
+      )}
+      <p
+        id={aerial ? "contour-key" : undefined}
+        data-testid={aerial ? "contour-key" : "contour-key-mask"}
+        data-region={aerial ? "contour" : undefined}
+        tabIndex={aerial ? -1 : undefined}
+        className={`m-0 flex min-h-4 items-center gap-2 text-label text-ink-secondary ${focusRing}`}
+      >
+        {message === null && (
+          <>
+            <Swatch className="stroke-overlay-line" dash="3 3" />
+            <Swatch className="stroke-overlay-before" />
+          </>
+        )}
+        <span className="min-w-0">{message ?? t("contour.key")}</span>
+      </p>
+    </div>
   );
 }
 

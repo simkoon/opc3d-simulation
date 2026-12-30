@@ -116,6 +116,15 @@ export const ko = {
   "view.caption.verified": (p: { half: string }) =>
     `가운데 ±${p.half}\u00a0nm까지만 검증했습니다.`,
   "contour.key": "점선 타깃 레이아웃 · 주황 실선 인쇄 컨투어",
+  "contour.empty_heading": "이 조건에서는 인쇄되는 모양이 없습니다",
+  "contour.all_resist": (p: { d: string }) =>
+    `레지스트가 전면에 남습니다. 도즈를 ${p.d} 이상으로 올리면 열립니다.`,
+  "contour.all_resist.out": (p: { min: string; max: string }) =>
+    `레지스트가 전면에 남습니다. 도즈 범위(${p.min}~${p.max}) 안에서는 열리지 않습니다. 확산 길이를 줄여 보세요.`,
+  "contour.all_removed": (p: { d: string }) =>
+    `레지스트가 전면에서 없어집니다. 도즈를 ${p.d} 이하로 내리면 남습니다.`,
+  "contour.all_removed.out": (p: { min: string; max: string }) =>
+    `레지스트가 전면에서 없어집니다. 도즈 범위(${p.min}~${p.max}) 안에서는 남지 않습니다. 확산 길이를 줄여 보세요.`,
   "view.boundary.periodic": "점선 = 주기 경계(바깥은 같은 패턴이 반복됩니다)",
   "view.minimap_aria": "계산 타일 안에서 지금 표시 중인 영역",
   "preset.group": "패턴 선택",
