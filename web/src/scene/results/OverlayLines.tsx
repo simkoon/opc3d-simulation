@@ -1,0 +1,122 @@
+// 결과 면 위의 선(컨투어, 타깃): 불투명한 어두운 후광 위에 밝은 심. 2D의 `ContourOverlay`와 같은 두 겹이고
+// 굵기와 점선은 화면 px다.
+//
+// 굵은 선은 화면에서 넓힌 띠라, 기울여 보는 면 위에 그대로 놓으면 띠의 아래 절반이 면에 가린다. 두
+// 끝점을 시선을 따라 카메라 쪽으로 조금 당긴다. 화면에서의 자리는 그대로이고 깊이만 가까워진다.
+//
+// 재질은 한 번만 만들고 점이 바뀌면 형상만 바꾼다. 값이 바뀔 때마다 셰이더를 다시 만들지 않는다.
+
+import { useThree } from "@react-three/fiber";
+import { useEffect, useLayoutEffect, useMemo } from "react";
+import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
+import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
+import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
+
+/** 당기는 비율. 내려다보는 각 28도에서 5px 띠가 면에 묻히지 않는 값이다. */
+const PULL = 0.012;
+
+/** three의 선 정점 셰이더에서 두 끝점(카메라 좌표)을 당긴다. 모양이 바뀌면 던진다. */
+export function pullShader(vertexShader: string): string {
+  let shader = vertexShader;
+  for (const [name, attribute] of [
+    ["start", "instanceStart"],
+    ["end", "instanceEnd"],
+  ]) {
+    const line = `vec4 ${name} = modelViewMatrix * vec4( ${attribute}, 1.0 );`;
+    if (!shader.includes(line)) {
+      throw new Error(`선 셰이더에 ${name}를 정하는 줄이 없다`);
+    }
+    shader = shader.replace(line, `${line} ${name}.xyz *= ${1 - PULL};`);
+  }
+  return shader;
+}
+
+export interface Dash {
+  size: number;
+  gap: number;
+}
+
+function material(
+  color: string,
+  linewidth: number,
+  dash: Dash | undefined,
+): LineMaterial {
+  const m = new LineMaterial({
+    color,
+    linewidth,
+    dashed: dash !== undefined,
+    ...(dash && { dashSize: dash.size, gapSize: dash.gap }),
+  });
+  m.toneMapped = false;
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = pullShader(shader.vertexShader);
+  };
+  m.customProgramCacheKey = () => "overlay-line";
+  return m;
+}
+
+export function OverlayLines({
+  segments,
+  color,
+  haloColor,
+  width,
+  dash,
+  order,
+}: {
+  /** 선분의 쌍. 점마다 xyz */
+  segments: Float32Array;
+  color: string;
+  haloColor: string;
+  width: { core: number; halo: number };
+  dash?: Dash;
+  /** 그리는 차례. 후광이 `order`, 심이 `order + 1`이다. */
+  order: number;
+}) {
+  const invalidate = useThree((s) => s.invalidate);
+  const dashSize = dash?.size;
+  const gapSize = dash?.gap;
+  const lines = useMemo(() => {
+    const pattern =
+      dashSize === undefined || gapSize === undefined
+        ? undefined
+        : { size: dashSize, gap: gapSize };
+    const halo = new LineSegments2(
+      new LineSegmentsGeometry(),
+      material(haloColor, width.halo, pattern),
+    );
+    // 심이 후광과 같은 깊이에서 그려진다.
+    halo.material.depthWrite = false;
+    halo.renderOrder = order;
+    const core = new LineSegments2(
+      new LineSegmentsGeometry(),
+      material(color, width.core, pattern),
+    );
+    core.renderOrder = order + 1;
+    return [halo, core];
+  }, [color, haloColor, width.core, width.halo, dashSize, gapSize, order]);
+  useEffect(
+    () => () => {
+      for (const line of lines) {
+        line.geometry.dispose();
+        line.material.dispose();
+      }
+    },
+    [lines],
+  );
+
+  useLayoutEffect(() => {
+    const geometry = new LineSegmentsGeometry().setPositions(segments);
+    for (const line of lines) {
+      line.geometry.dispose();
+      line.geometry = geometry;
+    }
+    // 점선의 길이. 두 선이 형상을 나눠 쓴다.
+    lines[1].computeLineDistances();
+    invalidate();
+    return () => geometry.dispose();
+  }, [lines, segments, invalidate]);
+
+  return lines.map((line) => (
+    <primitive key={line.uuid} object={line} dispose={null} />
+  ));
+}

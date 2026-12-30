@@ -1,0 +1,159 @@
+import { expect, type Page, test } from "@playwright/test";
+import { hold, installHold, release } from "./hold";
+import { analysis } from "./open";
+
+// 장면의 결과 무늬가 계산 결과에 묶여 있는가(SCN-02). 픽셀이 아니라 장면 상자의 `data-*`를 보고,
+// 컨투어의 수는 2D 화면이 같은 점으로 그린 path와 견준다. `data-result-version`은 장면이 그린 뒤에
+// 오른다.
+
+let consoleErrors: string[] = [];
+
+test.beforeEach(async ({ page }) => {
+  consoleErrors = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") consoleErrors.push(msg.text());
+  });
+  page.on("pageerror", (err) => consoleErrors.push(String(err)));
+});
+
+test.afterEach(() => {
+  expect(consoleErrors).toEqual([]);
+});
+
+const scene = (page: Page) => page.getByTestId("scene");
+const attr = async (page: Page, name: string) =>
+  (await scene(page).getAttribute(name)) ?? "";
+const version = async (page: Page) =>
+  Number(await attr(page, "data-result-version"));
+
+async function open(page: Page, address = "./") {
+  await page.goto(address);
+  await expect(scene(page)).toHaveAttribute("data-camera", "idle");
+  await expect(scene(page)).toHaveAttribute("data-result-version", /^[1-9]/);
+}
+
+/** 장면이 `after`보다 새 결과를 그릴 때까지 기다린다. */
+const drawnAfter = (page: Page, after: number) =>
+  expect.poll(() => version(page)).toBeGreaterThan(after);
+
+/** 값을 바꾸고 장면이 그 결과를 그릴 때까지 기다린다. */
+async function redraw(page: Page, change: () => Promise<unknown>) {
+  const before = await version(page);
+  await change();
+  await drawnAfter(page, before);
+}
+
+async function commit(page: Page, field: string, value: string) {
+  const input = page.getByTestId(`control-${field}-input`);
+  await input.fill(value);
+  await input.press("Enter");
+}
+
+/** 2D의 aerial 패널이 그린 컨투어의 `d`. 2D 화면에 갔다가 3D로 돌아온다. */
+async function contourPath2d(page: Page): Promise<string> {
+  await page.getByTestId("screen-2d").click();
+  const path = page.getByTestId("contour-aerial");
+  await expect(path).toHaveAttribute("d", /^M/);
+  const d = (await path.getAttribute("d")) ?? "";
+  await page.getByTestId("screen-3d").click();
+  await expect(scene(page)).toHaveAttribute("data-result-version", /^[1-9]/);
+  return d;
+}
+
+/** 꺾은선의 수 */
+const lines = (d: string) => d.split("M").length - 1;
+
+test("(1) 첫 결과의 컨투어와 창이 2D의 관심 영역과 같다", async ({ page }) => {
+  await open(page);
+  expect(await version(page)).toBeGreaterThanOrEqual(1);
+  const count = Number(await attr(page, "data-contour-lines"));
+  expect(count).toBeGreaterThan(0);
+  await expect(scene(page)).toHaveAttribute(
+    "data-resist-window",
+    "-600,600,-600,600",
+  );
+  expect(lines(await contourPath2d(page))).toBe(count);
+});
+
+test("(2) 프리셋, NA, 조명을 바꾸면 새 결과를 그린다", async ({ page }) => {
+  await open(page);
+  const dense = await attr(page, "data-contour-lines");
+  await redraw(page, () => page.getByTestId("preset-radio-l_shape").click());
+  const count = await attr(page, "data-contour-lines");
+  expect(count).not.toBe(dense);
+  expect(lines(await contourPath2d(page))).toBe(Number(count));
+  await redraw(page, () => commit(page, "na", "1.2"));
+  await redraw(page, () => page.getByTestId("illum-conventional").click());
+});
+
+test("(3) 결과 번호는 그린 뒤에 오른다. 답을 붙잡은 동안에는 그대로다", async ({
+  page,
+}) => {
+  await installHold(page);
+  await open(page);
+  const before = await version(page);
+  await hold(page);
+  await commit(page, "na", "1.08");
+  // 조리개가 새 값을 따랐으므로 값을 바꾼 뒤의 프레임이 그려졌다.
+  await expect(scene(page)).toHaveAttribute("data-aperture", "0.800");
+  expect(await version(page)).toBe(before);
+  await release(page);
+  await drawnAfter(page, before);
+});
+
+test("(4) 3D의 창은 관심 영역이고 2D의 타일 전체 선택은 남는다", async ({
+  page,
+}) => {
+  // 2D의 관심 영역에서 그린 컨투어
+  await page.goto(analysis("./?p=iso_line"));
+  const contour = page.getByTestId("contour-aerial");
+  await expect(contour).toHaveAttribute("d", /^M/);
+  const roi = await contour.getAttribute("d");
+
+  await open(page, "./?p=iso_line&view=full");
+  const window3d = "-600,600,-600,600";
+  await expect(scene(page)).toHaveAttribute("data-resist-window", window3d);
+
+  await page.getByTestId("screen-2d").click();
+  // 타일 전체의 창으로 다시 읽은 선은 플롯의 위아래를 거의 다 지난다(좌표 한 변은 1000).
+  await expect
+    .poll(async () => {
+      const d = (await contour.getAttribute("d")) ?? "";
+      const ys = [...d.matchAll(/[ML] \S+ (\S+)/g)].map((m) => Number(m[1]));
+      return Math.max(...ys) - Math.min(...ys);
+    })
+    .toBeGreaterThan(900);
+  expect(await contour.getAttribute("d")).not.toBe(roi);
+
+  await page.getByTestId("screen-3d").click();
+  await expect(scene(page)).toHaveAttribute("data-resist-window", window3d);
+});
+
+test("(5) 콘택 홀은 기본 도즈에서 컨투어가 없고 도즈를 올리면 생긴다", async ({
+  page,
+}) => {
+  await open(page);
+  await redraw(page, () =>
+    page.getByTestId("preset-radio-contact_array").click(),
+  );
+  await expect(scene(page)).toHaveAttribute("data-contour-lines", "0");
+  await redraw(page, () => commit(page, "dose", "1.5"));
+  expect(Number(await attr(page, "data-contour-lines"))).toBeGreaterThan(0);
+});
+
+test("(6) 값을 스무 번 바꿔도 텍스처와 형상의 수가 늘지 않는다", async ({
+  page,
+}) => {
+  await open(page);
+  const memory = async () => [
+    await attr(page, "data-gl-textures"),
+    await attr(page, "data-gl-geometries"),
+  ];
+  const first = await memory();
+  expect(Number(first[0])).toBeGreaterThan(0);
+  expect(Number(first[1])).toBeGreaterThan(0);
+  for (let i = 0; i < 20; i++) {
+    await redraw(page, () => commit(page, "na", i % 2 ? "1.3" : "1.2"));
+  }
+  expect(await memory()).toEqual(first);
+});

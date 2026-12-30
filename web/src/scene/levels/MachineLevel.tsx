@@ -1,5 +1,8 @@
 // 장비 단계(1 = 1 m): 컷어웨이 스캐너의 개념 모델(SCN-01, D-28, D-30). 형상은 parts.ts의 것이고 여기는
 // 재질을 입히고 모서리선, 바닥 평판, 치수선을 더한다. 재질은 역할마다 하나를 나눠 쓴다.
+//
+// 레티클 위의 마스크 무늬와 웨이퍼 위의 결과 무늬는 실제보다 크게 그린다. 돋보기 창이나 떠 있는 삽화를
+// 만들지 않는다(D-31).
 
 import { useFrame } from "@react-three/fiber";
 import { type RefObject, useEffect, useMemo, useRef } from "react";
@@ -10,7 +13,9 @@ import {
   MeshPhysicalMaterial,
   MeshStandardMaterial,
 } from "three";
+import { useSimStore } from "../../store/simStore";
 import { BeamPath } from "../BeamPath";
+import { fitRect } from "../coords";
 import { type Dimension, DimLine, labelPoint } from "../DimLine";
 import {
   FLOOR_SIZE_M,
@@ -25,10 +30,16 @@ import {
   buildParts,
   type FaceRole,
   type PartGeometry,
+  type PatternRect,
   reticlePatternRect,
   waferPatternRect,
 } from "../parts";
+import { patternSize } from "../pattern";
+import { LightMap } from "../results/LightMap";
+import { MaskMap } from "../results/MaskMap";
+import { ResistPlan } from "../results/ResistPlan";
 import { GLASS_OPACITY, type SceneColors, WATER_OPACITY } from "../tokens";
+import type { SceneResult } from "../useResult";
 
 /** 면이 모서리선 뒤로 조금 물러난다. 겹치는 선이 깜빡이지 않는다. */
 const BEHIND_LINES = {
@@ -109,14 +120,42 @@ export const MACHINE_ANCHORS: readonly Anchor[] = [
 const partCount = (parts: readonly PartGeometry[]) =>
   parts.filter((p) => Object.hasOwn(PARTS, p.id)).length;
 
+/**
+ * 장비에서의 컨투어 굵기(px). 무늬 자리가 화면에서 수십에서 이백 px이라 밀집 선의 반 주기가 몇 px이다.
+ * 2D의 굵기(2px 심, 5px 후광)로 긋으면 후광이 지도를 다 덮어 빛의 세기가 보이지 않는다.
+ */
+const CONTOUR_ON_WAFER = { core: 1, halo: 2 };
+
+/** 무늬 단위로 그린 것을 장비의 무늬 자리(판, 원판) 위에 맞춰 놓는다. */
+function OnRect({
+  rect: { center, side },
+  result,
+  children,
+}: {
+  rect: PatternRect;
+  result: SceneResult;
+  children: React.ReactNode;
+}) {
+  const size = patternSize(result.meta);
+  return (
+    <group position={center} scale={fitRect(size, size, side).scale}>
+      {children}
+    </group>
+  );
+}
+
 export function MachineLevel({
   colors,
   box,
+  result,
 }: {
   colors: SceneColors;
   /** 장면 상자. 시험용 속성을 적는다. */
   box: RefObject<HTMLDivElement | null>;
+  /** 첫 결과 전에는 null이고 무늬 자리에 아무것도 없다. */
+  result: SceneResult | null;
 }) {
+  const show = useSimStore((s) => s.view.show);
   const scene = useMemo(() => buildParts(), []);
   const all = useMemo(() => [...scene.parts, scene.support], [scene]);
   const material = useMemo(() => materials(colors), [colors]);
@@ -196,6 +235,24 @@ export function MachineLevel({
         color={colors["scene-edge"]}
       />
       <BeamPath colors={colors} box={box} />
+      {result && (
+        <>
+          <OnRect rect={reticlePatternRect} result={result}>
+            <MaskMap result={result} />
+          </OnRect>
+          <OnRect rect={waferPatternRect} result={result}>
+            {show === "light" ? (
+              <LightMap
+                result={result}
+                colors={colors}
+                contourWidth={CONTOUR_ON_WAFER}
+              />
+            ) : (
+              <ResistPlan result={result} colors={colors} />
+            )}
+          </OnRect>
+        </>
+      )}
       <Environment colors={colors} />
     </group>
   );

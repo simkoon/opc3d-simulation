@@ -1,8 +1,15 @@
 // 지연 청크의 입구다. three와 R3F는 이 폴더 안에서만 가져오고, 밖에서는 SceneScreen의 동적 import
 // 하나로만 들어온다. 장면은 계산하지 않고 시나리오, 결과, 보기 상태만 읽는다.
 
-import { Canvas, useFrame } from "@react-three/fiber";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import {
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { formatDim } from "../i18n/format";
 import { t } from "../i18n/t";
 import { levelOf, type Station } from "../state/viewState";
@@ -17,6 +24,7 @@ import { MaskLevel } from "./levels/MaskLevel";
 import { PatternLevel } from "./levels/PatternLevel";
 import { WAFER_ANCHORS, WaferLevel } from "./levels/WaferLevel";
 import { readSceneColors, type SceneColors } from "./tokens";
+import { type SceneResult, useSceneResult } from "./useResult";
 
 /** 위치와 near/far는 CameraRig가 정한다. 같은 객체를 넘겨 다시 그릴 때 카메라를 새로 만들지 않는다. */
 const CAMERA = { fov: FOV_DEG };
@@ -26,6 +34,7 @@ const LEVEL_COMPONENTS: Record<
   (props: {
     colors: SceneColors;
     box: RefObject<HTMLDivElement | null>;
+    result: SceneResult | null;
   }) => React.ReactNode
 > = {
   machine: MachineLevel,
@@ -94,6 +103,101 @@ function FrameProbe({ box }: { box: RefObject<HTMLDivElement | null> }) {
   return null;
 }
 
+/** 장면에 그린 결과의 요약. 시험용 속성이 된다. */
+interface Drawn {
+  version: number;
+  contourLines: number;
+  resistPolygons: number;
+  /** 컨투어를 읽은 창(nm) `왼쪽,오른쪽,아래,위`. 컨투어가 없으면 null */
+  window: string | null;
+}
+
+/** 그린 결과를 장면 상자에 적는 속성 */
+const DRAWN_ATTRIBUTES = [
+  "data-result-version",
+  "data-contour-lines",
+  "data-resist-polygons",
+  "data-resist-window",
+  "data-gl-textures",
+  "data-gl-geometries",
+] as const;
+
+function writeDrawn(
+  element: HTMLElement,
+  drawn: Drawn | null,
+  memory: { textures: number; geometries: number },
+): void {
+  const values = drawn && [
+    drawn.version,
+    drawn.contourLines,
+    drawn.resistPolygons,
+    drawn.window,
+    memory.textures,
+    memory.geometries,
+  ];
+  for (const [i, name] of DRAWN_ATTRIBUTES.entries()) {
+    const value = values?.[i];
+    if (value === null || value === undefined) element.removeAttribute(name);
+    else element.setAttribute(name, String(value));
+  }
+}
+
+/**
+ * 결과를 그린 프레임의 **뒤에** 장면 상자에 적는다. 스토어의 번호가 아니라 그린 번호다
+ * (T-02.1-40). `gl.info.memory`는 GPU 자원이 쌓이지 않는지 보는 시험용이다.
+ */
+function ResultProbe({
+  box,
+  drawn,
+}: {
+  box: RefObject<HTMLDivElement | null>;
+  drawn: Drawn | null;
+}) {
+  const invalidate = useThree((s) => s.invalidate);
+  const rendered = useRef<Drawn | null>(null);
+  const pending = useRef(0);
+  useLayoutEffect(() => {
+    // 그린 것이 바뀌면 적을 프레임이 하나는 있어야 한다.
+    if (drawn !== rendered.current) invalidate();
+  }, [drawn, invalidate]);
+  useFrame(({ gl }) => {
+    rendered.current = drawn;
+    if (pending.current) return;
+    pending.current = requestAnimationFrame(() => {
+      pending.current = 0;
+      if (box.current) {
+        writeDrawn(box.current, rendered.current, gl.info.memory);
+      }
+    });
+  });
+  useEffect(() => {
+    const element = box.current;
+    return () => {
+      cancelAnimationFrame(pending.current);
+      pending.current = 0;
+      if (element) writeDrawn(element, null, { textures: 0, geometries: 0 });
+    };
+  }, [box]);
+  return null;
+}
+
+/** 지금 결과와 표시에서 무엇이 그려지는가 */
+function useDrawn(result: SceneResult | null, visible: boolean): Drawn | null {
+  const show = useSimStore((s) => s.view.show);
+  return useMemo(() => {
+    if (!result || !visible) return null;
+    const { version, resist } = result;
+    return {
+      version,
+      contourLines:
+        resist?.state === "patterned" ? resist.lineOffsets.length - 1 : 0,
+      resistPolygons:
+        show === "resist" && resist ? resist.polygonRings.length - 1 : 0,
+      window: resist?.windowNm.join(",") ?? null,
+    };
+  }, [result, visible, show]);
+}
+
 export default function SceneCanvas({
   box,
   onArrive,
@@ -116,6 +220,9 @@ export default function SceneCanvas({
   const wrapper = useRef<HTMLDivElement>(null);
   const at = useSimStore((s) => s.view.at);
   const Level = LEVEL_COMPONENTS[sceneOf(drawnLevel)];
+  // 결과는 여기에서 한 번만 읽어 내려 준다. 결과를 그리는 단계는 지금은 장비뿐이다.
+  const result = useSceneResult();
+  const drawn = useDrawn(result, sceneOf(drawnLevel) === "machine");
   return (
     <>
       <div ref={wrapper} data-testid="scene-view" className="h-full w-full">
@@ -130,7 +237,7 @@ export default function SceneCanvas({
           }}
         >
           <color attach="background" args={[colors.page]} />
-          <Level colors={colors} box={box} />
+          <Level colors={colors} box={box} result={result} />
           <CameraRig
             box={box}
             wrapper={wrapper}
@@ -144,6 +251,7 @@ export default function SceneCanvas({
             anchors={ANCHORS[sceneOf(drawnLevel)] ?? NO_ANCHORS}
           />
           <FrameProbe box={box} />
+          <ResultProbe box={box} drawn={drawn} />
         </Canvas>
       </div>
       {/* 캔버스의 형제다. 장면을 바꾸는 opacity 전환과 캔버스의 포인터 처리에 들지 않는다. */}

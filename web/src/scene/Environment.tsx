@@ -4,7 +4,7 @@
 
 import { ContactShadows } from "@react-three/drei";
 import { useThree } from "@react-three/fiber";
-import { useEffect } from "react";
+import { memo, useEffect } from "react";
 import { PMREMGenerator } from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { FLOOR_SIZE_M, FLOOR_X_M } from "./dimensions";
@@ -20,8 +20,21 @@ const ENVIRONMENT_SIZE = 128;
 const ENVIRONMENT_BLUR = 0;
 /** 방을 돌려 밝은 창이 웨이퍼의 거울 방향에 오게 한다(y축, rad). */
 const ENVIRONMENT_YAW = 0.6;
+/**
+ * 접촉 그림자의 크기. drei `ContactShadows`는 이 배열이 새것이면 렌더 타깃과 형상을 다시 만들고 옛것을
+ * 버리지 않는다.
+ */
+const SHADOW_SCALE: [number, number] = [FLOOR_SIZE_M[0], FLOOR_SIZE_M[2]];
 
-export function Environment({ colors }: { colors: SceneColors }) {
+/**
+ * `memo`: 결과가 바뀌어 장비 단계가 다시 그려져도 여기는 다시 렌더하지 않는다. `ContactShadows`는
+ * 렌더할 때마다 그림자를 다시 굽는다.
+ */
+export const Environment = memo(function Environment({
+  colors,
+}: {
+  colors: SceneColors;
+}) {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
   const invalidate = useThree((s) => s.invalidate);
@@ -54,7 +67,7 @@ export function Environment({ colors }: { colors: SceneColors }) {
       <ContactShadows
         frames={1}
         position={[FLOOR_X_M, 0.001, 0]}
-        scale={[FLOOR_SIZE_M[0], FLOOR_SIZE_M[2]]}
+        scale={SHADOW_SCALE}
         far={1.8}
         blur={2.2}
         opacity={0.85}
@@ -63,4 +76,4 @@ export function Environment({ colors }: { colors: SceneColors }) {
       />
     </>
   );
-}
+});
