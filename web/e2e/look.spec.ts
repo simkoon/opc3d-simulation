@@ -237,3 +237,29 @@ test("(10) 미리보기의 칩도 글자 폭이고 점선 테두리가 있다", 
   expect(panel).toBeLessThanOrEqual(text + 28);
   await page.mouse.up();
 });
+
+test("(11) 타깃과 컨투어의 선의 수는 그대로이고 컨투어는 2D와 같다", async ({
+  page,
+}) => {
+  await open3dPattern(page);
+  const count = async (name: string) =>
+    Number(await scene(page).getAttribute(name));
+  await expect(scene(page)).toHaveAttribute("data-contour-lines", /^[1-9]/);
+  await expect(scene(page)).toHaveAttribute("data-target-lines", /^[1-9]/);
+  const contour = await count("data-contour-lines");
+  const target = await count("data-target-lines");
+  await page.getByTestId("screen-2d").click();
+  // path 하나에 선이 모두 들어 있고 선마다 `M` 하나로 시작한다.
+  const lines = async (testid: string) =>
+    ((await page.getByTestId(testid).getAttribute("d")) ?? "").split("M")
+      .length - 1;
+  await expect.poll(() => lines("contour-aerial")).toBe(contour);
+  expect(await lines("target-aerial")).toBe(target);
+});
+
+/** 인쇄 패턴 단계의 빛의 세기 표시. 부품 라벨이 없어 `open`을 쓰지 않는다. */
+async function open3dPattern(page: Page) {
+  await page.goto("./?at=pattern&show=light");
+  await at(page, "pattern");
+  await expect(scene(page)).toHaveAttribute("data-result-version", /^[1-9]/);
+}

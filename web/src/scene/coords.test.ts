@@ -1,8 +1,12 @@
 import { Vector3 } from "three";
 import { describe, expect, it } from "vitest";
+import { OVERLAY_WIDTHS } from "../ui/PlotInteraction";
 import {
   fitRect,
   LAYER,
+  LAYER_STEP,
+  LAYER_TOP,
+  OVERLAY_3D,
   UNIT_NM,
   uvToScene,
   waferToScene,
@@ -57,10 +61,30 @@ describe("창의 점, 텍스처 좌표, 장면 좌표", () => {
 });
 
 describe("층의 높이", () => {
-  it("지도 < 타깃 < 컨투어이고 이웃한 층의 간격이 0보다 크다", () => {
+  it("지도 < 컨투어 < 타깃이고 이웃한 층의 간격이 0보다 크다", () => {
     expect(LAYER.map).toBe(0);
-    expect(LAYER.target - LAYER.map).toBeGreaterThan(0);
-    expect(LAYER.contour - LAYER.target).toBeGreaterThan(0);
+    expect(LAYER.contour - LAYER.map).toBeGreaterThan(0);
+    expect(LAYER.target - LAYER.contour).toBeGreaterThan(0);
+  });
+
+  it("선의 높이가 아닌 곳의 거리는 전과 같은 수다", () => {
+    // 판을 내리는 거리와 남은 레지스트를 올리는 거리(1 nm), 테두리 높이의 기준(2 nm)
+    const levels = Object.values(LAYER).sort((a, b) => a - b);
+    const steps = levels.slice(1).map((level, i) => level - levels[i]);
+    expect(LAYER_STEP).toBe(Math.min(...steps));
+    expect(LAYER_STEP).toBe(1);
+    expect(LAYER_TOP).toBe(Math.max(...levels));
+    expect(LAYER_TOP).toBe(2);
+  });
+
+  it("타깃은 컨투어보다 가늘고 뒤에 그려진다", () => {
+    // 같은 자리여도 둘 다 보인다(D-42 L9). 컨투어는 2D와 같은 굵기다.
+    const { target, contour, order } = OVERLAY_3D;
+    expect(target.core).toBeLessThan(contour.core);
+    expect(target.halo).toBeLessThan(contour.halo);
+    expect(contour).toEqual(OVERLAY_WIDTHS.contour);
+    // 컨투어의 심(order.contour + 1)보다 타깃의 후광(order.target)이 뒤다.
+    expect(order.target).toBeGreaterThan(order.contour + 1);
   });
 
   it("장면 단위 1은 패턴과 마스크에서 100 nm다", () => {

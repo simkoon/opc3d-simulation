@@ -226,8 +226,8 @@ describe("카메라의 방향", () => {
 });
 
 describe("겹친 층의 차례", () => {
-  it("지도 < 타깃 < 컨투어다", () => {
-    expect(LAYER.map).toBeLessThan(LAYER.target);
-    expect(LAYER.target).toBeLessThan(LAYER.contour);
+  it("지도 < 컨투어 < 타깃이다", () => {
+    expect(LAYER.map).toBeLessThan(LAYER.contour);
+    expect(LAYER.contour).toBeLessThan(LAYER.target);
   });
 });
