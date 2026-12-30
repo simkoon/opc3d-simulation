@@ -10,7 +10,7 @@
 
 import { useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo } from "react";
-import { BufferAttribute, BufferGeometry } from "three";
+import { BufferAttribute, BufferGeometry, type Plane } from "three";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
@@ -66,6 +66,7 @@ export function OverlayLines({
   dash,
   order,
   visible = true,
+  clip = null,
 }: {
   /** 선분의 쌍. 점마다 xyz */
   segments: Float32Array;
@@ -79,6 +80,8 @@ export function OverlayLines({
    * 재질의 `visible`. 거짓이어도 형상은 GPU에 올라가 있어, 켜고 끌 때 자원의 수가 바뀌지 않는다.
    */
   visible?: boolean;
+  /** 단면의 평면. 자르는 쪽의 선이 숨는다. */
+  clip?: Plane[] | null;
 }) {
   const invalidate = useThree((s) => s.invalidate);
   const dashSize = dash?.size;
@@ -113,9 +116,12 @@ export function OverlayLines({
   );
 
   useLayoutEffect(() => {
-    for (const line of lines) line.material.visible = visible;
+    for (const line of lines) {
+      line.material.visible = visible;
+      line.material.clippingPlanes = clip;
+    }
     invalidate();
-  }, [lines, visible, invalidate]);
+  }, [lines, visible, clip, invalidate]);
 
   useLayoutEffect(() => {
     const geometry = new LineSegmentsGeometry().setPositions(segments);
@@ -141,10 +147,15 @@ export function OverlayLines({
 export function Hairlines({
   segments,
   color,
+  order = 0,
+  clip = null,
 }: {
   /** 선분의 쌍. 점마다 xyz */
   segments: Float32Array;
   color: string;
+  /** 그리는 차례 */
+  order?: number;
+  clip?: Plane[] | null;
 }) {
   const geometry = useMemo(
     () =>
@@ -156,8 +167,12 @@ export function Hairlines({
   );
   useEffect(() => () => geometry.dispose(), [geometry]);
   return (
-    <lineSegments geometry={geometry}>
-      <lineBasicMaterial color={color} toneMapped={false} />
+    <lineSegments geometry={geometry} renderOrder={order}>
+      <lineBasicMaterial
+        color={color}
+        toneMapped={false}
+        clippingPlanes={clip}
+      />
     </lineSegments>
   );
 }

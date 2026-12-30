@@ -91,8 +91,10 @@ test("(4) 콘택 홀은 기본 도즈에서 평평한 막이고 도즈를 올리
   page,
 }) => {
   await open(page, `${RESIST}&p=contact_array`);
-  await polygons(page, "0");
-  // 전면에 남음: 창 전체의 판이 선다.
+  // 전면에 남음: 코어의 영역은 창 전체 하나이고 구멍이 없다. 창 전체의 평평한 판이 선다.
+  await polygons(page, "1");
+  await expect(scene(page)).toHaveAttribute("data-resist-holes", "0");
+  await expect(scene(page)).toHaveAttribute("data-contour-lines", "0");
   await expect(scene(page)).toHaveAttribute("data-resist-height", "0.9");
   await expect(inScene(page, "scene-message")).toContainText(
     "레지스트가 전면에 남습니다.",

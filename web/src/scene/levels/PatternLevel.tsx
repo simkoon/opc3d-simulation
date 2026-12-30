@@ -1,6 +1,6 @@
-// 인쇄 패턴 단계(1 = 100 nm): 2D의 관심 영역과 같은 창(D-31, D-32). 기판 평면 위에 빛의 세기 지도와
-// 타깃(점선), 인쇄 컨투어(실선)를, 레지스트 표시에서는 두 색 평면도를 놓는다. 창의 중심이 원점이다. 결과가
-// 오기 전에는 아무것도 그리지 않는다. 지도를 높이로 세우지 않는다: 높이 지도는 레지스트 두께로 읽힌다.
+// 인쇄 패턴 단계(1 = 100 nm): 2D의 관심 영역과 같은 창(D-31, D-32). 빛의 세기 표시는 기판 평면 위의 지도와
+// 타깃(점선), 인쇄 컨투어(실선)이고, 레지스트 표시는 기판 위의 입체와 두께 치수선이다. 창의 중심이 원점이다.
+// 결과가 오기 전에는 아무것도 그리지 않는다. 지도를 높이로 세우지 않는다: 높이 지도는 레지스트 두께로 읽힌다.
 
 import { scaleBarLength } from "../../render/ticks";
 import { computeView, type ViewMeta } from "../../render/view";
@@ -12,7 +12,7 @@ import type { Anchor } from "../LabelProjector";
 import { patternSize } from "../pattern";
 import type { ResultState } from "../resultState";
 import { LightMap } from "../results/LightMap";
-import { ResistPlan } from "../results/ResistPlan";
+import { Resist, thicknessBar } from "../results/Resist";
 import { ResultFrame } from "../results/ResultFrame";
 import type { SceneColors } from "../tokens";
 import type { SceneResult } from "../useResult";
@@ -69,16 +69,23 @@ export function PatternLevel({
   // 계산되지 않음에서는 컨투어가 없다(2D와 같다). 창이 비지 않게 흐린 빛의 지도를 둔다.
   const light = show === "light" || (dimmed && !result?.resist);
   const bar = result && floorBar("dim-pattern-bar", result.meta);
+  const thickness =
+    !light && result?.resist && result.resist.state !== "all_removed"
+      ? thicknessBar(result.meta, null)
+      : null;
   return (
     <group>
-      {/* XY에 만든 평면을 눕힌다(coords.ts). 결과 면(y = 0)과 겹치지 않게 조금 아래다. */}
-      <mesh rotation-x={-Math.PI / 2} position-y={-LAYER.target / unitNm}>
-        <planeGeometry args={[side, side]} />
-        <meshBasicMaterial
-          color={colors["scene-substrate"]}
-          toneMapped={false}
-        />
-      </mesh>
+      {/* XY에 만든 평면을 눕힌다(coords.ts). 결과 면(y = 0)과 겹치지 않게 조금 아래다. 레지스트 표시는
+          기판이 두께를 가진 입체라 `Resist`가 그린다. */}
+      {light && (
+        <mesh rotation-x={-Math.PI / 2} position-y={-LAYER.target / unitNm}>
+          <planeGeometry args={[side, side]} />
+          <meshBasicMaterial
+            color={colors["scene-substrate"]}
+            toneMapped={false}
+          />
+        </mesh>
+      )}
       {result &&
         (light ? (
           <LightMap
@@ -88,8 +95,7 @@ export function PatternLevel({
             dimmed={dimmed}
           />
         ) : (
-          // 레지스트 입체와 단면은 02.1-18이 이 자리를 바꾼다.
-          <ResistPlan result={result} colors={colors} dimmed={dimmed} />
+          <Resist result={result} colors={colors} dimmed={dimmed} />
         ))}
       {result && (
         <ResultFrame
@@ -102,6 +108,13 @@ export function PatternLevel({
         <DimLine
           dimension={bar.dimension}
           tick={bar.tick}
+          color={colors["scene-edge"]}
+        />
+      )}
+      {thickness && (
+        <DimLine
+          dimension={thickness.dimension}
+          tick={thickness.tick}
           color={colors["scene-edge"]}
         />
       )}

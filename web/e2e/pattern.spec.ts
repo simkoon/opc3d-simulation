@@ -135,13 +135,18 @@ test("(5) 레지스트로 바꾸면 범례가 없어지고 폴리곤을 그린�
   page,
 }) => {
   await open(page, "./?at=pattern");
+  const targets = await count(page, "data-target-lines");
+  expect(targets).toBeGreaterThan(0);
   await inScene(page, "show-resist").click();
   await expect(inScene(page, "legend-aerial")).toHaveCount(0);
   await expect
     .poll(() => count(page, "data-resist-polygons"))
     .toBeGreaterThan(0);
-  // 레지스트 표시에는 타깃 선을 따로 긋지 않는다(02.1-18이 윗면에 놓는다).
-  await expect(scene(page)).toHaveAttribute("data-target-lines", "0");
+  // 타깃은 레지스트 윗면에 놓인다(02.1-18). 빛의 세기 표시와 같은 수다.
+  await expect(scene(page)).toHaveAttribute(
+    "data-target-lines",
+    String(targets),
+  );
   await inScene(page, "show-light").click();
   await expect(inScene(page, "legend-aerial")).toBeVisible();
   await expect.poll(() => count(page, "data-target-lines")).toBeGreaterThan(0);

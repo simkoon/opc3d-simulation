@@ -3,7 +3,7 @@
 // 여기에서 결과의 메타로 짓는다. `scene/`을 가져오지 않는다.
 
 import { useLayoutEffect, useRef } from "react";
-import { formatAxisTick } from "../i18n/format";
+import { formatAxisTick, formatDim } from "../i18n/format";
 import { t } from "../i18n/t";
 import { scaleBarLength } from "../render/ticks";
 import { computeView } from "../render/view";
@@ -37,21 +37,29 @@ function Label({ id, text }: DimLabel) {
 }
 
 /**
- * nm 단계의 바닥 치수선 값. 길이는 2D의 스케일 바와 같은 함수다. 인쇄 패턴은 2D와 같은 글자이고, 마스크
- * 무늬는 배율을 곱한 레티클 위의 nm다. 결과 전에는 없다.
+ * nm 단계의 치수선 값. 바닥의 길이는 2D의 스케일 바와 같은 함수다. 인쇄 패턴은 2D와 같은 글자이고, 마스크
+ * 무늬는 배율을 곱한 레티클 위의 nm다. 인쇄 패턴의 레지스트 표시에는 두께(코어의 예시 값)가 더해진다.
+ * 결과 전에는 없다.
  */
 function useBarLabels(): DimLabel[] {
   const level = useSimStore((s) => levelOf(s.view.at));
+  const show = useSimStore((s) => s.view.show);
   const meta = useSimStore((s) => s.meta);
   if (!meta || (level !== "pattern" && level !== "mask")) return [];
   const barNm = scaleBarLength(2 * computeView("roi", meta).halfWidth);
+  const floor = {
+    id: "dim-pattern-bar",
+    text: t("scalebar.label", { len: formatAxisTick(barNm) }),
+  };
+  const thickness = {
+    id: "dim-thickness",
+    text: t("dim.thickness", { t: formatDim(meta.resist_thickness_nm) }),
+  };
+  // 남은 것이 없으면 치수선이 없고, 등록한 라벨도 자리를 쓰지 않는다.
   return level === "pattern"
-    ? [
-        {
-          id: "dim-pattern-bar",
-          text: t("scalebar.label", { len: formatAxisTick(barNm) }),
-        },
-      ]
+    ? show === "resist"
+      ? [floor, thickness]
+      : [floor]
     : [
         {
           id: "dim-mask-bar",

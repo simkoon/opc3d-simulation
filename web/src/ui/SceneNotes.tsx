@@ -7,6 +7,7 @@ import { useSimStore } from "../store/simStore";
 
 export function SceneNotes() {
   const at = useSimStore((s) => s.view.at);
+  const show = useSimStore((s) => s.view.show);
   const boundary = useSimStore((s) => s.meta?.boundary);
   const level = levelOf(at);
   // 렌즈에서는 퓨필에 그린 것의 주석이 둘째 줄이다. 결과 전에는 어느 쪽인지 모른다.
@@ -17,6 +18,11 @@ export function SceneNotes() {
   // 두 무늬를 함께 견주는 곳: 장비의 판과 원판, 마스크 무늬.
   const orientation =
     at !== "lens" && (level === "machine" || level === "mask");
+  // 웨이퍼의 레지스트가 보이는 곳. 규칙(포지티브)과 입체의 한계(수직 측벽)를 말한다.
+  const resist =
+    at !== "lens" &&
+    show === "resist" &&
+    (level === "machine" || level === "pattern");
   return (
     <div
       data-testid="scene-notes"
@@ -28,6 +34,12 @@ export function SceneNotes() {
       </p>
       {orientation && <p className="m-0">{t("note.orientation")}</p>}
       {lens && <p className="m-0">{lens}</p>}
+      {resist && (
+        <p className="m-0 flex flex-wrap gap-x-2">
+          <span>{t("note.resist")}</span>
+          <span>{t("note.wall")}</span>
+        </p>
+      )}
     </div>
   );
 }

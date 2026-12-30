@@ -42,11 +42,15 @@ export const ko = {
   "dim.field": (p: { w: string; h: string }) => `노광 필드 ${p.w} × ${p.h} mm`,
   "dim.reticle": (p: { d: string }) => `레티클 ${p.d} mm`,
   "dim.mask_bar": (p: { len: string }) => `레티클 위 ${p.len} nm`,
+  "dim.thickness": (p: { t: string }) => `두께 ${p.t} nm (예시 값)`,
   "note.conceptual":
     "공개 자료에 바탕한 개념 모델이며 특정 장비의 설계가 아닙니다.",
   "note.beam": "193 nm 빛은 눈에 보이지 않아 보라색으로 그렸습니다.",
   "note.orientation":
     "상의 뒤집힘은 그리지 않아 마스크와 웨이퍼의 무늬가 같은 방향입니다.",
+  "note.resist":
+    "포지티브 레지스트입니다. 임계선보다 밝게 받은 곳이 없어집니다.",
+  "note.wall": "측벽은 수직으로 그렸습니다. 깊이 방향은 계산하지 않습니다.",
   "note.orders":
     "선은 회절 차수의 중심 방향입니다. 점선은 렌즈가 받지 못하는 차수입니다.",
   "note.continuous":

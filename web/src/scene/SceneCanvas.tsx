@@ -17,6 +17,7 @@ import { useSimStore } from "../store/simStore";
 import { type DimLabel, DimLabels } from "../ui/DimLabels";
 import { CameraRig } from "./CameraRig";
 import { FOV_DEG, type SceneKey, sceneOf } from "./controls";
+import { UNIT_NM } from "./coords";
 import { FIELD_MM, RETICLE_SIDE_MM, WAFER_DIAMETER_MM } from "./dimensions";
 import { type Anchor, LabelProjector } from "./LabelProjector";
 import { MACHINE_ANCHORS, MachineLevel } from "./levels/MachineLevel";
@@ -25,6 +26,7 @@ import { floorBar, PatternLevel } from "./levels/PatternLevel";
 import { WAFER_ANCHORS, WaferLevel } from "./levels/WaferLevel";
 import { selectOrders } from "./orders";
 import { type ResultState, resultState } from "./resultState";
+import { thicknessBar } from "./results/Resist";
 import { readSceneColors, type SceneColors } from "./tokens";
 import { type SceneResult, useSceneResult } from "./useResult";
 
@@ -54,14 +56,17 @@ const ANCHORS: Partial<Record<SceneKey, readonly Anchor[]>> = {
 const NO_ANCHORS: readonly Anchor[] = [];
 
 /** 그려진 장면의 라벨 자리. 같은 창에서는 같은 목록이다. */
-function useAnchors(scene: SceneKey): readonly Anchor[] {
+function useAnchors(scene: SceneKey, solid: boolean): readonly Anchor[] {
   const meta = useSimStore((s) => s.meta);
   return useMemo(() => {
     if (scene === "pattern" || scene === "mask") {
-      return meta ? [floorBar(`dim-${scene}-bar`, meta).anchor] : NO_ANCHORS;
+      if (!meta) return NO_ANCHORS;
+      const floor = floorBar(`dim-${scene}-bar`, meta).anchor;
+      // 입체가 없으면 두께의 자리도 없고, 자리가 없는 라벨은 숨는다.
+      return solid ? [floor, thicknessBar(meta, null).anchor] : [floor];
     }
     return ANCHORS[scene] ?? NO_ANCHORS;
-  }, [scene, meta]);
+  }, [scene, meta, solid]);
 }
 
 /** 지금 보는 곳의 치수 라벨(장비와 웨이퍼). 숫자는 dimensions.ts의 것이다. nm 단계의 것은 DimLabels가 짓는다. */
@@ -124,6 +129,9 @@ interface Drawn {
   /** 그린 타깃 윤곽의 수. 타깃을 그리지 않는 장면에서는 null */
   targetLines: number | null;
   resistPolygons: number;
+  /** 그린 레지스트 입체의 높이(장면 단위)와 구멍의 수. 입체를 그리지 않으면 null */
+  resistHeight: number | null;
+  resistHoles: number | null;
   /** 컨투어를 읽은 창(nm) `왼쪽,오른쪽,아래,위`. 컨투어가 없으면 null */
   window: string | null;
   /** 그린 회절 차수, 광원 조각의 수와 스펙트럼을 그렸는가(1). 퓨필 데이터가 없으면 null */
@@ -145,6 +153,8 @@ const DRAWN_ATTRIBUTES = [
   "data-contour-lines",
   "data-target-lines",
   "data-resist-polygons",
+  "data-resist-height",
+  "data-resist-holes",
   "data-resist-window",
   "data-orders",
   "data-source-arcs",
@@ -167,6 +177,8 @@ function writeDrawn(
           drawn.contourLines,
           drawn.targetLines,
           drawn.resistPolygons,
+          drawn.resistHeight,
+          drawn.resistHoles,
           drawn.window,
           drawn.orders,
           drawn.sourceArcs,
@@ -238,23 +250,36 @@ function useDrawn(result: SceneResult | null, scene: SceneKey): Drawn | null {
   const show = useSimStore((s) => s.view.show);
   return useMemo(() => {
     if (!result || scene === "wafer") return null;
-    const { version, resist, pupil } = result;
+    const { version, meta, resist, pupil } = result;
     // 마스크 무늬에는 컨투어도 레지스트도 없다.
     const printed = scene === "mask" ? null : resist;
     const optics = scene === "machine" ? pupil : null;
     const content = optics?.content;
+    // 입체는 인쇄 패턴 단계의 레지스트 표시에만 선다. 장비의 웨이퍼는 평면도다.
+    const solid =
+      scene === "pattern" &&
+      show === "resist" &&
+      printed &&
+      printed.state !== "all_removed"
+        ? printed
+        : null;
     return {
       version,
       contourLines:
         printed?.state === "patterned" ? printed.lineOffsets.length - 1 : 0,
       targetLines:
         scene === "pattern"
-          ? show === "light" && resist
+          ? resist
             ? resist.targetOffsets.length - 1
             : 0
           : null,
       resistPolygons:
         show === "resist" && printed ? printed.polygonRings.length - 1 : 0,
+      resistHeight: solid ? meta.resist_thickness_nm / UNIT_NM.pattern : null,
+      // 고리의 수에서 폴리곤마다 하나인 바깥 고리를 뺀다.
+      resistHoles: solid
+        ? solid.ringOffsets.length - solid.polygonRings.length
+        : null,
       window: printed?.windowNm.join(",") ?? null,
       orders:
         content?.kind === "orders"
@@ -294,7 +319,10 @@ export default function SceneCanvas({
   const result = useSceneResult();
   const state = useResultState();
   const shown = useDrawn(result, sceneOf(drawnLevel));
-  const anchors = useAnchors(sceneOf(drawnLevel));
+  const anchors = useAnchors(
+    sceneOf(drawnLevel),
+    shown !== null && shown.resistHeight !== null,
+  );
   const drawn = useMemo(() => ({ state, result: shown }), [state, shown]);
   return (
     <>
