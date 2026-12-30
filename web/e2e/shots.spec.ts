@@ -90,6 +90,25 @@ const SCENE: State[] = [
     press: "rail-pupil",
     at: "lens",
   },
+  // 렌즈 정거장에서 광원의 모양이 갈리는지(D-42 L8) 환형, 다이폴 x와 나란히 본다.
+  {
+    name: "dipole-y-pupil",
+    address: "./?src=dipole_y",
+    press: "rail-pupil",
+    at: "lens",
+  },
+  {
+    name: "cquad-pupil",
+    address: "./?src=cquad",
+    press: "rail-pupil",
+    at: "lens",
+  },
+  {
+    name: "quasar-pupil",
+    address: "./?src=quasar",
+    press: "rail-pupil",
+    at: "lens",
+  },
 ];
 
 const ANALYSIS: State[] = [
