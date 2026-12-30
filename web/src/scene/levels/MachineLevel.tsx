@@ -13,6 +13,7 @@ import {
   MeshPhysicalMaterial,
   MeshStandardMaterial,
 } from "three";
+import type { Show } from "../../state/viewState";
 import { useSimStore } from "../../store/simStore";
 import { BeamPath } from "../BeamPath";
 import { fitRect } from "../coords";
@@ -35,10 +36,12 @@ import {
   waferPatternRect,
 } from "../parts";
 import { patternSize } from "../pattern";
+import type { ResultState } from "../resultState";
 import { LightMap } from "../results/LightMap";
 import { MaskMap } from "../results/MaskMap";
 import { Orders } from "../results/Orders";
 import { ResistPlan } from "../results/ResistPlan";
+import { ResultFrame } from "../results/ResultFrame";
 import { SourceDisc } from "../results/SourceDisc";
 import { GLASS_OPACITY, type SceneColors, WATER_OPACITY } from "../tokens";
 import type { SceneResult } from "../useResult";
@@ -126,9 +129,11 @@ const partCount = (parts: readonly PartGeometry[]) =>
 function Light({
   result: { meta, pupil },
   colors,
+  dimmed,
 }: {
   result: SceneResult;
   colors: SceneColors;
+  dimmed: boolean;
 }) {
   const naMax = useSimStore(
     (s) =>
@@ -139,8 +144,8 @@ function Light({
   if (!pupil || naMax === undefined) return null;
   return (
     <>
-      <SourceDisc pupil={pupil} colors={colors} />
-      <Orders pupil={pupil} naMax={naMax} colors={colors} />
+      <SourceDisc pupil={pupil} colors={colors} dimmed={dimmed} />
+      <Orders pupil={pupil} naMax={naMax} colors={colors} dimmed={dimmed} />
     </>
   );
 }
@@ -163,16 +168,54 @@ function OnRect({
   );
 }
 
+/** 결과에 묶인 것: 광원과 차수, 두 무늬와 그 둘레의 테두리 */
+function Results({
+  result,
+  colors,
+  show,
+  dimmed,
+  stale,
+}: {
+  result: SceneResult;
+  colors: SceneColors;
+  show: Show;
+  dimmed: boolean;
+  stale: boolean;
+}) {
+  const side = patternSize(result.meta);
+  // 계산되지 않음에서는 컨투어가 없다(2D와 같다). 웨이퍼가 비지 않게 흐린 빛의 지도를 둔다.
+  const light = show === "light" || (dimmed && !result.resist);
+  return (
+    <>
+      <Light result={result} colors={colors} dimmed={dimmed} />
+      <OnRect rect={reticlePatternRect} result={result}>
+        <MaskMap result={result} dimmed={dimmed} />
+        <ResultFrame side={side} shown={stale} colors={colors} />
+      </OnRect>
+      <OnRect rect={waferPatternRect} result={result}>
+        {light ? (
+          <LightMap result={result} colors={colors} hairline dimmed={dimmed} />
+        ) : (
+          <ResistPlan result={result} colors={colors} dimmed={dimmed} />
+        )}
+        <ResultFrame side={side} shown={stale} colors={colors} />
+      </OnRect>
+    </>
+  );
+}
+
 export function MachineLevel({
   colors,
   box,
   result,
+  state,
 }: {
   colors: SceneColors;
   /** 장면 상자. 시험용 속성을 적는다. */
   box: RefObject<HTMLDivElement | null>;
   /** 첫 결과 전에는 null이고 무늬 자리에 아무것도 없다. */
   result: SceneResult | null;
+  state: ResultState;
 }) {
   const show = useSimStore((s) => s.view.show);
   const scene = useMemo(() => buildParts(), []);
@@ -255,19 +298,13 @@ export function MachineLevel({
       />
       <BeamPath colors={colors} box={box} />
       {result && (
-        <>
-          <Light result={result} colors={colors} />
-          <OnRect rect={reticlePatternRect} result={result}>
-            <MaskMap result={result} />
-          </OnRect>
-          <OnRect rect={waferPatternRect} result={result}>
-            {show === "light" ? (
-              <LightMap result={result} colors={colors} hairline />
-            ) : (
-              <ResistPlan result={result} colors={colors} />
-            )}
-          </OnRect>
-        </>
+        <Results
+          result={result}
+          colors={colors}
+          show={show}
+          dimmed={state === "not-computed"}
+          stale={state === "preview" || state === "computing"}
+        />
       )}
       <Environment colors={colors} />
     </group>

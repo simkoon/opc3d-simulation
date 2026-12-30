@@ -16,6 +16,8 @@ export function useMapMaterial(
     width: number,
     height: number,
   ) => Uint8Array<ArrayBuffer>,
+  /** 1보다 작으면 투명한 재질이다(계산되지 않음). */
+  opacity: number,
 ) {
   const [width, height] = meta.display_grid;
   const material = useMemo(
@@ -33,6 +35,14 @@ export function useMapMaterial(
     [material],
   );
   const invalidate = useThree((s) => s.invalidate);
+  useLayoutEffect(() => {
+    const transparent = opacity < 1;
+    // `transparent`가 바뀌면 셰이더를 다시 골라야 한다.
+    if (material.transparent !== transparent) material.needsUpdate = true;
+    material.transparent = transparent;
+    material.opacity = opacity;
+    invalidate();
+  }, [material, opacity, invalidate]);
   useLayoutEffect(() => {
     const texture = material.map as DataTexture;
     (texture.image.data as Uint8Array).set(toBytes(values, width, height));

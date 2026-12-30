@@ -8,7 +8,7 @@ import { OVERLAY_WIDTHS } from "../../ui/PlotInteraction";
 import { LAYER, UNIT_NM } from "../coords";
 import { contourSegments, patternSize } from "../pattern";
 import { aerialBytes } from "../textures";
-import type { SceneColors } from "../tokens";
+import { NOT_COMPUTED_OPACITY, type SceneColors } from "../tokens";
 import type { SceneResult } from "../useResult";
 import { Hairlines, OverlayLines } from "./OverlayLines";
 import { useMapMaterial } from "./useMapMaterial";
@@ -21,6 +21,7 @@ export function LightMap({
   colors,
   showTarget = false,
   hairline = false,
+  dimmed = false,
 }: {
   result: SceneResult;
   colors: SceneColors;
@@ -30,8 +31,15 @@ export function LightMap({
    * 주기가 몇 px인 곳에서 선이 지도를 다 덮는다.
    */
   hairline?: boolean;
+  /** 계산되지 않음. 지도가 흐려진다. 그때 컨투어는 결과에 없다. */
+  dimmed?: boolean;
 }) {
-  const material = useMapMaterial(aerial, meta, aerialBytes);
+  const material = useMapMaterial(
+    aerial,
+    meta,
+    aerialBytes,
+    dimmed ? NOT_COMPUTED_OPACITY : 1,
+  );
   const side = patternSize(meta);
 
   const contour = useMemo(

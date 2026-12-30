@@ -24,6 +24,7 @@ import { MaskLevel } from "./levels/MaskLevel";
 import { PatternLevel } from "./levels/PatternLevel";
 import { WAFER_ANCHORS, WaferLevel } from "./levels/WaferLevel";
 import { selectOrders } from "./orders";
+import { type ResultState, resultState } from "./resultState";
 import { readSceneColors, type SceneColors } from "./tokens";
 import { type SceneResult, useSceneResult } from "./useResult";
 
@@ -36,6 +37,7 @@ const LEVEL_COMPONENTS: Record<
     colors: SceneColors;
     box: RefObject<HTMLDivElement | null>;
     result: SceneResult | null;
+    state: ResultState;
   }) => React.ReactNode
 > = {
   machine: MachineLevel,
@@ -117,8 +119,15 @@ interface Drawn {
   spectrum: number | null;
 }
 
+/** 그린 프레임의 상태와 결과. 결과를 그리지 않는 단계에서는 `result`가 null이다. */
+interface Frame {
+  state: ResultState;
+  result: Drawn | null;
+}
+
 /** 그린 결과를 장면 상자에 적는 속성 */
 const DRAWN_ATTRIBUTES = [
+  "data-result-state",
   "data-result-version",
   "data-contour-lines",
   "data-resist-polygons",
@@ -132,19 +141,25 @@ const DRAWN_ATTRIBUTES = [
 
 function writeDrawn(
   element: HTMLElement,
-  drawn: Drawn | null,
+  frame: Frame | null,
   memory: { textures: number; geometries: number },
 ): void {
-  const values = drawn && [
-    drawn.version,
-    drawn.contourLines,
-    drawn.resistPolygons,
-    drawn.window,
-    drawn.orders,
-    drawn.sourceArcs,
-    drawn.spectrum,
-    memory.textures,
-    memory.geometries,
+  const drawn = frame?.result;
+  const values = frame && [
+    frame.state,
+    ...(drawn
+      ? [
+          drawn.version,
+          drawn.contourLines,
+          drawn.resistPolygons,
+          drawn.window,
+          drawn.orders,
+          drawn.sourceArcs,
+          drawn.spectrum,
+          memory.textures,
+          memory.geometries,
+        ]
+      : []),
   ];
   for (const [i, name] of DRAWN_ATTRIBUTES.entries()) {
     const value = values?.[i];
@@ -162,10 +177,10 @@ function ResultProbe({
   drawn,
 }: {
   box: RefObject<HTMLDivElement | null>;
-  drawn: Drawn | null;
+  drawn: Frame;
 }) {
   const invalidate = useThree((s) => s.invalidate);
-  const rendered = useRef<Drawn | null>(null);
+  const rendered = useRef<Frame | null>(null);
   const pending = useRef(0);
   useLayoutEffect(() => {
     // 그린 것이 바뀌면 적을 프레임이 하나는 있어야 한다.
@@ -190,6 +205,14 @@ function ResultProbe({
     };
   }, [box]);
   return null;
+}
+
+/** 장면이 그리는 결과가 지금 입력의 것인가 */
+function useResultState(): ResultState {
+  const status = useSimStore((s) => s.status);
+  const resultQuality = useSimStore((s) => s.resultQuality);
+  const showComputing = useSimStore((s) => s.showComputing);
+  return resultState({ status, resultQuality, showComputing });
 }
 
 /** 지금 결과와 표시에서 무엇이 그려지는가 */
@@ -242,7 +265,9 @@ export default function SceneCanvas({
   const Level = LEVEL_COMPONENTS[sceneOf(drawnLevel)];
   // 결과는 여기에서 한 번만 읽어 내려 준다. 결과를 그리는 단계는 지금은 장비뿐이다.
   const result = useSceneResult();
-  const drawn = useDrawn(result, sceneOf(drawnLevel) === "machine");
+  const state = useResultState();
+  const shown = useDrawn(result, sceneOf(drawnLevel) === "machine");
+  const drawn = useMemo(() => ({ state, result: shown }), [state, shown]);
   return (
     <>
       <div ref={wrapper} data-testid="scene-view" className="h-full w-full">
@@ -257,7 +282,7 @@ export default function SceneCanvas({
           }}
         >
           <color attach="background" args={[colors.page]} />
-          <Level colors={colors} box={box} result={result} />
+          <Level colors={colors} box={box} result={result} state={state} />
           <CameraRig
             box={box}
             wrapper={wrapper}

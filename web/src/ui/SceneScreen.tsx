@@ -20,6 +20,7 @@ import { ScaleBadge } from "./ScaleBadge";
 import { ScaleLadder } from "./ScaleLadder";
 import { SceneBoundary, SceneError, SceneLoading } from "./SceneFallback";
 import { SceneNotes } from "./SceneNotes";
+import { SceneStatus } from "./SceneStatus";
 import { ShowToggle } from "./ShowToggle";
 import { ViewButtons } from "./ViewButtons";
 import { useWheelHint, WheelHint } from "./WheelHint";
@@ -123,8 +124,12 @@ export function SceneScreen() {
               onBusy={setBusy}
               onWheelBlocked={showHint}
             />
-            {/* 장면이 올라온 뒤에만 보인다. */}
-            <ScaleBadge />
+            {/* 장면이 올라온 뒤에만 보인다. 위쪽 겹침: 왼쪽 위의 축척 배지, 오른쪽 위의 상태 칩,
+                그 아래 가운데의 말. 600px보다 좁으면 한 열로 쌓여 겹치지 않는다. */}
+            <div className="pointer-events-none absolute inset-x-0 top-0 grid grid-cols-1 items-start gap-2 p-2 min-[600px]:grid-cols-[1fr_auto]">
+              <ScaleBadge />
+              <SceneStatus />
+            </div>
             {/* 아래 줄. 600px부터는 세 칸이라 가운데(다음 버튼)가 상자의 가운데에 선다. 그보다 좁으면
                 시점 버튼 왼쪽에 표시 토글과 다음 버튼이 위아래로 선다. 다음 버튼은 시점 버튼을 뺀
                 나머지의 가운데다. 어느 폭에서도 겹치지 않는다. */}

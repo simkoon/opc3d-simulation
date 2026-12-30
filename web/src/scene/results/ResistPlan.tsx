@@ -8,15 +8,18 @@ import { computeView } from "../../render/view";
 import { LAYER, UNIT_NM } from "../coords";
 import { patternSize } from "../pattern";
 import { polygonsToShapes } from "../shapes";
-import type { SceneColors } from "../tokens";
+import { NOT_COMPUTED_OPACITY, type SceneColors } from "../tokens";
 import type { SceneResult } from "../useResult";
 
 export function ResistPlan({
   result: { meta, resist },
   colors,
+  dimmed = false,
 }: {
   result: SceneResult;
   colors: SceneColors;
+  /** 계산되지 않음 */
+  dimmed?: boolean;
 }) {
   const side = patternSize(meta);
   const remains = useMemo(() => {
@@ -30,15 +33,19 @@ export function ResistPlan({
   }, [resist, meta, side]);
   useEffect(() => () => remains?.dispose(), [remains]);
 
+  // `transparent`를 바꾸면 재질을 새로 만든다(key).
+  const fade = {
+    key: String(dimmed),
+    transparent: dimmed,
+    opacity: dimmed ? NOT_COMPUTED_OPACITY : 1,
+    toneMapped: false,
+  };
   if (!resist) return null;
   return (
     <group>
       <mesh rotation-x={-Math.PI / 2}>
         <planeGeometry args={[side, side]} />
-        <meshBasicMaterial
-          color={colors["scene-substrate"]}
-          toneMapped={false}
-        />
+        <meshBasicMaterial {...fade} color={colors["scene-substrate"]} />
       </mesh>
       {remains && (
         <mesh
@@ -47,10 +54,7 @@ export function ResistPlan({
           rotation-x={-Math.PI / 2}
           dispose={null}
         >
-          <meshBasicMaterial
-            color={colors["scene-resist"]}
-            toneMapped={false}
-          />
+          <meshBasicMaterial {...fade} color={colors["scene-resist"]} />
         </mesh>
       )}
     </group>

@@ -3,21 +3,38 @@
 
 import { patternSize } from "../pattern";
 import { maskBytes } from "../textures";
+import { NOT_COMPUTED_OPACITY } from "../tokens";
 import type { SceneResult } from "../useResult";
 import { useMapMaterial } from "./useMapMaterial";
 
-export function MaskMap({ result }: { result: SceneResult }) {
-  return result.mask ? <Plane values={result.mask} meta={result.meta} /> : null;
+export function MaskMap({
+  result,
+  dimmed = false,
+}: {
+  result: SceneResult;
+  /** 계산되지 않음 */
+  dimmed?: boolean;
+}) {
+  return result.mask ? (
+    <Plane values={result.mask} meta={result.meta} dimmed={dimmed} />
+  ) : null;
 }
 
 function Plane({
   values,
   meta,
+  dimmed,
 }: {
   values: Float32Array;
   meta: SceneResult["meta"];
+  dimmed: boolean;
 }) {
-  const material = useMapMaterial(values, meta, maskBytes);
+  const material = useMapMaterial(
+    values,
+    meta,
+    maskBytes,
+    dimmed ? NOT_COMPUTED_OPACITY : 1,
+  );
   const side = patternSize(meta);
   return (
     // XY에 만든 평면을 눕힌다(coords.ts).

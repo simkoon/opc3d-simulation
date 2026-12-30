@@ -44,7 +44,7 @@ export function ScaleBadge() {
     <div
       // 장면 위의 라벨은 이 상자를 비켜 선다.
       data-avoid-labels=""
-      className="pointer-events-none absolute top-2 left-2 max-w-[calc(100%-16px)] rounded-sm border border-line bg-overlay-chip px-2 py-1 text-label"
+      className="max-w-full justify-self-start rounded-sm border border-line bg-overlay-chip px-2 py-1 text-label"
     >
       <p data-testid="scale-badge" className="m-0 font-semibold text-ink">
         {t(TITLES[level])}

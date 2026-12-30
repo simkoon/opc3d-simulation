@@ -65,6 +65,7 @@ export function OverlayLines({
   width,
   dash,
   order,
+  visible = true,
 }: {
   /** 선분의 쌍. 점마다 xyz */
   segments: Float32Array;
@@ -74,6 +75,10 @@ export function OverlayLines({
   dash?: Dash;
   /** 그리는 차례. 후광이 `order`, 심이 `order + 1`이다. */
   order: number;
+  /**
+   * 재질의 `visible`. 거짓이어도 형상은 GPU에 올라가 있어, 켜고 끌 때 자원의 수가 바뀌지 않는다.
+   */
+  visible?: boolean;
 }) {
   const invalidate = useThree((s) => s.invalidate);
   const dashSize = dash?.size;
@@ -106,6 +111,11 @@ export function OverlayLines({
     },
     [lines],
   );
+
+  useLayoutEffect(() => {
+    for (const line of lines) line.material.visible = visible;
+    invalidate();
+  }, [lines, visible, invalidate]);
 
   useLayoutEffect(() => {
     const geometry = new LineSegmentsGeometry().setPositions(segments);

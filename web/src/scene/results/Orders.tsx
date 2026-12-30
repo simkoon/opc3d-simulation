@@ -23,6 +23,7 @@ import {
   LineBasicMaterial,
   LineDashedMaterial,
   LineSegments,
+  type Material,
   Matrix4,
   MeshBasicMaterial,
   PlaneGeometry,
@@ -34,6 +35,7 @@ import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import type { PupilContent, PupilData } from "../../compute/types";
+import { dimMaterial } from "../dim";
 import {
   MAX_ORDERS,
   ORDER_LIMIT,
@@ -43,7 +45,11 @@ import {
 } from "../orders";
 import { apertureCenter, apertureMaxRadius, beamPath } from "../parts";
 import { makeDataTexture, spectrumBytes } from "../textures";
-import { CONE_OPACITY, type SceneColors } from "../tokens";
+import {
+  CONE_OPACITY,
+  NOT_COMPUTED_OPACITY,
+  type SceneColors,
+} from "../tokens";
 
 const [, , RETICLE, , , WAFER] = beamPath;
 
@@ -210,10 +216,12 @@ function Lines({
   content,
   naMax,
   colors,
+  dimmed,
 }: {
   content: Extract<PupilContent, { kind: "orders" }>;
   naMax: number;
   colors: SceneColors;
+  dimmed: boolean;
 }) {
   const drawn = useMemo(() => objects(colors), [colors]);
   useEffect(() => () => dispose(drawn), [drawn]);
@@ -231,6 +239,15 @@ function Lines({
     symbols.current = drawing.symbols;
     invalidate();
   }, [drawn, content, naMax, invalidate]);
+  useLayoutEffect(() => {
+    for (const line of [drawn.solid, drawn.thin, drawn.bars, drawn.dashed]) {
+      dimMaterial(line.material as Material, dimmed);
+    }
+    for (const mesh of [drawn.dots, drawn.rings, drawn.blocked]) {
+      dimMaterial(mesh.material as Material, dimmed, { transparent: true });
+    }
+    invalidate();
+  }, [drawn, dimmed, invalidate]);
   useFrame(({ camera }) => {
     placeSymbols(drawn, symbols.current, camera.quaternion);
   });
@@ -245,11 +262,13 @@ function Spectrum({
   na,
   naMax,
   colors,
+  dimmed,
 }: {
   content: Extract<PupilContent, { kind: "continuous" }>;
   na: number;
   naMax: number;
   colors: SceneColors;
+  dimmed: boolean;
 }) {
   const { nx, ny, step } = content;
   const k = apertureMaxRadius / naMax;
@@ -317,6 +336,7 @@ function Spectrum({
       >
         <meshBasicMaterial
           map={texture}
+          opacity={dimmed ? NOT_COMPUTED_OPACITY : 1}
           transparent
           depthWrite={false}
           side={DoubleSide}
@@ -326,7 +346,7 @@ function Spectrum({
       <mesh geometry={cone} scale={[radius, 1, radius]} dispose={null}>
         <meshBasicMaterial
           color={colors.beam}
-          opacity={CONE_OPACITY}
+          opacity={CONE_OPACITY * (dimmed ? NOT_COMPUTED_OPACITY : 1)}
           transparent
           depthWrite={false}
           side={DoubleSide}
@@ -341,15 +361,24 @@ export function Orders({
   pupil: { content, na },
   naMax,
   colors,
+  dimmed = false,
 }: {
   pupil: PupilData;
   /** 코어의 NA 컨트롤의 최댓값. 조리개 고리와 같은 배율을 쓴다. */
   naMax: number;
   colors: SceneColors;
+  /** 계산되지 않음 */
+  dimmed?: boolean;
 }) {
   return content.kind === "orders" ? (
-    <Lines content={content} naMax={naMax} colors={colors} />
+    <Lines content={content} naMax={naMax} colors={colors} dimmed={dimmed} />
   ) : (
-    <Spectrum content={content} na={na} naMax={naMax} colors={colors} />
+    <Spectrum
+      content={content}
+      na={na}
+      naMax={naMax}
+      colors={colors}
+      dimmed={dimmed}
+    />
   );
 }

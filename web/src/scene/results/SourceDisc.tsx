@@ -13,7 +13,7 @@ import {
 import type { PupilData } from "../../compute/types";
 import { sourceCenter, sourceRadius } from "../parts";
 import { sourceOutlines, sourceToScene } from "../source";
-import type { SceneColors } from "../tokens";
+import { NOT_COMPUTED_OPACITY, type SceneColors } from "../tokens";
 
 const CIRCLE_SEGMENTS = 72;
 
@@ -57,9 +57,12 @@ function unitCircle(): BufferGeometry {
 export function SourceDisc({
   pupil,
   colors,
+  dimmed = false,
 }: {
   pupil: PupilData;
   colors: SceneColors;
+  /** 계산되지 않음. 광원의 조각만 흐려지고 σ = 1의 원은 그대로다. */
+  dimmed?: boolean;
 }) {
   const disc = useMemo(() => discGeometry(pupil), [pupil]);
   useEffect(() => () => disc.dispose(), [disc]);
@@ -69,6 +72,9 @@ export function SourceDisc({
     <group position={sourceCenter}>
       <mesh geometry={disc} dispose={null}>
         <meshBasicMaterial
+          key={String(dimmed)}
+          transparent={dimmed}
+          opacity={dimmed ? NOT_COMPUTED_OPACITY : 1}
           color={colors.beam}
           side={DoubleSide}
           toneMapped={false}
