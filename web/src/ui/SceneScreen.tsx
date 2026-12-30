@@ -5,6 +5,7 @@ import {
   type KeyboardEvent,
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -27,6 +28,7 @@ import { SceneNotes } from "./SceneNotes";
 import { LegendBelow, SceneStatus } from "./SceneStatus";
 import { SectionBelow, SectionControls } from "./SectionControls";
 import { ShowToggle } from "./ShowToggle";
+import { arrivalText, useSceneSummary } from "./sceneText";
 import { ViewButtons } from "./ViewButtons";
 import { useWheelHint, WheelHint } from "./WheelHint";
 
@@ -45,7 +47,12 @@ const KEY_COMMANDS: Record<string, CameraCommand> = {
   Home: { kind: "reset" },
 };
 
-export function SceneScreen() {
+export function SceneScreen({
+  onAnnounce,
+}: {
+  /** 카메라가 도착한 곳을 앱의 알림 문단에 싣는다. */
+  onAnnounce: (message: string) => void;
+}) {
   const view = useSimStore((s) => s.view);
   const setScreen = useSimStore((s) => s.setScreen);
   const box = useRef<HTMLDivElement>(null);
@@ -60,9 +67,22 @@ export function SceneScreen() {
     setTarget(view.at);
     setArrived(null);
   }
+  // 마지막으로 알린 곳. 처음 열 때의 도착과, 같은 곳의 처음 시점으로 돌아오는 것은 알리지 않는다.
+  const announced = useRef(view.at);
+  const onArrive = useCallback(
+    (station: Station) => {
+      setArrived(station);
+      if (station === announced.current) return;
+      announced.current = station;
+      onAnnounce(arrivalText(station));
+    },
+    [onAnnounce],
+  );
   // 보는 곳이 그대로인 채 카메라가 움직이는 중(처음 시점으로 돌아가기)
   const [busy, setBusy] = useState(false);
   const keysId = useId();
+  const summaryId = useId();
+  const summary = useSceneSummary();
   const [hint, showHint] = useWheelHint();
   // 라벨이나 형상으로 부품을 고르면 표의 컨트롤로 간다. 바꿀 값이 없는 부품은 아래에 그 설명을 둔다.
   useEffect(() => onSelectPart((id) => navigateTo(PART_TARGETS[id])), []);
@@ -112,7 +132,7 @@ export function SceneScreen() {
         data-label-host=""
         role="group"
         aria-label={t("scene.aria")}
-        aria-describedby={keysId}
+        aria-describedby={`${summaryId} ${keysId}`}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: 키로 카메라를 다루는 곳이다(02.1-UI-SPEC "Camera and Input").
         tabIndex={0}
         onKeyDown={onKeyDown}
@@ -132,7 +152,7 @@ export function SceneScreen() {
           <Suspense fallback={<SceneLoading />}>
             <Scene
               box={box}
-              onArrive={setArrived}
+              onArrive={onArrive}
               onBusy={setBusy}
               onWheelBlocked={showHint}
             />
@@ -163,6 +183,9 @@ export function SceneScreen() {
             </div>
           </Suspense>
         </SceneBoundary>
+        <p id={summaryId} data-testid="scene-summary" className="sr-only">
+          {summary}
+        </p>
         <p id={keysId} className="sr-only">
           {t("scene.keys")}
         </p>

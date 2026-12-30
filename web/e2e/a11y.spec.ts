@@ -80,7 +80,6 @@ const sceneTabOrder = (next: string[]) => [
   "zoom-in",
   "zoom-out",
   "view-reset",
-  "view-top",
 ];
 
 /** aerial 플롯은 문서 처음에서 이 횟수 안의 Tab으로 닿아야 한다. */
@@ -648,7 +647,7 @@ test("(10) 언어는 ko이고 알림 영역은 앱 알림과 포커스된 읽기
   }
 });
 
-/** 3D 장면을 열고 첫 도착, 첫 결과, 라벨의 자리잡기까지 기다린다. */
+/** 3D 장면을 열고 첫 도착과 첫 결과까지 기다린다. 장비 단계면 라벨의 자리잡기도 기다린다. */
 async function openScene(page: Page, query = "") {
   await page.goto(`./${query}`);
   await expect(page.getByTestId("scene")).toHaveAttribute(
@@ -659,7 +658,9 @@ async function openScene(page: Page, query = "") {
     "data-result-version",
     /\d/,
   );
-  await expect(page.getByTestId("part-stage")).toBeVisible();
+  if (!query.includes("at=pattern")) {
+    await expect(page.getByTestId("part-stage")).toBeVisible();
+  }
 }
 
 for (const [query, next] of [

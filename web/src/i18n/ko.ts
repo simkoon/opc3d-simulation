@@ -36,6 +36,16 @@ export const ko = {
     `렌즈와 웨이퍼 사이를 물로 채웁니다. 굴절률 ${p.n}, 고정된 값입니다.`,
   "part.stage.desc": "웨이퍼를 올립니다. 누르면 디포커스로 갑니다.",
 
+  "scene.summary": (p: {
+    shape: string;
+    preset: string;
+    na: string;
+    f: string;
+  }) =>
+    `빛은 ArF 레이저에서 조명계, 레티클, 투영 렌즈, 액침 후드를 지나 웨이퍼에 닿습니다. 조명 ${p.shape}, 패턴 ${p.preset}, NA ${p.na}, 디포커스 ${p.f} nm.`,
+  "scene.moved_sr": (p: { name: string; scale: string }) =>
+    `보는 곳: ${p.name}. ${p.scale}`,
+  "scene.overview": "장비 전체",
   "scene.keys":
     "방향키로 돌리고 +와 −로 확대합니다. Home은 처음 시점, Esc는 장비 전체입니다.",
   // 시점

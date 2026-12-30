@@ -8,7 +8,7 @@ import { computeView } from "../render/view";
 import { type Level, levelOf } from "../state/viewState";
 import { useSimStore } from "../store/simStore";
 
-const TITLES = {
+export const SCALE_TITLES = {
   machine: "scale.machine",
   mask: "scale.mask",
   wafer: "scale.wafer",
@@ -47,7 +47,7 @@ export function ScaleBadge() {
       className="max-w-full justify-self-start rounded-sm border border-line bg-overlay-chip px-2 py-1 text-label"
     >
       <p data-testid="scale-badge" className="m-0 font-semibold text-ink">
-        {t(TITLES[level])}
+        {t(SCALE_TITLES[level])}
       </p>
       <p data-testid="scale-note" className="m-0 text-ink-secondary">
         {note(level, meta)}

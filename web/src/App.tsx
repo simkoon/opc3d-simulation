@@ -60,6 +60,8 @@ export function App() {
   }
   // 링크 복사의 결과. 아래의 알림 문단이 읽는다.
   const [shared, setShared] = useState("");
+  // 3D에서 카메라가 도착한 곳. 아래의 알림 문단이 읽는다.
+  const [moved, setMoved] = useState("");
   // 2D에서는 포커스가 들어간 영역이 지금 보는 단계다. focusin은 위로 올라와 문서에서 한 번에 받는다.
   useEffect(() => {
     if (scene) return;
@@ -122,6 +124,15 @@ export function App() {
       ? t("status.done_sr")
       : "";
 
+  // 결과의 알림과 카메라의 알림은 뒤에 생긴 하나만 둔다. 결과의 글이 새로 생기면 이동의 글을 지우고,
+  // 2D에는 이동의 글이 없다.
+  const [heard, setHeard] = useState(announcement);
+  if (heard !== announcement) {
+    setHeard(announcement);
+    if (announcement) setMoved("");
+  }
+  if (!scene && moved) setMoved("");
+
   return (
     <div className="min-h-screen bg-page text-body text-ink">
       {/* 촘촘할 때 한 줄 40px. 좁거나 터치면 버튼 줄이 제목 아래로 내려간다. */}
@@ -170,7 +181,7 @@ export function App() {
       {/* 문단은 통째로 읽는 영역(atomic)이 아니라 바뀐 조각만 읽힌다. 복사 결과가 나타나고 사라져도
           완료 문장은 다시 읽히지 않는다. */}
       <p aria-live="polite" className="sr-only">
-        <span>{announcement}</span>
+        <span>{moved || announcement}</span>
         <span>{shared}</span>
       </p>
 
@@ -207,7 +218,7 @@ export function App() {
             onRetry={retryEngine}
           />
         ) : scene ? (
-          <SceneScreen />
+          <SceneScreen onAnnounce={setMoved} />
         ) : (
           <div className="flex w-full min-w-0 flex-col gap-2">
             <div data-region="view">

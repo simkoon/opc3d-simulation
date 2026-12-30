@@ -20,7 +20,7 @@ import { useSimStore } from "../store/simStore";
 import { goToPart } from "./choosePart";
 import { focusRing } from "./ParamRow";
 
-const NAMES = {
+export const PART_NAMES = {
   laser: "part.laser",
   illuminator: "part.illuminator",
   reticle: "part.reticle",
@@ -102,7 +102,7 @@ function PartLabel({
         onBlur={() => setFocusPart(null)}
         className={labelClass}
       >
-        {t(NAMES[id])}
+        {t(PART_NAMES[id])}
       </button>
       {description && (
         <span id={descriptionId} className="sr-only">

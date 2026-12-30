@@ -7,7 +7,7 @@ import { LEVELS, levelOf, stationOfLevel } from "../state/viewState";
 import { useSimStore } from "../store/simStore";
 import { toggleItemClass } from "./ViewToolbar";
 
-const LABELS = {
+export const LEVEL_NAMES = {
   machine: "ladder.machine",
   mask: "ladder.mask",
   wafer: "ladder.wafer",
@@ -38,7 +38,7 @@ export function ScaleLadder() {
           data-testid={`ladder-${l}`}
           className={toggleItemClass}
         >
-          {t(LABELS[l])}
+          {t(LEVEL_NAMES[l])}
         </ToggleGroup.Item>
       ))}
     </ToggleGroup.Root>
