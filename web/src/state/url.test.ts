@@ -19,6 +19,7 @@ import {
   type UrlState,
   writeUrl,
 } from "./url";
+import { DEFAULT_VIEW, SCREENS, SHOWS, STATIONS } from "./viewState";
 
 // 주소와 화면 상태 사이의 왕복(APP-03). 카탈로그는 손으로 옮겨 적지 않고 코어(WASM)의 것을 쓴다.
 
@@ -56,6 +57,7 @@ const defaults = (): UrlState => ({
   scenario: { preset: "dense_ls" },
   cutline: null,
   viewMode: "roi",
+  view: { ...DEFAULT_VIEW },
 });
 
 const read = (search: string) => readUrl(search, catalog);
@@ -113,6 +115,12 @@ function anyState(): fc.Arbitrary<UrlState> {
           optics: fc.record(optics),
           cutline,
           viewMode: fc.constantFrom("roi" as const, "full" as const),
+          view: fc.record({
+            screen: fc.constantFrom(...SCREENS),
+            at: fc.constantFrom(...STATIONS),
+            show: fc.constantFrom(...SHOWS),
+            section: fc.boolean(),
+          }),
         })
         .map((r) => ({
           scenario: {
@@ -123,6 +131,7 @@ function anyState(): fc.Arbitrary<UrlState> {
           } as Scenario,
           cutline: r.cutline,
           viewMode: r.viewMode,
+          view: { ...r.view },
         }));
     });
 }
@@ -191,6 +200,7 @@ describe("writeUrl", () => {
         },
         cutline: { orientation: "vertical", position_nm: -12.5 },
         viewMode: "full",
+        view: { ...DEFAULT_VIEW },
       },
       catalog,
       [],
@@ -409,6 +419,10 @@ describe("속성", () => {
     "diff",
     "cut",
     "view",
+    "screen",
+    "at",
+    "show",
+    "sec",
     "foo",
   );
   const value = fc.oneof(
@@ -421,6 +435,10 @@ describe("속성", () => {
       "h:0",
       "v:1e999",
       "full",
+      "2d",
+      "3d",
+      "pattern",
+      "resist",
       "__proto__",
       "constructor",
       "toString",
@@ -444,7 +462,11 @@ describe("속성", () => {
     await fc.assert(
       fc.asyncProperty(search, async (text) => {
         const { state, status } = read(text);
-        const { scenario, cutline, viewMode } = state;
+        const { scenario, cutline, viewMode, view } = state;
+        expect(SCREENS).toContain(view.screen);
+        expect(STATIONS).toContain(view.at);
+        expect(SHOWS).toContain(view.show);
+        expect(typeof view.section).toBe("boolean");
         expect(PRESETS).toContain(scenario.preset);
         const { shape, ...numbers } = scenario.optics ?? {};
         if (shape !== undefined) expect(SHAPES).toContain(shape);
@@ -458,10 +480,102 @@ describe("속성", () => {
           expect(Number.isFinite(cutline.position_nm)).toBe(true);
         }
         if (status === "unreadable" || status === "newer") {
-          expect(state).toEqual(defaults());
+          // screen만은 읽을 수 없는 링크에서도 읽는다.
+          expect(state).toEqual({
+            ...defaults(),
+            view: { ...DEFAULT_VIEW, screen: view.screen },
+          });
         }
       }),
       { numRuns: 1000 },
     );
+  });
+});
+
+describe("보기 키 (screen, at, show, sec)", () => {
+  it("키가 없으면 3D의 장비 전체, 빛의 세기, 단면 없음이다", () => {
+    expect(read("").state.view).toEqual(DEFAULT_VIEW);
+    expect(read("?v=1&p=l_shape&na=1.2").state.view).toEqual(DEFAULT_VIEW);
+  });
+
+  it("허용 값을 읽는다", () => {
+    const link = read("?screen=2d&at=pattern&show=resist&sec=1");
+    expect(link.status).toBe("ok");
+    expect(link.state.view).toEqual({
+      screen: "2d",
+      at: "pattern",
+      show: "resist",
+      section: true,
+    });
+    expect(read("?screen=3d&sec=0").status).toBe("ok");
+  });
+
+  it.each(["screen=xx", "at=moon", "show=x", "sec=2", "at=__proto__"])(
+    "%s: 기본값이 되고 ignored다",
+    (bad) => {
+      const link = read(`?cd=70&${bad}`);
+      expect(link.status).toBe("ignored");
+      expect(link.state.view).toEqual(DEFAULT_VIEW);
+      expect(link.state.scenario).toEqual({ preset: "dense_ls", cd_nm: 70 });
+      expect(link.extra).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["?v=1&p=nope&cd=70&at=wafer", "unreadable"],
+    ["?v=99&p=dense_ls&cd=70&at=wafer", "newer"],
+  ] as const)("%s: screen만은 읽는다", (search, status) => {
+    const link = read(`${search}&screen=2d`);
+    expect(link.status).toBe(status);
+    expect(link.state).toEqual({
+      ...defaults(),
+      view: { ...DEFAULT_VIEW, screen: "2d" },
+    });
+    expect(read(search).state.view).toEqual(DEFAULT_VIEW);
+  });
+
+  it("길이 제한을 넘은 주소는 screen도 읽지 않는다", () => {
+    const link = read(`?screen=2d&x=${"a".repeat(URL_MAX_LENGTH)}`);
+    expect(link.status).toBe("unreadable");
+    expect(link.state.view).toEqual(DEFAULT_VIEW);
+  });
+
+  it.each(["?screen=2d", "?utm_source=x&screen=2d"])(
+    "%s: ok이고 값은 맨 주소와 같다",
+    (search) => {
+      const link = read(search);
+      expect(link.status).toBe("ok");
+      expect(link.extra).toEqual([]);
+      expect(link.state).toEqual({
+        ...read("").state,
+        view: { ...DEFAULT_VIEW, screen: "2d" },
+      });
+    },
+  );
+
+  it("기본값이 아닌 것만 view 뒤에 screen, at, show, sec 순서로 쓴다", () => {
+    const state: UrlState = {
+      ...defaults(),
+      view: { screen: "2d", at: "pattern", show: "resist", section: true },
+    };
+    expect(writeUrl(state, catalog, [["foo", "1"]])).toContain(
+      "&view=roi&screen=2d&at=pattern&show=resist&sec=1&foo=1",
+    );
+    const plain = writeUrl(defaults(), catalog, []);
+    for (const key of ["screen", "at", "show", "sec"]) {
+      expect(new URLSearchParams(plain).has(key), key).toBe(false);
+    }
+  });
+
+  it("읽고 다시 써도 같은 값이 나온다", () => {
+    const link = read("?at=pattern&show=resist&sec=1&diff=20&screen=2d");
+    const params = new URLSearchParams(
+      writeUrl(link.state, catalog, link.extra),
+    );
+    expect(params.get("screen")).toBe("2d");
+    expect(params.get("at")).toBe("pattern");
+    expect(params.get("show")).toBe("resist");
+    expect(params.get("sec")).toBe("1");
+    expect(params.get("diff")).toBe("20");
   });
 });

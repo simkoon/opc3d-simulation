@@ -13,6 +13,7 @@ import type {
   WorkerRequest,
   WorkerResponse,
 } from "../compute/types";
+import { DEFAULT_VIEW } from "../state/viewState";
 import {
   getLinkExtra,
   resetSimStore,
@@ -413,5 +414,77 @@ describe("링크의 확산 길이", () => {
     const { emit } = start(LINK);
     emit(ready);
     expect(state().scenario).not.toHaveProperty("diffusion_nm");
+  });
+});
+
+describe("보기 상태", () => {
+  const view = { at: "pattern", show: "resist", section: true } as const;
+  const VIEW_KEYS = "&screen=2d&at=pattern&show=resist&sec=1";
+
+  it("screen은 엔진이 준비되기 전에 읽는다", () => {
+    start("?screen=2d");
+    expect(state().view).toEqual({ ...DEFAULT_VIEW, screen: "2d" });
+  });
+
+  it.each([`${LINK}${VIEW_KEYS}`, `${LINK}${VIEW_KEYS}&foo=1`])(
+    "%s: ok·ignored 링크는 view 전체를 받는다",
+    (search) => {
+      start(search).emit(ready);
+      expect(state().view).toEqual({ screen: "2d", ...view });
+    },
+  );
+
+  it.each([`?p=nope${VIEW_KEYS}`, `?v=99${VIEW_KEYS}`])(
+    "%s: unreadable·newer 링크는 screen만 받는다",
+    (search) => {
+      start(search).emit(ready);
+      expect(state().view).toEqual({ ...DEFAULT_VIEW, screen: "2d" });
+    },
+  );
+
+  it("첫 ready 전에 화면을 바꿨으면 링크가 되돌리지 않는다", () => {
+    for (const search of ["?screen=2d&cd=70", "?screen=2d&p=nope", ""]) {
+      const ctx = start(search);
+      const next = state().view.screen === "2d" ? "3d" : "2d";
+      state().setScreen(next);
+      ctx.emit(ready);
+      expect(state().view.screen, search).toBe(next);
+      stopEngine();
+      resetSimStore();
+    }
+  });
+
+  it("보기 상태는 계산을 청하지 않는다", () => {
+    const ctx = start();
+    ctx.emit(ready);
+    ctx.answer();
+    const before = ctx.current().posted.length;
+    state().setScreen("2d");
+    state().goTo("pattern", "resist");
+    state().setShow("light");
+    state().setSection(true);
+    expect(ctx.current().posted).toHaveLength(before);
+  });
+
+  it("goTo에 표시를 주지 않으면 지금 표시가 남는다", () => {
+    state().setShow("resist");
+    state().goTo("reticle");
+    expect(state().view).toMatchObject({ at: "reticle", show: "resist" });
+  });
+
+  it("같은 값을 넣으면 view 객체가 바뀌지 않는다", () => {
+    const before = state().view;
+    state().setScreen("3d");
+    state().goTo("overview");
+    state().setShow("light");
+    state().setSection(false);
+    expect(state().view).toBe(before);
+  });
+
+  it("resetSimStore 뒤에는 기본값이다", () => {
+    state().setScreen("2d");
+    state().setSection(true);
+    resetSimStore();
+    expect(state().view).toEqual(DEFAULT_VIEW);
   });
 });

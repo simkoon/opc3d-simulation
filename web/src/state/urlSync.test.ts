@@ -377,3 +377,60 @@ describe("startUrlSync", () => {
     expect(ctx.written).toEqual([]);
   });
 });
+
+describe("보기 상태의 쓰기", () => {
+  it("간격을 기다리지 않고 바로 쓰고, 기본값이면 키를 뺀다", () => {
+    const ctx = drawn();
+    state().setDim("cd", 80);
+    ctx.answer();
+    ctx.flush();
+    ctx.written.length = 0;
+    // 방금 쓴 직후라 간격 안이다.
+    state().setDim("cd", 90);
+    ctx.answer();
+    ctx.flush();
+    ctx.written.length = 0;
+    state().setScreen("2d");
+    expect(ctx.written).toHaveLength(1);
+    expect(ctx.params().get("screen")).toBe("2d");
+    state().goTo("pattern", "resist");
+    state().setSection(true);
+    expect(ctx.written).toHaveLength(3);
+    expect(ctx.written.at(-1)).toContain(
+      "&screen=2d&at=pattern&show=resist&sec=1",
+    );
+    state().setScreen("3d");
+    state().goTo("overview");
+    state().setShow("light");
+    state().setSection(false);
+    const params = ctx.params();
+    for (const key of ["screen", "at", "show", "sec"]) {
+      expect(params.has(key), key).toBe(false);
+    }
+  });
+
+  it("screen=2d로 연 화면이 다시 쓴 주소에도 screen=2d가 있다", () => {
+    const ctx = boot("?screen=2d");
+    ctx.answer();
+    expect(ctx.params().get("screen")).toBe("2d");
+  });
+
+  it("읽을 수 없었던 링크는 화면을 바꿔도 두어 둔다", () => {
+    const ctx = drawn("?p=nope&screen=2d");
+    state().setScreen("3d");
+    ctx.flush();
+    expect(ctx.written).toEqual([]);
+    expect(state().linkHeld).toBe(true);
+  });
+
+  it("계산이 끝나지 않은 동안에는 쓰지 않는다", () => {
+    const ctx = drawn();
+    state().setDim("cd", 80);
+    state().setScreen("2d");
+    expect(ctx.written).toEqual([]);
+    ctx.answer();
+    ctx.flush();
+    expect(ctx.params().get("screen")).toBe("2d");
+    expect(ctx.params().get("cd")).toBe("80");
+  });
+});
