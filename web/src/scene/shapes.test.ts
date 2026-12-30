@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type BufferGeometry, ExtrudeGeometry, ShapeGeometry } from "three";
+import {
+  type BufferGeometry,
+  ExtrudeGeometry,
+  ShapeGeometry,
+  Vector3,
+} from "three";
 import { beforeAll, describe, expect, it } from "vitest";
 import type {
   ComputeResult,
@@ -11,7 +16,12 @@ import type {
 } from "../compute/types";
 import { computeView } from "../render/view";
 import { compute, initSync, resist } from "../wasm-pkg/litho_wasm.js";
-import { polygonArea, polygonsToShapes } from "./shapes";
+import {
+  extrudeResist,
+  polygonArea,
+  polygonsToShapes,
+  slabRect,
+} from "./shapes";
 
 // 코어의 폴리곤을 three의 Shape로 옮긴 것이 넓이를 지키는지 본다(D-27). 화면은 삼각 분할만 한다.
 
@@ -136,6 +146,87 @@ describe("polygonsToShapes", () => {
     expect(box?.max.x).toBe(1);
     expect(box?.max.y).toBe(1);
     expect(box?.max.z).toBeCloseTo(0.9, 6);
+  });
+});
+
+/** 압출한 형상의 삼각형마다 꼭짓점 셋, 단위 법선, 넓이(장면 단위) */
+function faces(geometry: BufferGeometry) {
+  const position = geometry.getAttribute("position");
+  const index = geometry.index;
+  const count = index ? index.count : position.count;
+  const at = (i: number) => {
+    const v = index ? index.getX(i) : i;
+    return new Vector3(position.getX(v), position.getY(v), position.getZ(v));
+  };
+  return Array.from({ length: count / 3 }, (_, t) => {
+    const [a, b, c] = [at(3 * t), at(3 * t + 1), at(3 * t + 2)];
+    const normal = b.clone().sub(a).cross(c.clone().sub(a));
+    const area = normal.length() / 2;
+    return { points: [a, b, c], normal: normal.normalize(), area };
+  });
+}
+
+/** 법선이 위(+y)인 삼각형의 넓이 합 */
+const topArea = (geometry: BufferGeometry) =>
+  faces(geometry)
+    .filter((f) => f.normal.y > 0.999)
+    .reduce((sum, f) => sum + f.area, 0);
+
+describe("extrudeResist", () => {
+  const one = polygons([[square(0, 0, 100)]]);
+
+  it("두께만큼 +y로 서고 바닥이 0이며 윗면의 넓이가 폴리곤의 넓이다", () => {
+    const geometry = extrudeResist(one, 90, UNIT);
+    if (!geometry) throw new Error("형상이 없다");
+    geometry.computeBoundingBox();
+    const box = geometry.boundingBox;
+    expect(box?.min.y).toBeCloseTo(0, 6);
+    expect(box?.max.y).toBeCloseTo(0.9, 6);
+    // 웨이퍼의 +y는 장면의 -z다.
+    expect(box?.min.z).toBeCloseTo(-1, 6);
+    expect(box?.max.z).toBeCloseTo(0, 6);
+    expect(topArea(geometry)).toBeCloseTo(1, 6);
+  });
+
+  it("구멍을 뺀 넓이가 윗면의 넓이다", () => {
+    const geometry = extrudeResist(SAMPLE, 90, UNIT);
+    if (!geometry) throw new Error("형상이 없다");
+    const expected = (polygonArea(SAMPLE, 0) + polygonArea(SAMPLE, 1)) / 1e4;
+    expect(Math.abs(topArea(geometry) - expected) / expected).toBeLessThan(
+      1e-6,
+    );
+  });
+
+  it("측벽은 수직이고 높이는 0과 두께뿐이다", () => {
+    const geometry = extrudeResist(SAMPLE, 90, UNIT);
+    if (!geometry) throw new Error("형상이 없다");
+    const all = faces(geometry);
+    const sides = all.filter((f) => Math.abs(f.normal.y) < 0.999);
+    expect(sides.length).toBeGreaterThan(0);
+    for (const face of sides)
+      expect(Math.abs(face.normal.y)).toBeLessThan(1e-6);
+    for (const { points } of all) {
+      for (const { y } of points) {
+        expect(Math.min(Math.abs(y), Math.abs(y - 0.9))).toBeLessThan(1e-6);
+      }
+    }
+    // 재질 그룹 0이 윗면과 아랫면, 1이 옆면이다(화면이 색을 나눠 준다).
+    expect([...new Set(geometry.groups.map((g) => g.materialIndex))]).toEqual([
+      0, 1,
+    ]);
+  });
+
+  it("폴리곤이 없으면 null이다", () => {
+    expect(extrudeResist(polygons([]), 90, UNIT)).toBeNull();
+  });
+});
+
+describe("slabRect", () => {
+  it("창 전체를 덮는 두께만큼의 평평한 판이다", () => {
+    expect(slabRect([-100, 500, -200, 400], 90, UNIT)).toEqual({
+      size: [6, 0.9, 6],
+      center: [2, 0.45, -1],
+    });
   });
 });
 
