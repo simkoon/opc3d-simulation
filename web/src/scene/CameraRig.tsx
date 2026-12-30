@@ -25,6 +25,7 @@ import {
   clampAzimuth,
   clampDelta,
   distanceLimits,
+  FADE_MS,
   LEVEL_VIEW,
   lookAtToPose,
   MOVE_MS,
@@ -37,6 +38,9 @@ import {
   sceneOf,
   stationPose,
   topPose,
+  touchPolarSpeed,
+  wheelMode,
+  ZOOM_RANGE,
   ZOOM_STEP,
 } from "./controls";
 
@@ -53,6 +57,8 @@ class DemandControls extends CameraControlsImpl {
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 /** 새 장면을 켜는 전환. 시간은 index.css의 토큰이다. */
 const FADE_IN = "opacity var(--motion-base) var(--ease-standard)";
+/** 한 손가락의 세로 끌기는 페이지 스크롤이다(D-40). 컨트롤은 `none`을 쓰므로 덮는다. */
+const TOUCH_ACTION = "pan-y";
 
 const radians = (deg: number) => (deg * Math.PI) / 180;
 const degrees = (rad: number) => (rad * 180) / Math.PI;
@@ -64,6 +70,7 @@ export function CameraRig({
   onLevel,
   onArrive,
   onBusy,
+  onWheelBlocked,
 }: {
   /** 장면 상자. 도착할 때 시험용 속성을 여기에 적는다. */
   box: RefObject<HTMLDivElement | null>;
@@ -75,10 +82,14 @@ export function CameraRig({
   onArrive: (at: Station) => void;
   /** `at`이 그대로인 채 카메라가 움직이기 시작하거나 끝났다. */
   onBusy: (busy: boolean) => void;
+  /** 페이지가 휠을 가져갔다. */
+  onWheelBlocked: () => void;
 }) {
   const controls = useRef<CameraControlsImpl>(null);
   const camera = useThree((s) => s.camera);
   const invalidate = useThree((s) => s.invalidate);
+  // 컨트롤은 캔버스에 붙인다. 기본(R3F가 감싼 div)이면 거기의 touch-action이 캔버스의 것을 가린다.
+  const canvas = useThree((s) => s.gl.domElement);
   const at = useSimStore((s) => s.view.at);
   // 무늬 단계의 거리는 결과의 관심 영역 창이 정한다. 결과 전에는 가장 작은 창으로 본다.
   const halfNm = useSimStore((s) =>
@@ -101,15 +112,32 @@ export function CameraRig({
   const timer = useRef(0);
   const frame = useRef(0);
   const reportFrame = useRef(0);
+  const releaseFrame = useRef(0);
+  const enableTimer = useRef(0);
+  /** 사용자가 장면을 잡고 있다. */
+  const holding = useRef(false);
+  /** 손을 뗐다. 다음 프레임에 알린다. */
+  const released = useRef(false);
+
+  /** 입력을 받거나 끈다. 컨트롤의 setter가 touch-action을 고쳐 쓰므로 다시 덮는다. */
+  const setInput = useCallback(
+    (enabled: boolean) => {
+      if (controls.current) controls.current.enabled = enabled;
+      canvas.style.touchAction = TOUCH_ACTION;
+    },
+    [canvas],
+  );
 
   const cancel = useCallback(() => {
     clearTimeout(timer.current);
     cancelAnimationFrame(frame.current);
     cancelAnimationFrame(reportFrame.current);
+    clearTimeout(enableTimer.current);
+    setInput(true);
     swapping.current = false;
     rested.current = false;
     arriving.current = null;
-  }, []);
+  }, [setInput]);
 
   const poseOf = useCallback(
     (station: Station): Pose =>
@@ -169,6 +197,12 @@ export function CameraRig({
     element.dataset.azimuth = degrees(c.azimuthAngle).toFixed(1);
     element.dataset.polar = degrees(c.polarAngle).toFixed(1);
     element.dataset.distance = c.distance.toPrecision(4);
+    element.dataset.zoom = c.camera.zoom.toFixed(2);
+    element.dataset.target = c
+      .getTarget(new Vector3(), false)
+      .toArray()
+      .map((v) => v.toFixed(2))
+      .join(",");
   }, [box]);
 
   /** 이동을 끝낸다. 다음 프레임이 그려진 뒤에 도착을 알린다. */
@@ -192,10 +226,44 @@ export function CameraRig({
     finish(station);
   }, [finish, go, poseOf]);
 
-  /** 사용자가 끌거나 휠을 돌리면 이동을 멈추고 손을 따른다. `at`은 목표 값으로 남는다. */
+  /**
+   * 사용자가 끌거나 휠을 돌리면 이동을 지금 자세에서 멈추고 손을 따른다. `at`은 목표 값으로 남는다.
+   * 컨트롤의 `stop()`은 목표로 건너뛰므로 쓰지 않는다.
+   */
   const takeOver = useCallback(() => {
-    if (goal.current !== null && !swapping.current) finish(goal.current);
+    const station = goal.current;
+    const c = controls.current;
+    if (station === null || swapping.current || !c) return;
+    c.smoothTime = SMOOTH_TIME_S;
+    const [x, y, z] = c.getTarget(new Vector3(), false).toArray();
+    c.moveTo(x, y, z, false);
+    c.rotateTo(c.azimuthAngle, c.polarAngle, false);
+    // 지금 거리는 목표 정거장의 범위 밖일 수 있다. 범위에 맞춰 건너뛰지 않게 잠깐 넓힌다.
+    const { minDistance, maxDistance, distance } = c;
+    c.minDistance = Math.min(minDistance, distance);
+    c.maxDistance = Math.max(maxDistance, distance);
+    c.dollyTo(distance, false);
+    c.minDistance = minDistance;
+    c.maxDistance = maxDistance;
+    c.zoomTo(c.camera.zoom, false);
+    finish(station);
   }, [finish]);
+
+  /** 사용자가 장면을 잡았다. 아무 동작도 없는 단추(오른쪽)는 잡은 것이 아니다. */
+  const grab = useCallback(() => {
+    const c = controls.current;
+    if (!c || c.currentAction === CameraControlsImpl.ACTION.NONE) return;
+    takeOver();
+    holding.current = true;
+    onBusy(true);
+  }, [onBusy, takeOver]);
+
+  const release = useCallback(() => {
+    if (!holding.current) return;
+    holding.current = false;
+    released.current = true;
+    invalidate();
+  }, [invalidate]);
 
   const onRest = useCallback(() => {
     rested.current = true;
@@ -210,6 +278,7 @@ export function CameraRig({
       if (fade) show("0", false);
       enter(levelOf(station));
       limit(station);
+      c.zoomTo(1, false);
       if (!fade) {
         swapping.current = false;
         show("1", false);
@@ -218,6 +287,7 @@ export function CameraRig({
         return;
       }
       swapping.current = true;
+      setInput(false);
       go(arrivalPose(poseOf(station)), false);
       // 새 장면이 올라가고 한 번 그려진 뒤에 켠다.
       frame.current = requestAnimationFrame(() => {
@@ -227,10 +297,14 @@ export function CameraRig({
           c.smoothTime = SMOOTH_TIME_S / 2;
           go(poseOf(station), true);
           timer.current = window.setTimeout(settle, APPROACH_MS);
+          enableTimer.current = window.setTimeout(
+            () => setInput(true),
+            FADE_MS,
+          );
         });
       });
     },
-    [enter, finish, go, limit, poseOf, settle, show],
+    [enter, finish, go, limit, poseOf, setInput, settle, show],
   );
 
   const moveTo = useCallback(
@@ -279,12 +353,13 @@ export function CameraRig({
         halfHeightNm: half.current,
       });
       swapping.current = true;
+      setInput(false);
       c.smoothTime = SMOOTH_TIME_S / 2;
       show("1", false);
       go(approachPose(from, toward), true);
       timer.current = window.setTimeout(() => swap(station, true), APPROACH_MS);
     },
-    [cancel, enter, finish, go, limit, poseOf, settle, show, swap],
+    [cancel, enter, finish, go, limit, poseOf, setInput, settle, show, swap],
   );
 
   // 첫 프레임 전에 제한과 자세를 정한다.
@@ -299,9 +374,81 @@ export function CameraRig({
     // 평행 이동은 없다.
     c.mouseButtons.right = ACTION.NONE;
     c.mouseButtons.middle = ACTION.DOLLY;
-    c.touches.two = ACTION.TOUCH_DOLLY;
+    c.touches.two = ACTION.TOUCH_DOLLY_ROTATE;
     c.touches.three = ACTION.NONE;
+    [c.minZoom, c.maxZoom] = ZOOM_RANGE;
   }, []);
+
+  // 컨트롤이 캔버스에 붙은 다음(자식의 effect가 먼저다) touch-action을 덮는다.
+  useEffect(() => {
+    canvas.style.touchAction = TOUCH_ACTION;
+  }, [canvas]);
+
+  // 휠, 손가락 수, 손을 뗌. 감싼 요소의 capture 단계라 컨트롤보다 먼저 받는다.
+  useEffect(() => {
+    const element = wrapper.current;
+    if (!element) return;
+    const pointers = new Set<number>();
+    const touches = new Set<number>();
+    const onWheel = (event: WheelEvent) => {
+      const c = controls.current;
+      const page = document.scrollingElement;
+      if (!c) return;
+      const mode = wheelMode({
+        pageScrolls: !!page && page.scrollHeight > page.clientHeight,
+        modifier: event.ctrlKey || event.metaKey,
+      });
+      const { ACTION } = CameraControlsImpl;
+      c.mouseButtons.wheel =
+        mode === "page"
+          ? ACTION.NONE
+          : mode === "zoom"
+            ? ACTION.ZOOM
+            : ACTION.DOLLY;
+      if (mode === "page") onWheelBlocked();
+      else if (c.enabled) takeOver();
+    };
+    const onDown = (event: PointerEvent) => {
+      const c = controls.current;
+      pointers.add(event.pointerId);
+      if (event.pointerType === "touch") touches.add(event.pointerId);
+      if (c) {
+        c.polarRotateSpeed =
+          event.pointerType === "touch" ? touchPolarSpeed(touches.size) : 1;
+      }
+    };
+    const onUp = (event: PointerEvent) => {
+      if (!pointers.delete(event.pointerId)) return;
+      if (touches.delete(event.pointerId) && controls.current) {
+        controls.current.polarRotateSpeed = touchPolarSpeed(touches.size);
+      }
+      if (pointers.size === 0) release();
+    };
+    // 놓았다는 알림이 오지 않는 길(오른쪽 메뉴, 창 전환)
+    const onLost = () => {
+      pointers.clear();
+      touches.clear();
+      release();
+    };
+    const capture = { capture: true };
+    element.addEventListener("wheel", onWheel, {
+      capture: true,
+      passive: true,
+    });
+    element.addEventListener("pointerdown", onDown, capture);
+    window.addEventListener("pointerup", onUp, capture);
+    window.addEventListener("pointercancel", onUp, capture);
+    window.addEventListener("contextmenu", onLost);
+    window.addEventListener("blur", onLost);
+    return () => {
+      element.removeEventListener("wheel", onWheel, capture);
+      element.removeEventListener("pointerdown", onDown, capture);
+      window.removeEventListener("pointerup", onUp, capture);
+      window.removeEventListener("pointercancel", onUp, capture);
+      window.removeEventListener("contextmenu", onLost);
+      window.removeEventListener("blur", onLost);
+    };
+  }, [wrapper, onWheelBlocked, release, takeOver]);
 
   useLayoutEffect(() => {
     moveTo(at);
@@ -370,7 +517,13 @@ export function CameraRig({
     return () => query.removeEventListener("change", onChange);
   }, []);
 
-  useEffect(() => cancel, [cancel]);
+  useEffect(
+    () => () => {
+      cancel();
+      cancelAnimationFrame(releaseFrame.current);
+    },
+    [cancel],
+  );
 
   // 컨트롤의 갱신(우선순위 -1) 다음, 그리기 직전이다.
   useFrame(() => {
@@ -381,7 +534,14 @@ export function CameraRig({
       reportFrame.current = requestAnimationFrame(() => {
         readouts();
         onArrive(station);
-        onBusy(false);
+        onBusy(holding.current);
+      });
+    }
+    if (released.current) {
+      released.current = false;
+      releaseFrame.current = requestAnimationFrame(() => {
+        readouts();
+        if (!holding.current && goal.current === null) onBusy(false);
       });
     }
     if (rested.current) {
@@ -395,12 +555,12 @@ export function CameraRig({
     <CameraControls
       ref={controls}
       impl={DemandControls}
+      domElement={canvas}
       smoothTime={SMOOTH_TIME_S}
       draggingSmoothTime={0}
       onRest={onRest}
       onSleep={onRest}
-      onControlStart={takeOver}
-      onControl={takeOver}
+      onControlStart={grab}
     />
   );
 }

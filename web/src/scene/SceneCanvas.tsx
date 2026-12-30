@@ -50,10 +50,12 @@ export default function SceneCanvas({
   box,
   onArrive,
   onBusy,
+  onWheelBlocked,
 }: {
   box: RefObject<HTMLDivElement | null>;
   onArrive: (at: Station) => void;
   onBusy: (busy: boolean) => void;
+  onWheelBlocked: () => void;
 }) {
   // 색은 실행 때 CSS 변수에서 한 번 읽는다.
   const [colors] = useState(() =>
@@ -86,6 +88,7 @@ export default function SceneCanvas({
           onLevel={setDrawnLevel}
           onArrive={onArrive}
           onBusy={onBusy}
+          onWheelBlocked={onWheelBlocked}
         />
         <FrameProbe box={box} />
       </Canvas>

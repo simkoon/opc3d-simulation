@@ -23,8 +23,38 @@ export const SMOOTH_TIME_S = 0.24;
 export const MOVE_MS = 800;
 /** 축척 단계가 바뀌는 이동의 앞 절반과 뒤 절반 */
 export const APPROACH_MS = 400;
+/** 새 장면을 켜는 전환. `--motion-base`와 같다. 이때까지 입력을 받지 않는다. */
+export const FADE_MS = 160;
 /** 세로 화각(도) */
 export const FOV_DEG = 35;
+/** 렌즈 확대(`camera.zoom`)의 범위. 거리의 범위와 같은 배율이다. */
+export const ZOOM_RANGE: readonly [number, number] = [
+  1 / DISTANCE_RANGE[1],
+  1 / DISTANCE_RANGE[0],
+];
+
+/** 휠이 하는 일: 거리를 바꾸기, 렌즈로 확대하기, 페이지에 넘기기 */
+export type WheelMode = "dolly" | "zoom" | "page";
+
+/**
+ * 휠을 장면에 가두지 않는다(D-40). 페이지에 세로 스크롤이 있으면 휠은 페이지의 것이고, `Ctrl`·`⌘`과
+ * 함께면(트랙패드의 핀치 포함) 확대다.
+ */
+export function wheelMode({
+  pageScrolls,
+  modifier,
+}: {
+  pageScrolls: boolean;
+  modifier: boolean;
+}): WheelMode {
+  if (modifier) return "zoom";
+  return pageScrolls ? "page" : "dolly";
+}
+
+/** 터치의 내려다보는 각 속도. 한 손가락의 세로 끌기는 페이지의 것이라 0이다. */
+export function touchPolarSpeed(activeTouches: number): number {
+  return activeTouches >= 2 ? 1 : 0;
+}
 
 const TOP_LOOK_DOWN_DEG = 90 - POLAR_MIN_DEG;
 const SECTION_LOOK_DOWN_DEG = 12;

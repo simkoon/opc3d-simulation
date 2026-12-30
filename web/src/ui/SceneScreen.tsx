@@ -17,6 +17,7 @@ import { useSimStore } from "../store/simStore";
 import { focusRing } from "./ParamRow";
 import { SceneBoundary, SceneError, SceneLoading } from "./SceneFallback";
 import { ViewButtons } from "./ViewButtons";
+import { useWheelHint, WheelHint } from "./WheelHint";
 
 // 3D 코드로 가는 길은 이 동적 import 하나다.
 const load = () => import("../scene/SceneCanvas");
@@ -51,6 +52,7 @@ export function SceneScreen() {
   // 보는 곳이 그대로인 채 카메라가 움직이는 중(처음 시점으로 돌아가기)
   const [busy, setBusy] = useState(false);
   const keysId = useId();
+  const [hint, showHint] = useWheelHint();
 
   // 장면 상자 자신에 포커스가 있을 때만 키를 가져간다. Tab은 건드리지 않고, Ctrl·⌘과 함께 누른
   // +와 −는 브라우저의 확대·축소다.
@@ -109,9 +111,15 @@ export function SceneScreen() {
           }
         >
           <Suspense fallback={<SceneLoading />}>
-            <Scene box={box} onArrive={setArrived} onBusy={setBusy} />
+            <Scene
+              box={box}
+              onArrive={setArrived}
+              onBusy={setBusy}
+              onWheelBlocked={showHint}
+            />
             {/* 장면이 올라온 뒤에만 보인다. */}
             <ViewButtons />
+            <WheelHint state={hint} />
           </Suspense>
         </SceneBoundary>
         <p id={keysId} className="sr-only">

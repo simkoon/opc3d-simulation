@@ -158,12 +158,13 @@ export function Spinner() {
   );
 }
 
-/** 왼쪽으로 돌리기: 세로축 둘레의 타원 호와 왼쪽을 가리키는 끝 */
+/** 왼쪽으로 돌리기: 가운데 점 위를 넘어 왼쪽으로 내려오는 화살표. 오른쪽은 좌우를 뒤집은 것이다. */
 export function RotateLeftIcon() {
   return (
     <LineIcon className="shrink-0">
-      <path d="M11 6c2 .5 3 1.3 3 2.2C14 9.7 11.3 11 8 11S2 9.7 2 8.2c0-.9 1-1.7 3-2.2" />
-      <path d="M5.5 3.5 2.8 6.3 6 7.5" />
+      <path d="M13.5 11a5.5 5.5 0 0 0-11 0" />
+      <path d="M1 8.2 2.5 11l2.8-1.6" />
+      <circle cx="8" cy="11" r="1" fill="currentColor" />
     </LineIcon>
   );
 }
@@ -171,8 +172,9 @@ export function RotateLeftIcon() {
 export function RotateRightIcon() {
   return (
     <LineIcon className="shrink-0">
-      <path d="M5 6c-2 .5-3 1.3-3 2.2C2 9.7 4.7 11 8 11s6-1.3 6-2.8c0-.9-1-1.7-3-2.2" />
-      <path d="M10.5 3.5 13.2 6.3 10 7.5" />
+      <path d="M2.5 11a5.5 5.5 0 0 1 11 0" />
+      <path d="M15 8.2 13.5 11l-2.8-1.6" />
+      <circle cx="8" cy="11" r="1" fill="currentColor" />
     </LineIcon>
   );
 }

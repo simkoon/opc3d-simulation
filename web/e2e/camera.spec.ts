@@ -337,11 +337,13 @@ test.describe("페이지에 세로 스크롤이 있는 창", () => {
     expect(await overflow(page)).toBeGreaterThan(200);
     await reveal(page);
     const scrolled = await scrollY(page);
+    // 장면은 좁은 화면에서 페이지의 아래쪽이라 위로 민다.
+    expect(scrolled).toBeGreaterThan(100);
     const before = await pose(page);
     const at = await center(page);
     await page.mouse.move(at.x, at.y);
-    await page.mouse.wheel(0, 100);
-    await expect.poll(() => scrollY(page)).toBeGreaterThan(scrolled);
+    await page.mouse.wheel(0, -100);
+    await expect.poll(() => scrollY(page)).toBeLessThan(scrolled);
     await expect(page.getByTestId("wheel-hint")).toHaveText(
       ko["camera.wheel_hint"],
     );
@@ -438,10 +440,12 @@ test.describe("터치", () => {
     await reveal(page);
     const before = await pose(page);
     const scrolled = await scrollY(page);
+    expect(scrolled).toBeGreaterThan(100);
 
+    // 손가락을 아래로 120px: 페이지가 위로 밀린다.
     const at = await center(page);
-    await swipe(page, [offset(at, 0, 60)], [offset(at, 0, -60)]);
-    await expect.poll(() => scrollY(page)).toBeGreaterThan(scrolled);
+    await swipe(page, [offset(at, 0, -60)], [offset(at, 0, 60)]);
+    await expect.poll(() => scrollY(page)).toBeLessThan(scrolled);
     await idle(page);
     await frame(page);
     expect(await pose(page)).toEqual(before);

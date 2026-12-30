@@ -29,6 +29,7 @@ export const ko = {
   "camera.zoom_out": "축소",
   "camera.reset": "처음 시점",
   "camera.top": "위에서 보기",
+  "camera.wheel_hint": "Ctrl(⌘)을 누른 채 휠을 돌리면 확대합니다.",
   "webgl.unavailable":
     "이 브라우저에서는 WebGL을 쓸 수 없어 2D 분석으로 열었습니다. 그래픽 가속을 켜거나 다른 브라우저에서 열면 3D 장면을 볼 수 있습니다.",
   // 링크 공유
