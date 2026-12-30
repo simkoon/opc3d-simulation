@@ -286,7 +286,7 @@ function cuts(
   const [a, b, c, d] = face(arc.start);
   const [e, f, g, h] = face(arc.start + arc.length);
   // 열린 쪽을 본다. 두 면은 도는 방향이 서로 반대다.
-  return [quad(b, a, d, c), quad(e, f, g, h)];
+  return [quad(a, b, c, d), quad(f, e, h, g)];
 }
 
 /** 볼록 렌즈 알. 구를 납작하게 눌렀다. */
