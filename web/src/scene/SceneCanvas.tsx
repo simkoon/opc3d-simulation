@@ -28,6 +28,7 @@ import { selectOrders } from "./orders";
 import { type ResultState, resultState } from "./resultState";
 import { thicknessBar } from "./results/Resist";
 import { useSectionCut } from "./results/Section";
+import { keepsSolid } from "./steady";
 import { readSceneColors, type SceneColors } from "./tokens";
 import { type SceneResult, useSceneResult } from "./useResult";
 
@@ -255,6 +256,24 @@ function useResultState(): ResultState {
 }
 
 /**
+ * 장면에 그릴 결과. 레지스트 입체가 무거우면 미리보기 동안 앞의 최종 결과를 둔다(`steady.ts`). 그리는 것과
+ * 시험용 속성이 모두 이 하나에서 나와 서로 어긋나지 않는다.
+ */
+function useDrawable(
+  result: SceneResult | null,
+  scene: SceneKey,
+): SceneResult | null {
+  const show = useSimStore((s) => s.view.show);
+  const quality = useSimStore((s) => s.resultQuality);
+  const held = useRef<SceneResult | null>(null);
+  const solid = scene === "pattern" && show === "resist";
+  if (!solid || !keepsSolid(result, quality, held.current)) {
+    held.current = result;
+  }
+  return held.current;
+}
+
+/**
  * 지금 장면, 결과, 표시에서 무엇이 그려지는가. 그 장면이 그리지 않는 종류(마스크 무늬의 차수와 타깃)는
  * null이라 속성이 없다. "그리지 않는 곳"과 "0개"를 섞지 않는다.
  */
@@ -333,7 +352,7 @@ export default function SceneCanvas({
   const at = useSimStore((s) => s.view.at);
   const Level = LEVEL_COMPONENTS[sceneOf(drawnLevel)];
   // 결과는 여기에서 한 번만 읽어 내려 준다.
-  const result = useSceneResult();
+  const result = useDrawable(useSceneResult(), sceneOf(drawnLevel));
   const state = useResultState();
   // 단면을 그린 쪽이 알리는 구간의 수
   const [intervals, setIntervals] = useState<number | null>(null);

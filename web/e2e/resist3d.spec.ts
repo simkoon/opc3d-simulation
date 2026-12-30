@@ -362,3 +362,45 @@ for (const [width, height, below] of [
     }
   });
 }
+
+// --- 미리보기 ---
+
+/** NA 슬라이더를 잡고 왼쪽으로 끈 채 둔다. */
+async function dragNa(page: Page) {
+  const slider = page.getByTestId("control-na-slider");
+  const thumb = slider.getByRole("slider");
+  await thumb.scrollIntoViewIfNeeded();
+  const track = await slider.boundingBox();
+  const knob = await thumb.boundingBox();
+  if (!track || !knob) throw new Error("NA 슬라이더의 위치를 읽지 못했다");
+  const x = knob.x + knob.width / 2;
+  const y = knob.y + knob.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - track.width * 0.05, y, { steps: 3 });
+}
+
+test("(18) 구멍이 많은 입체는 미리보기 동안 앞의 것을 두고 놓으면 새로 만든다", async ({
+  page,
+}) => {
+  // 피치 100의 콘택은 구멍이 121개이고 점이 8000개쯤이라 무겁다(`scene/steady.ts`의 6000).
+  await open(page, `${RESIST}&p=contact_array&pitch=100&cd=60&dose=1.5`);
+  await expect.poll(() => count(page, "data-resist-holes")).toBeGreaterThan(0);
+  const before = await version(page);
+  await dragNa(page);
+  await expect(scene(page)).toHaveAttribute("data-result-state", "preview");
+  expect(await version(page)).toBe(before);
+  await page.mouse.up();
+  await expect(scene(page)).toHaveAttribute("data-result-state", "final");
+  await expect.poll(() => version(page)).toBeGreaterThan(before);
+});
+
+test("(19) 가벼운 입체는 미리보기도 따라온다", async ({ page }) => {
+  await open(page, `${RESIST}&p=l_shape`);
+  const before = await version(page);
+  await dragNa(page);
+  await expect(scene(page)).toHaveAttribute("data-result-state", "preview");
+  await expect.poll(() => version(page)).toBeGreaterThan(before);
+  await page.mouse.up();
+  await expect(scene(page)).toHaveAttribute("data-result-state", "final");
+});
