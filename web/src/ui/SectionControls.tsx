@@ -10,7 +10,7 @@ import { t } from "../i18n/t";
 import { cutRange } from "../render/cutline";
 import { computeView } from "../render/view";
 import { levelOf } from "../state/viewState";
-import { getCut, selectCutMovable, useSimStore } from "../store/simStore";
+import { getCut, roiCut, selectCutLive, useSimStore } from "../store/simStore";
 import { STEP_NM } from "./CutlineGraph";
 import { NumberField } from "./NumberField.tsx";
 import { useRoomy } from "./SceneStatus";
@@ -47,11 +47,19 @@ function useSentence(): string | null {
   });
 }
 
-/** 방향 토글과 위치 입력. 단면이 켜졌을 때만 있다. */
+/**
+ * 방향 토글과 위치 입력. 단면이 켜졌을 때만 있다. 보이는 값은 단면의 평면과 같은 `roiCut`이다: 2D의 "계산
+ * 타일 전체"에서 창 밖에 둔 선은 창의 끝을 말하고(스토어의 값은 그대로다), 새 패턴의 결과를 기다리는
+ * 동안에는 그려 둔 표본의 선을 말한다. 그 선은 지금 패턴의 것이 아니라서 그동안에는 고치지 못한다.
+ */
 function CutControls() {
   const meta = useSimStore((s) => s.meta);
-  const cut = useSimStore((s) => s.cutline);
-  const movable = useSimStore(selectCutMovable);
+  const cutline = useSimStore((s) => s.cutline);
+  const live = useSimStore(selectCutLive);
+  // 표본 배열은 React 상태가 아니다. 두 번호가 새 표본을 알린다.
+  useSimStore((s) => s.resultVersion);
+  useSimStore((s) => s.cutVersion);
+  const cut = roiCut(cutline, live, getCut(), meta);
   const moveCutline = useSimStore((s) => s.moveCutline);
   const setCutOrientation = useSimStore((s) => s.setCutOrientation);
   if (!meta || !cut) return null;
@@ -75,7 +83,7 @@ function CutControls() {
           const next = ORIENTATIONS.find(
             (o): o is CutOrientation => o === value,
           );
-          if (next) setCutOrientation(next);
+          if (next && live) setCutOrientation(next);
         }}
         aria-label={t("cutline.group")}
         className="flex rounded-sm bg-overlay-chip"
@@ -85,7 +93,7 @@ function CutControls() {
             key={o}
             value={o}
             data-testid={TEST_IDS[o]}
-            aria-disabled={movable ? undefined : "true"}
+            aria-disabled={live ? undefined : "true"}
             className={toggleItemClass}
           >
             {t(LABELS[o])}
@@ -106,7 +114,7 @@ function CutControls() {
           digits={null}
           signed
           limits={{ min, max }}
-          disabled={!movable}
+          disabled={!live}
           onCommit={moveCutline}
         />
         <span className="text-label text-ink-secondary">

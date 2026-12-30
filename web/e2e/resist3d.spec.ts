@@ -518,10 +518,25 @@ test("(22) 패턴을 바꾸고 새 결과가 오기 전에는 그려 둔 결과�
   await page.waitForTimeout(1500);
   expect(await read()).toEqual(before);
   expect((await pixels(page)).equals(drawn)).toBe(true);
+  // 컨트롤도 그려 둔 단면의 선을 말하고, 그 선은 새 패턴의 것이 아니라서 고치지 못한다.
+  await expect(position(page)).toHaveValue("0");
+  await expect(position(page)).toHaveAttribute("aria-disabled", "true");
+  for (const name of ["section-horizontal", "section-vertical"]) {
+    await expect(inScene(page, name)).toHaveAttribute("aria-disabled", "true");
+  }
+  await expect(inScene(page, "section-horizontal")).toHaveAttribute(
+    "data-state",
+    "on",
+  );
 
   await release(page);
   await expect(scene(page)).toHaveAttribute("data-azimuth", "-75.0");
   await expect.poll(() => label.boundingBox()).not.toEqual(before.box);
+  await expect(position(page)).not.toHaveAttribute("aria-disabled", "true");
+  await expect(inScene(page, "section-vertical")).toHaveAttribute(
+    "data-state",
+    "on",
+  );
 });
 
 test("(23) 계산되지 않는 값이면 단면의 문장이 지난 결과의 구간 수를 읽지 않는다", async ({
@@ -542,4 +557,42 @@ test("(23) 계산되지 않는 값이면 단면의 문장이 지난 결과의 �
 
   await commit(page, "cd", "60");
   await expect.poll(() => sentence(page)).toBe(said("y", 0, lines));
+});
+
+test("(24) 2D의 계산 타일 전체에서 창 밖에 둔 컷라인도 3D의 입력과 문장은 자르는 자리를 말한다", async ({
+  page,
+}) => {
+  await open(page, SECTION);
+  await page.getByTestId("screen-2d").click();
+  await page.getByTestId("view-full").click();
+  const stored = page.getByTestId("cutline-position-input");
+  await stored.fill("800");
+  await stored.press("Enter");
+  await expect(stored).toHaveValue("800");
+
+  // 3D의 창은 관심 영역(±600)이라 그 끝에서 자른다.
+  await page.getByTestId("screen-3d").click();
+  await expect(scene(page)).toHaveAttribute("data-camera", "idle");
+  await expect(position(page)).toHaveValue("600");
+  await expect.poll(() => sentence(page)).toContain("y = 600 nm");
+  const n = Number(/(\d+)곳/.exec(await sentence(page))?.[1]);
+  await expect(scene(page)).toHaveAttribute(
+    "data-section-intervals",
+    String(n),
+  );
+  // 고치지 않고 칸을 지나가면 2D의 자리는 그대로다.
+  await position(page).focus();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Tab");
+  await page.getByTestId("screen-2d").click();
+  await expect(stored).toHaveValue("800");
+
+  // 3D에서 안쪽으로 옮기면 그때부터는 그 자리다.
+  await page.getByTestId("screen-3d").click();
+  await position(page).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(position(page)).toHaveValue("599");
+  await expect.poll(() => sentence(page)).toContain("y = 599 nm");
+  await page.getByTestId("screen-2d").click();
+  await expect(stored).toHaveValue("599");
 });
