@@ -57,6 +57,28 @@ export function maskBytes(
   return lutBytes(values, width, height, maskLut, maskIndex);
 }
 
+/**
+ * 이어진 스펙트럼의 크기를 한 색의 RGBA로. 크기는 알파다. 0행(-y)이 맨 앞이라 다른 텍스처와 방향이 같다.
+ */
+export function spectrumBytes(
+  { nx, ny, magnitude }: { nx: number; ny: number; magnitude: Float32Array },
+  [r, g, b]: readonly [number, number, number],
+): Uint8Array<ArrayBuffer> {
+  if (magnitude.length !== nx * ny) {
+    throw new Error(
+      `배열 길이 ${magnitude.length}가 격자 ${nx} x ${ny}와 다르다`,
+    );
+  }
+  const bytes = new Uint8Array(magnitude.length * 4);
+  for (let k = 0; k < magnitude.length; k++) {
+    bytes[4 * k] = r;
+    bytes[4 * k + 1] = g;
+    bytes[4 * k + 2] = b;
+    bytes[4 * k + 3] = Math.round(magnitude[k] * 255);
+  }
+  return bytes;
+}
+
 /** RGBA 바이트의 텍스처. 조명 없는 재질에 `toneMapped: false`로 쓰면 LUT의 색이 그대로 나온다. */
 export function makeDataTexture(
   bytes: Uint8Array<ArrayBuffer>,
