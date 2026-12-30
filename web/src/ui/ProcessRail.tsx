@@ -1,5 +1,5 @@
 import { t } from "../i18n/t";
-import { useSimStore } from "../store/simStore";
+import { getResist, useSimStore } from "../store/simStore";
 import { focusRing } from "./ParamRow";
 import type { ProcessStep, StepId } from "./processSteps";
 
@@ -23,7 +23,6 @@ function flash(element: Element): void {
 
 /** 가는 곳을 보이게 하고 포커스를 옮긴다. 이미 다 보이면 스크롤하지 않는다. */
 function goTo({ target }: ProcessStep): void {
-  if (!target) return;
   // 스크립트로 하는 스크롤은 CSS의 움직임 줄이기 규칙이 막지 못한다.
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   document.querySelector(target.scroll)?.scrollIntoView({
@@ -66,7 +65,7 @@ interface AxisProps {
 
 /**
  * 단계 띠를 가로지르는 광축(시그니처). 칸마다 가운데에 마디가 있고 칸끼리 선이 이어진다. 장식이라
- * 보조 기술에서 뺀다. 같은 내용은 칸의 값과 "준비 중"이 글자로 말한다.
+ * 보조 기술에서 뺀다. 같은 내용은 칸의 값이 글자로 말한다.
  */
 function Axis({ incoming, outgoing, lit, current }: AxisProps) {
   return (
@@ -112,13 +111,12 @@ export function ProcessRail({ steps, current, onSelect }: ProcessRailProps) {
   const disabled = useSimStore(
     (s) => s.status === "engine-failed" || s.status === "engine-crashed",
   );
-  const context = { meta, stats, notComputed };
-  // 빛이 닿은 단계: 갈 곳이 있고, 결과가 필요한 단계는 지금 유효한 결과가 있어야 한다.
+  // 컨투어는 React 상태가 아니다. resistVersion이 바뀜을 알린다.
+  useSimStore((s) => s.resistVersion);
+  const context = { meta, stats, notComputed, resist: getResist() };
+  // 빛이 닿은 단계: 결과가 필요한 단계는 지금 유효한 결과가 있어야 한다.
   const reached = steps.map(
-    (step) =>
-      !disabled &&
-      step.target !== null &&
-      (!step.result || (stats !== null && !notComputed)),
+    (step) => !disabled && (!step.result || (stats !== null && !notComputed)),
   );
 
   return (
@@ -139,42 +137,25 @@ export function ProcessRail({ steps, current, onSelect }: ProcessRailProps) {
           );
           return (
             <li key={step.id} className="min-w-0">
-              {step.target ? (
-                <button
-                  type="button"
-                  data-testid={`rail-${step.id}`}
-                  aria-current={current === step.id ? "step" : undefined}
-                  aria-disabled={disabled ? "true" : undefined}
-                  onClick={() => {
-                    if (disabled) return;
-                    onSelect(step.id);
-                    goTo(step);
-                  }}
-                  className={`${cellClass} ${buttonClass}`}
-                >
-                  {axis}
-                  <span className={nameClass}>{t(step.name)}</span>
-                  {/* 좁으면 값은 보이지 않고 버튼의 이름에만 남는다. 잘려도 이름에는 전체가 있다. */}
-                  <span className={`${valueClass} max-[900px]:sr-only`}>
-                    {step.value(context)}
-                  </span>
-                </button>
-              ) : (
-                <div
-                  data-testid={`rail-${step.id}`}
-                  // 버튼 칸의 밑줄 자리(2px)만큼 띄워 글자 높이를 맞춘다.
-                  className={`${cellClass} border-b-2 border-transparent text-ink-secondary`}
-                >
-                  {axis}
-                  <span aria-hidden="true" className={nameClass}>
-                    {t(step.name)}
-                  </span>
-                  <span aria-hidden="true" className={valueClass}>
-                    {step.value(context)}
-                  </span>
-                  {step.note && <span className="sr-only">{t(step.note)}</span>}
-                </div>
-              )}
+              <button
+                type="button"
+                data-testid={`rail-${step.id}`}
+                aria-current={current === step.id ? "step" : undefined}
+                aria-disabled={disabled ? "true" : undefined}
+                onClick={() => {
+                  if (disabled) return;
+                  onSelect(step.id);
+                  goTo(step);
+                }}
+                className={`${cellClass} ${buttonClass}`}
+              >
+                {axis}
+                <span className={nameClass}>{t(step.name)}</span>
+                {/* 좁으면 값은 보이지 않고 버튼의 이름에만 남는다. 잘려도 이름에는 전체가 있다. */}
+                <span className={`${valueClass} max-[900px]:sr-only`}>
+                  {step.value(context)}
+                </span>
+              </button>
             </li>
           );
         })}

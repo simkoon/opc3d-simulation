@@ -1,7 +1,7 @@
 // 공정 단계의 목록과, 포커스가 들어간 영역의 단계를 고르는 순수 함수(02-UI-SPEC "Process Rail",
 // D-25). 띠(ProcessRail)는 이 배열을 그릴 뿐이다. 이후 phase는 여기에 단계를 켜거나 더한다.
 
-import type { Meta, ParamField, Stats } from "../compute/types";
+import type { Meta, ParamField, ResistResult, Stats } from "../compute/types";
 import { formatDim, formatField, formatIntensity } from "../i18n/format";
 import { presetName } from "../i18n/presets";
 import { type Key, t } from "../i18n/t";
@@ -20,13 +20,17 @@ export type Region =
   | "view"
   | "aerial"
   | "cutline"
-  | "pupil";
+  | "pupil"
+  | "resist"
+  | "contour";
 
 /** 값은 입력이 아니라 마지막으로 그려진 결과에서 읽는다(T-02-17). */
 export interface StepContext {
   meta: Meta | null;
   stats: Stats | null;
   notComputed: boolean;
+  /** 지금 영상의 레지스트. 계산되지 않음이거나 결과 전이면 null이다. */
+  resist: Pick<ResistResult, "state"> | null;
 }
 
 /** 단계를 눌렀을 때 가는 곳. 모두 CSS 선택자다. */
@@ -43,12 +47,9 @@ export interface ProcessStep {
   id: StepId;
   name: Key;
   value: (context: StepContext) => string;
-  /** null이면 아직 없는 단계다. 버튼이 아니고 Tab이 닿지 않는다. */
-  target: StepTarget | null;
+  target: StepTarget;
   /** 계산 결과가 있어야 빛이 닿는 단계다. 띠의 광축이 여기까지 켜질지를 정한다. */
   result?: true;
-  /** 아직 없는 단계를 스크린 리더에 알리는 문장 */
-  note?: "rail.wafer_sr";
 }
 
 const none = () => t("compute.none");
@@ -93,6 +94,17 @@ function aerialValue({ stats, notComputed }: StepContext): string {
   return t("rail.aerial.value", {
     min: formatIntensity(stats.min),
     max: formatIntensity(stats.max),
+  });
+}
+
+function waferValue({ meta, notComputed, resist }: StepContext): string {
+  if (notComputed) return t("status.not_computed");
+  if (!meta || !resist) return none();
+  if (resist.state === "all_resist") return t("rail.wafer.all_resist");
+  if (resist.state === "all_removed") return t("rail.wafer.all_removed");
+  return t("rail.wafer.value", {
+    s: formatDim(meta.diffusion_nm),
+    d: formatField(meta.optics.dose, 2),
   });
 }
 
@@ -142,9 +154,14 @@ export const PROCESS_STEPS: ProcessStep[] = [
   {
     id: "wafer",
     name: "rail.wafer",
-    value: () => t("rail.wafer.value"),
-    target: null,
-    note: "rail.wafer_sr",
+    value: waferValue,
+    result: true,
+    // 2D에는 웨이퍼 패널이 없다. 인쇄 컨투어를 말하는 범례 줄이 웨이퍼 정거장이다(D-31).
+    target: {
+      scroll: "#aerial-panel",
+      focus: "#contour-key",
+      highlight: ["#aerial-panel", "#cutline-panel", "#resist-group"],
+    },
   },
 ];
 
@@ -163,6 +180,8 @@ const REGION_STEP: Record<Region, StepId> = {
   mask: "mask",
   dose: "aerial",
   diffusion: "wafer",
+  resist: "wafer",
+  contour: "wafer",
   view: "aerial",
   aerial: "aerial",
   cutline: "aerial",

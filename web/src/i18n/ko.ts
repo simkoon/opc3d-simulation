@@ -47,9 +47,10 @@ export const ko = {
     `CD ${p.cd}, 팁 간격 ${p.gap}`,
   "rail.aerial.value": (p: { min: string; max: string }) =>
     `강도 ${p.min}~${p.max}`,
-  "rail.wafer.value": "준비 중",
-  "rail.wafer_sr":
-    "웨이퍼, 준비 중. 인쇄된 패턴은 레지스트 모델을 넣은 뒤에 볼 수 있습니다.",
+  "rail.wafer.value": (p: { s: string; d: string }) =>
+    `확산 ${p.s} nm · 도즈 ${p.d}`,
+  "rail.wafer.all_resist": "전면 남음",
+  "rail.wafer.all_removed": "전면 제거",
   "panel.mask.title": "마스크 패턴",
   "panel.mask.subtitle": "웨이퍼 기준 치수(1x)",
   "panel.aerial.title": "Aerial image",
@@ -189,7 +190,13 @@ export const ko = {
   "conditions.dose": "도즈",
   "conditions.threshold": "레지스트 임계값",
   "conditions.threshold.value": (p: { t: string }) =>
-    `${p.t} (기본 조건의 밀집 선 120/60이 도즈 1.0에서 60 nm로 찍히게 맞춘 값. 실제 레지스트를 재서 맞춘 값은 아닙니다)`,
+    `${p.t} (기본 조건의 밀집 선 120/60이 도즈 1.0에서 60\u00a0nm로 찍히게 맞춘 값. 실제 레지스트를 재서 맞춘 값은 아닙니다)`,
+  "conditions.diffusion": "확산 길이",
+  "conditions.diffusion.value": (p: { s: string }) =>
+    `${p.s}\u00a0nm (가우시안 표준편차)`,
+  "conditions.thickness": "레지스트 두께",
+  "conditions.thickness.value": (p: { t: string }) =>
+    `${p.t}\u00a0nm (예시 값. 그림에만 씁니다)`,
   "conditions.mag": "배율",
   "conditions.mag.value": (p: { m: string }) =>
     `${p.m}x 축소 — 화면의 모든 치수는 웨이퍼 기준입니다`,

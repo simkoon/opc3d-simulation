@@ -21,7 +21,7 @@ export function ResistControls({ fieldErrors = {} }: ResistControlsProps) {
       id="resist-group"
       data-region="resist"
       aria-labelledby="resist-title"
-      className="flex flex-col gap-1"
+      className="flash flex flex-col gap-1 [--flash-inset:-4px] [--flash-radius:4px]"
     >
       <SectionHeading
         id="resist-title"

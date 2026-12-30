@@ -103,6 +103,20 @@ function OpticalConditions({ meta }: { meta: Meta | null }) {
               })
             : none}
         </Row>
+        <Row label={t("conditions.diffusion")} testId="conditions-diffusion">
+          {meta
+            ? t("conditions.diffusion.value", {
+                s: formatDim(meta.diffusion_nm),
+              })
+            : none}
+        </Row>
+        <Row label={t("conditions.thickness")} testId="conditions-thickness">
+          {meta
+            ? t("conditions.thickness.value", {
+                t: formatDim(meta.resist_thickness_nm),
+              })
+            : none}
+        </Row>
         <Row label={t("conditions.mag")}>
           {o
             ? t("conditions.mag.value", { m: formatDim(o.magnification) })
