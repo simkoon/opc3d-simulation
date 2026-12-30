@@ -1,8 +1,9 @@
 // 코어의 폴리곤(바깥 고리와 구멍)을 three의 Shape로 옮긴다(D-27). 계산하지 않는다. 점을 버리거나
 // 단순화하지 않고, 삼각 분할은 three가 한다.
 
-import { Path, Shape, Vector2 } from "three";
+import { ExtrudeGeometry, Path, Shape, Vector2 } from "three";
 import type { ResistResult } from "../compute/types";
+import { waferToScene } from "./coords";
 
 type Polygons = Pick<
   ResistResult,
@@ -42,6 +43,40 @@ export function polygonsToShapes(resist: Polygons, unitNm: number): Shape[] {
     shapes.push(shape);
   }
   return shapes;
+}
+
+/**
+ * 레지스트가 남는 영역을 두께만큼 수직으로 밀어 올린 형상(D-27, D-36). 모서리를 둥글리지 않고 경사를
+ * 주지 않는다. 압출 방향이 장면의 +y가 되게 눕히므로 바닥이 y = 0이고 웨이퍼의 +y가 장면의 -z다
+ * (`coords.ts`). 재질 그룹 0이 윗면·아랫면, 1이 옆면이다. 폴리곤이 없으면 null이다. 버리는 것은
+ * 부르는 쪽의 일이다.
+ */
+export function extrudeResist(
+  resist: Polygons,
+  thicknessNm: number,
+  unitNm: number,
+): ExtrudeGeometry | null {
+  const shapes = polygonsToShapes(resist, unitNm);
+  if (shapes.length === 0) return null;
+  return new ExtrudeGeometry(shapes, {
+    depth: thicknessNm / unitNm,
+    bevelEnabled: false,
+  }).rotateX(-Math.PI / 2);
+}
+
+/**
+ * 전면에 남을 때의 평평한 판: 창 `[x0, x1, y0, y1]`(nm) 전체를 덮고 두께만큼이다. 크기와 중심은 장면
+ * 좌표다.
+ */
+export function slabRect(
+  [x0, x1, y0, y1]: readonly [number, number, number, number],
+  thicknessNm: number,
+  unitNm: number,
+): { size: [number, number, number]; center: [number, number, number] } {
+  return {
+    size: [(x1 - x0) / unitNm, thicknessNm / unitNm, (y1 - y0) / unitNm],
+    center: waferToScene((x0 + x1) / 2, (y0 + y1) / 2, thicknessNm / 2, unitNm),
+  };
 }
 
 /** 고리의 넓이(nm^2). 신발끈 식이고 감는 방향과 무관하다. */
