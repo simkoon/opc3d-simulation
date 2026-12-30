@@ -37,12 +37,9 @@ test("(3) 링크는 새 탭으로 열리고 noopener가 있으며 스크린 리�
 test("(4) 표시에 포커스하면 툴팁 문구가 보인다", async ({ page }) => {
   await openAnalysis(page, "./");
   await page.getByTestId("verified-badge").focus();
-  await expect(page.getByRole("tooltip").first()).toContainText(
-    "해석해와 OPC Studio 기준 데이터로 결상 계산을 자동 검증합니다.",
-  );
-  // 광학을 바꿀 수 있으므로 "검증됨"이 말하는 범위를 함께 적는다(D-15, D-18).
-  await expect(page.getByRole("tooltip").first()).toContainText(
-    "OPC Studio와는 기본 광학 조건에서만 비교합니다.",
+  // 광학을 바꿀 수 있으므로 "검증됨"이 말하는 범위를 함께 적는다(D-15, D-18). 문장 전체를 견준다.
+  await expect(page.getByRole("tooltip").first()).toHaveText(
+    "해석해와 OPC Studio 기준 데이터로 결상 계산을 자동 검증합니다. OPC Studio와는 기본 광학 조건에서만 비교합니다. 인쇄 컨투어의 위치는 해석해로 검증합니다.",
   );
 });
 
