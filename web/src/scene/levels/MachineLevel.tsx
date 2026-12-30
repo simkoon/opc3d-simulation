@@ -1,5 +1,5 @@
 // 장비 단계(1 = 1 m): 컷어웨이 스캐너의 개념 모델(SCN-01, D-28, D-30). 형상은 parts.ts의 것이고 여기는
-// 재질을 입히고 모서리선, 바닥 평판, 치수선을 더한다. 재질은 역할마다 하나를 나눠 쓴다.
+// 재질을 입히고 모서리선, 사라지는 바닥과 격자, 치수선을 더한다. 재질은 역할마다 하나를 나눠 쓴다.
 //
 // 레티클 위의 마스크 무늬와 웨이퍼 위의 결과 무늬는 실제보다 크게 그린다. 돋보기 창이나 떠 있는 삽화를
 // 만들지 않는다(D-31).
@@ -11,6 +11,9 @@ import { Line } from "@react-three/drei";
 import { type ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import {
+  BufferAttribute,
+  BufferGeometry,
+  Color,
   LineBasicMaterial,
   type Material,
   MeshBasicMaterial,
@@ -34,13 +37,14 @@ import { BeamPath } from "../BeamPath";
 import { fitRect } from "../coords";
 import { type Dimension, DimLine, labelPoint } from "../DimLine";
 import {
-  FLOOR_SIZE_M,
-  FLOOR_X_M,
+  FLOOR_GRID_M,
+  FLOOR_RADIUS_M,
   PARTS,
   RETICLE_SIDE_MM,
   WAFER_DIAMETER_MM,
 } from "../dimensions";
 import { Environment } from "../Environment";
+import { floorDisc, floorGrid } from "../floor";
 import type { Anchor } from "../LabelProjector";
 import {
   buildParts,
@@ -116,12 +120,55 @@ function materials(colors: SceneColors, reflective: boolean) {
     color: colors.ink,
     toneMapped: false,
   });
-  // 바닥은 조명 없이 어둡게 둔다. 장비보다 밝으면 장비가 묻힌다.
-  const floor = new MeshBasicMaterial({
-    color: colors["scene-body-dim"],
-    toneMapped: false,
+  return { face, edge, edgeInk };
+}
+
+/** 격자 선에 섞는 모서리선 색의 비. 장비의 선보다 조용해야 한다. */
+const GRID_MIX = 0.12;
+
+/** `from`을 계수마다 바탕색으로 흐린 꼭짓점 색 */
+function faded(from: Color, page: Color, fade: Float32Array): BufferAttribute {
+  const color = new Color();
+  const values = new Float32Array(fade.length * 3);
+  fade.forEach((t, i) => {
+    color
+      .copy(from)
+      .lerp(page, t)
+      .toArray(values, i * 3);
   });
-  return { face, edge, edgeInk, floor };
+  return new BufferAttribute(values, 3);
+}
+
+/**
+ * 바닥 원판과 1 m 격자(D-42 L4). 조명 없는 꼭짓점 색이라 가장자리가 바탕색과 같고, 모서리가 보이지 않는다.
+ * 프레임마다 하는 일이 없다.
+ */
+function createFloor(colors: SceneColors, segments: number) {
+  const base = new Color(colors["scene-base"]);
+  const page = new Color(colors.page);
+  const mesh = floorDisc(FLOOR_RADIUS_M, segments);
+  const disc = new BufferGeometry()
+    .setAttribute("position", new BufferAttribute(mesh.positions, 3))
+    .setAttribute("color", faded(base, page, mesh.fade));
+  disc.setIndex(mesh.indices);
+  const lines = floorGrid(FLOOR_RADIUS_M, FLOOR_GRID_M);
+  const line = base.clone().lerp(new Color(colors["scene-edge"]), GRID_MIX);
+  const grid = new BufferGeometry()
+    .setAttribute("position", new BufferAttribute(lines.positions, 3))
+    .setAttribute("color", faded(line, page, lines.fade));
+  const flat = { vertexColors: true, toneMapped: false } as const;
+  // 원판은 격자와 겹쳐 깜빡이지 않게 조금 물러난다.
+  const surface = new MeshBasicMaterial({ ...flat, ...BEHIND_LINES });
+  const stroke = new LineBasicMaterial(flat);
+  return {
+    disc,
+    grid,
+    surface,
+    stroke,
+    dispose() {
+      for (const resource of [disc, grid, surface, stroke]) resource.dispose();
+    },
+  };
 }
 
 // 치수선은 무늬 자리의 높이(판과 원판의 윗면 바로 위)에 긋는다.
@@ -375,10 +422,14 @@ export function MachineLevel({
       for (const m of Object.values(material.face)) m.dispose();
       material.edge.dispose();
       material.edgeInk.dispose();
-      material.floor.dispose();
     },
     [material],
   );
+  const floor = useMemo(
+    () => createFloor(colors, settings.cylinderSegments),
+    [colors, settings.cylinderSegments],
+  );
+  useEffect(() => () => floor.dispose(), [floor]);
 
   // 첫 프레임이 그려진 다음에 부품 수를 적는다(시험용).
   const written = useRef(false);
@@ -388,6 +439,7 @@ export function MachineLevel({
     written.current = true;
     pending.current = requestAnimationFrame(() => {
       box.current?.setAttribute("data-parts", String(partCount(scene.parts)));
+      box.current?.setAttribute("data-floor-grid", String(FLOOR_GRID_M));
     });
   });
   useEffect(() => {
@@ -395,19 +447,25 @@ export function MachineLevel({
     return () => {
       cancelAnimationFrame(pending.current);
       element?.removeAttribute("data-parts");
+      element?.removeAttribute("data-floor-grid");
     };
   }, [box]);
 
   return (
     <group>
-      {/* 윗면이 y = 0이다. */}
-      {/* `dispose={null}`을 두면 자식 형상이 남아 장비 단계에 올 때마다 하나씩 쌓인다. */}
       <mesh
-        position={[FLOOR_X_M, -FLOOR_SIZE_M[1] / 2, 0]}
-        material={material.floor}
-      >
-        <boxGeometry args={FLOOR_SIZE_M} />
-      </mesh>
+        name="floor"
+        geometry={floor.disc}
+        material={floor.surface}
+        raycast={noRaycast}
+        dispose={null}
+      />
+      <lineSegments
+        geometry={floor.grid}
+        material={floor.stroke}
+        raycast={noRaycast}
+        dispose={null}
+      />
       {all.map((part) => {
         // 빔 전달관과 받침은 부품이 아니다.
         const id = PART_IDS.find((p) => p === part.id);

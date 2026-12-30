@@ -34,7 +34,7 @@ const ENVIRONMENT_YAW = 0.6;
 /** 환경이 없을 때 그 자리를 채우는 반구광의 세기 */
 const HEMISPHERE_INTENSITY = 2.4;
 
-/** 접촉 그림자: 바닥 평판 크기, 바닥 위 높이, 올려다보는 거리(m), 텍스처 크기(px), 흐림, 진하기 */
+/** 접촉 그림자: 장비 발자국의 넓이, 바닥 위 높이, 올려다보는 거리(m), 텍스처 크기(px), 흐림, 진하기 */
 const SHADOW = {
   width: FLOOR_SIZE_M[0],
   depth: FLOOR_SIZE_M[2],

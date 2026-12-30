@@ -22,10 +22,16 @@ export const NOTCH_DRAW_MM = 5;
 /** 가운데 필드에 그리는 무늬 자리 표시의 한 변. 그림에만 쓰는 값이고 실제보다 크다. 단위 mm. */
 export const PATTERN_MARK_MM = 4;
 
-/** 장비 바닥 평판의 크기 [가로, 두께, 깊이]. 윗면이 y = 0이다. 그림에만 쓰는 값이다. 단위 m. */
+/** 바닥의 접촉 그림자를 굽는 넓이 [가로, 두께, 깊이]. 장비의 발자국이다. 그림에만 쓰는 값이다. 단위 m. */
 export const FLOOR_SIZE_M: [number, number, number] = [2, 0.04, 0.9];
-/** 바닥 평판의 가운데 x. 왼쪽의 레이저까지 받친다. */
+/** 접촉 그림자의 가운데 x. 왼쪽의 레이저까지 든다. */
 export const FLOOR_X_M = -0.35;
+/** 바닥 원판의 반지름. 가장자리의 색은 바탕색이다. 그림에만 쓰는 값이다. 단위 m. */
+export const FLOOR_RADIUS_M = 4;
+/** 바닥이 바탕색으로 흐려지기 시작하는 반지름. 장비는 모두 이 안에 선다. 단위 m. */
+export const FLOOR_FADE_START_M = 1.2;
+/** 바닥 격자의 간격. 단위 m. */
+export const FLOOR_GRID_M = 1;
 
 export interface Part {
   id: PartId;
