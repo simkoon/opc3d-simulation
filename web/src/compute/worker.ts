@@ -7,6 +7,7 @@ import init, {
   engine_version,
   optics_catalog,
   preset_catalog,
+  resist,
   sample_aerial,
 } from "../wasm-pkg/litho_wasm.js";
 import type {
@@ -16,6 +17,8 @@ import type {
   Meta,
   OpticsInfo,
   PresetInfo,
+  ResistResult,
+  ResistState,
   WorkerRequest,
   WorkerResponse,
 } from "./types";
@@ -47,10 +50,77 @@ const initialized: Promise<boolean> = init()
     return false;
   });
 
+/** WASM `resist`의 답. 이름만 다르고 [`ResistResult`]와 같다. */
+interface RawResist {
+  state: ResistState;
+  window_nm: [number, number, number, number];
+  step_nm: number;
+  level: number;
+  diffusion_nm: number;
+  opens_at: number;
+  remains_at: number;
+  line_points: Float32Array;
+  line_offsets: Uint32Array;
+  polygon_points: Float32Array;
+  ring_offsets: Uint32Array;
+  polygon_rings: Uint32Array;
+  target_points: Float32Array;
+  target_offsets: Uint32Array;
+}
+
 // WASM이 보관한 영상을 만든 compute의 번호
 let imageSeq = 0;
 // 그 영상의 메타. 마지막 결과가 위반이면 읽을 영상이 없어 null이다.
 let imageMeta: Meta | null = null;
+// 그 영상에서 마지막으로 컨투어를 읽은 창. 창이 같으면 컨투어도 같다.
+let resistKey = "";
+
+/** 표시 영역의 창. 경계 조건은 코어가 창을 타일에 자를지를 정한다. */
+const windowKey = (viewMode: ViewMode, meta: Meta) => {
+  const { cx, cy, halfWidth } = computeView(viewMode, meta);
+  return `${meta.boundary} ${cx} ${cy} ${halfWidth}`;
+};
+
+/** 보관한 영상에서 표시 영역의 컨투어를 읽는다. 임계하고 자르는 일은 코어가 한다. */
+function readResist(viewMode: ViewMode, meta: Meta): ResistResult | undefined {
+  const { cx, cy, halfWidth } = computeView(viewMode, meta);
+  resistKey = windowKey(viewMode, meta);
+  const raw = resist(
+    cx - halfWidth,
+    cx + halfWidth,
+    cy - halfWidth,
+    cy + halfWidth,
+    meta.display_pixel_nm,
+  ) as RawResist | null;
+  if (!raw) return undefined;
+  return {
+    state: raw.state,
+    windowNm: raw.window_nm,
+    stepNm: raw.step_nm,
+    level: raw.level,
+    diffusionNm: raw.diffusion_nm,
+    opensAt: raw.opens_at,
+    remainsAt: raw.remains_at,
+    linePoints: raw.line_points,
+    lineOffsets: raw.line_offsets,
+    polygonPoints: raw.polygon_points,
+    ringOffsets: raw.ring_offsets,
+    polygonRings: raw.polygon_rings,
+    targetPoints: raw.target_points,
+    targetOffsets: raw.target_offsets,
+  };
+}
+
+const resistBuffers = (r: ResistResult) =>
+  [
+    r.linePoints,
+    r.lineOffsets,
+    r.polygonPoints,
+    r.ringOffsets,
+    r.polygonRings,
+    r.targetPoints,
+    r.targetOffsets,
+  ].map((a) => a.buffer as ArrayBuffer);
 
 /** 보관한 영상에서 표시 영역을 가로지르는 컷라인 한 줄을 읽는다. */
 function readCut(
@@ -86,13 +156,24 @@ ctx.onmessage = async (e) => {
     }
     if (msg.type === "cutline") {
       const { seq, cut, viewMode } = msg;
-      const data =
-        seq === imageSeq && imageMeta
-          ? (readCut(cut, viewMode, imageMeta) ?? null)
-          : null;
+      const meta = seq === imageSeq ? imageMeta : null;
+      const data = meta ? (readCut(cut, viewMode, meta) ?? null) : null;
+      // 컷라인을 끄는 동안에는 컨투어를 다시 만들지 않는다(T-02.1-16).
+      const contour =
+        meta && windowKey(viewMode, meta) !== resistKey
+          ? readResist(viewMode, meta)
+          : undefined;
       ctx.postMessage(
-        { type: "cutline", seq, cut: data },
-        data ? [data.values.buffer as ArrayBuffer] : [],
+        {
+          type: "cutline",
+          seq,
+          cut: data,
+          ...(contour && { resist: contour }),
+        },
+        [
+          ...(data ? [data.values.buffer as ArrayBuffer] : []),
+          ...(contour ? resistBuffers(contour) : []),
+        ],
       );
       return;
     }
@@ -101,6 +182,7 @@ ctx.onmessage = async (e) => {
     }) as ComputeResult;
     imageSeq = msg.seq;
     imageMeta = result.ok ? result.meta : null;
+    resistKey = "";
     const transfer: Transferable[] = [];
     if (result.ok) {
       transfer.push(result.aerial.buffer as ArrayBuffer);
@@ -117,6 +199,11 @@ ctx.onmessage = async (e) => {
       if (cut) {
         result.cut = cut;
         transfer.push(cut.values.buffer as ArrayBuffer);
+      }
+      const contour = readResist(msg.viewMode, result.meta);
+      if (contour) {
+        result.resist = contour;
+        transfer.push(...resistBuffers(contour));
       }
     }
     ctx.postMessage({ type: "result", seq: msg.seq, result }, transfer);

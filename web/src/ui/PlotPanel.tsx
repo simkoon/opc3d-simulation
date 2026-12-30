@@ -113,8 +113,47 @@ export function PlotPanel({
       >
         {caption}
       </p>
+      <ContourKey panel={panel} />
       <div className="mt-1">{below}</div>
     </section>
+  );
+}
+
+/** 범례의 선 표본. 히트맵 위의 선과 같은 색과 모양이다. */
+function Swatch({ className, dash }: { className: string; dash?: string }) {
+  return (
+    <svg aria-hidden="true" width="16" height="8" className="shrink-0">
+      <line
+        x1="0"
+        y1="4"
+        x2="16"
+        y2="4"
+        className={className}
+        strokeWidth={OVERLAY_WIDTHS.contour.core}
+        strokeDasharray={dash}
+      />
+    </svg>
+  );
+}
+
+/**
+ * 캡션 아래의 16px 줄: 플롯 위의 점선과 실선이 무엇인지. aerial 쪽 줄은 뒤의 단계 띠가 포커스를
+ * 옮겨 오는 곳이다.
+ */
+function ContourKey({ panel }: { panel: PanelId }) {
+  const aerial = panel === "aerial";
+  return (
+    <p
+      id={aerial ? "contour-key" : undefined}
+      data-testid={aerial ? "contour-key" : "contour-key-mask"}
+      data-region={aerial ? "contour" : undefined}
+      tabIndex={aerial ? -1 : undefined}
+      className={`m-0 flex min-h-4 items-center gap-2 text-label text-ink-secondary ${focusRing}`}
+    >
+      <Swatch className="stroke-overlay-line" dash="3 3" />
+      <Swatch className="stroke-overlay-before" />
+      <span className="min-w-0">{t("contour.key")}</span>
+    </p>
   );
 }
 

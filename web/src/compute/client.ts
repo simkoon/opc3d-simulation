@@ -8,6 +8,7 @@ import type {
   OpticsInfo,
   PresetInfo,
   Quality,
+  ResistResult,
   Scenario,
   WorkerRequest,
   WorkerResponse,
@@ -66,8 +67,8 @@ export type ClientEvent =
       latest: boolean;
       scenario: Scenario;
     }
-  // cut이 null이면 읽을 영상이 없었다.
-  | { type: "cutline"; cut: CutData | null }
+  // cut이 null이면 읽을 영상이 없었다. resist는 표시 영역의 창이 바뀌었을 때만 있다.
+  | { type: "cutline"; cut: CutData | null; resist?: ResistResult }
   | { type: "sample"; sample: AerialSample }
   | { type: "engine-failed"; message: string }
   | { type: "engine-crashed"; message: string };
@@ -299,7 +300,8 @@ export class ComputeClient {
         this.inFlight = null;
         this.crashes.cutline = 0;
         if (msg.seq === this.imageSeq) {
-          this.emit({ type: "cutline", cut: msg.cut });
+          const { cut, resist } = msg;
+          this.emit({ type: "cutline", cut, ...(resist && { resist }) });
         }
         this.pump();
         return;

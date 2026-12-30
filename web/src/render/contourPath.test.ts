@@ -6,12 +6,7 @@ import type { View } from "./view";
 const view: View = { cx: 0, cy: 0, halfWidth: 100 };
 const size = { width: 1000, height: 1000 };
 const path = (points: number[], offsets: number[], at: View = view) =>
-  polylinesToPath(
-    new Float32Array(points),
-    new Uint32Array(offsets),
-    at,
-    size,
-  );
+  polylinesToPath(new Float32Array(points), new Uint32Array(offsets), at, size);
 
 describe("polylinesToPath", () => {
   it("한 변 100 nm의 닫힌 정사각형은 M L L L Z이고 nm의 +y가 위쪽이다", () => {
@@ -40,9 +35,7 @@ describe("polylinesToPath", () => {
   });
 
   it("T-02.1-14: 점 배열 밖을 가리키는 오프셋은 읽지 않는다", () => {
-    expect(path([0, 0, 10, 0], [0, 9])).toBe(
-      "M 500.00 500.00 L 550.00 500.00",
-    );
+    expect(path([0, 0, 10, 0], [0, 9])).toBe("M 500.00 500.00 L 550.00 500.00");
     expect(path([0, 0, 10, 0], [0, 2, 9])).toBe(
       "M 500.00 500.00 L 550.00 500.00",
     );

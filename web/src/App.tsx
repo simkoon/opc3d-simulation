@@ -10,6 +10,7 @@ import {
   useView,
 } from "./store/simStore";
 import { ConditionsPanel } from "./ui/ConditionsPanel";
+import { ContourOverlay } from "./ui/ContourOverlay";
 import { Controls } from "./ui/Controls";
 import { CutlineHandle, CutMark } from "./ui/Cutline";
 import { CutlineGraph } from "./ui/CutlineGraph";
@@ -63,12 +64,14 @@ export function App() {
   const view = useView();
   const viewMode = useSimStore((s) => s.viewMode);
   // 전체 보기에서는 계산 타일 경계가 점선으로 보인다. 관심 영역에서는 캡션과 미니맵이 그 몫을 한다.
-  // 컷라인, 기준점(+), 읽기 커서의 십자선은 두 패널에 같은 위치로 그린다.
+  // 타깃과 컨투어, 컷라인, 기준점(+), 읽기 커서의 십자선은 두 패널에 같은 위치로 그린다. 읽는
+  // 선(컷라인, 십자선)이 컨투어 위에 온다.
   const overlay = (panel: "mask" | "aerial") => (
     <>
       {viewMode === "full" && view && meta ? (
         <TileBoundary panel={panel} view={view} meta={meta} />
       ) : null}
+      <ContourOverlay panel={panel} />
       <CutMark panel={panel} />
       <PlotMarks panel={panel} />
     </>

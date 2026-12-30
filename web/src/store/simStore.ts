@@ -20,6 +20,7 @@ import type {
   PresetInfo,
   PupilData,
   Quality,
+  ResistResult,
   Scenario,
   ShapeGroup,
   SourceShape,
@@ -49,6 +50,7 @@ let maskData: Float32Array | null = null;
 
 let cutData: CutData | null = null;
 let pupilData: PupilData | null = null;
+let resistData: ResistResult | null = null;
 
 export const getAerial = (): Float32Array | null => aerialData;
 export const getMask = (): Float32Array | null => maskData;
@@ -56,6 +58,8 @@ export const getMask = (): Float32Array | null => maskData;
 export const getCut = (): CutData | null => cutData;
 /** 마지막 유효 결과의 퓨필 데이터. resultVersion과 함께 바뀐다. */
 export const getPupil = (): PupilData | null => pupilData;
+/** 지금 영상의 컨투어와 타깃 윤곽. 계산되지 않음이면 없다. resistVersion과 함께 바뀐다. */
+export const getResist = (): ResistResult | null => resistData;
 
 /** 응답이 이 시간 안에 오면 "계산 중" 표시를 깜빡이지 않는다(UI-SPEC). */
 export const COMPUTING_INDICATOR_DELAY_MS = 150;
@@ -113,6 +117,8 @@ interface SimState {
   cutline: CutPosition | null;
   // 컷라인만 다시 읽은 표본이 오면 오른다. 히트맵은 다시 그리지 않는다.
   cutVersion: number;
+  /** 컨투어가 바뀔 때마다 오른다. 배열은 [`getResist`]로 읽는다. */
+  resistVersion: number;
   /** 표시 영역 안으로 당겨 옮긴다. NaN과 계산되지 않은 상태에서는 아무 일이 없다. */
   moveCutline: (positionNm: number) => void;
   /** 방향을 바꾸고 위치를 0으로 둔다(표시 영역 안으로 당긴다). */
@@ -169,6 +175,7 @@ const initialState = {
   viewMode: "roi" as ViewMode,
   cutline: null as CutPosition | null,
   cutVersion: 0,
+  resistVersion: 0,
   cursor: null as Cursor | null,
   aerialSample: null as AerialSample | null,
   focusedPlot: null as FocusedPlot,
@@ -720,6 +727,7 @@ function onClientEvent(e: ClientEvent): void {
         maskData = r.mask ?? null;
         cutData = r.cut ?? null;
         pupilData = r.pupil ?? null;
+        resistData = r.resist ?? null;
         // 끄는 동안의 중간 결과도 그린다. 더 새 요청이 남았으면 아직 계산 중이다.
         useSimStore.setState((s) => ({
           status: e.latest ? "ready" : "recomputing",
@@ -734,6 +742,7 @@ function onClientEvent(e: ClientEvent): void {
             : s.cutline,
           violations: [],
           resultVersion: s.resultVersion + 1,
+          resistVersion: s.resistVersion + 1,
         }));
         if (!e.latest) armComputingTimer();
         // 마지막 요청이 미리보기인데 눌린 포인터도 키 타이머도 없으면 여기서 최종을 청한다. 끄는
@@ -747,17 +756,24 @@ function onClientEvent(e: ClientEvent): void {
           requestFinal();
         }
       } else {
-        // 직전의 유효한 배열과 stats는 지우지 않는다.
-        useSimStore.setState({
+        // 직전의 유효한 배열과 stats는 지우지 않는다. 컨투어는 지운다. 흐려진 옛 영상 위의
+        // 또렷한 선은 지금 결과처럼 읽힌다.
+        resistData = null;
+        useSimStore.setState((s) => ({
+          resistVersion: s.resistVersion + 1,
           status: "not-computed",
           showComputing: false,
           violations: r.violations,
           ...(fromLink ? { linkNotice: "invalid" as const } : {}),
-        });
+        }));
       }
       return;
     }
     case "cutline":
+      if (e.resist) {
+        resistData = e.resist;
+        useSimStore.setState((s) => ({ resistVersion: s.resistVersion + 1 }));
+      }
       if (!e.cut) return;
       cutData = e.cut;
       useSimStore.setState((s) => ({ cutVersion: s.cutVersion + 1 }));
@@ -815,7 +831,10 @@ export function startEngine(
     // 값이 바뀌면 다시 요청한다. 값은 같고 미리보기에서 최종으로 올릴 때도 요청한다.
     const upgraded =
       s.quality === "final" && prev.quality === "preview" && !finalIsDrawn(s);
-    if (s.scenario !== prev.scenario || upgraded) {
+    // 컨투어는 표시 영역의 창으로 읽는다. 컷라인이 없으면 줄만 읽는 요청을 보낼 수 없어 계산을
+    // 청한다. 코어는 같은 조건의 영상을 다시 풀지 않는다(C-14).
+    const viewOnly = !s.cutline && s.viewMode !== prev.viewMode;
+    if (s.scenario !== prev.scenario || upgraded || viewOnly) {
       c.request({
         scenario: s.scenario,
         quality: s.quality,
@@ -877,5 +896,6 @@ export function resetSimStore(): void {
   maskData = null;
   cutData = null;
   pupilData = null;
+  resistData = null;
   useSimStore.setState({ ...initialState });
 }

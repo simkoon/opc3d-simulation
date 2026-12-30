@@ -82,9 +82,12 @@ test("(2) 도즈와 디포커스를 한 칸 바꾸면 컨투어가 바뀐다. �
   await changesFrom(page, "contour-aerial", before);
   expect(await pixels(page)).toBe(image);
 
-  const dosed = await dOf(page, "contour-aerial");
+  // 디포커스는 고립 라인에서 본다. 기본 밀집 L/S 120/60의 가장자리는 임계선이 영상 평균과 같아
+  // (D-34) 디포커스를 바꿔도 거의 움직이지 않는다(등초점. 0에서 50 nm까지 0.001 nm 아래).
+  await open(page, "?p=iso_line");
+  const focused = await dOf(page, "contour-aerial");
   await commit(page, "defocus", "1");
-  await changesFrom(page, "contour-aerial", dosed);
+  await changesFrom(page, "contour-aerial", focused);
 });
 
 test("(3) 인쇄되는 모양이 없으면 열리는 도즈를 말하고, 그 도즈를 넣으면 열린다", async ({

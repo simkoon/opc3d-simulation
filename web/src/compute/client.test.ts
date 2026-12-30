@@ -16,8 +16,8 @@ import type {
   CutData,
   CutPosition,
   Meta,
-  Violation,
   ResistResult,
+  Violation,
   WorkerRequest,
   WorkerResponse,
 } from "./types";

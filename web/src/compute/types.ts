@@ -325,7 +325,13 @@ export type WorkerResponse =
     }
   | { type: "result"; seq: number; result: ComputeResult }
   // cut이 null이면 읽을 영상이 없었다.
-  | { type: "cutline"; seq: number; cut: CutData | null }
+  // resist는 표시 영역의 창이 바뀌었을 때만 있다. 컷라인 위치만 옮기면 컨투어는 그대로다.
+  | {
+      type: "cutline";
+      seq: number;
+      cut: CutData | null;
+      resist?: ResistResult;
+    }
   | { type: "sample"; seq: number; sample: AerialSample }
   | { type: "fatal"; seq: number; message: string }
   | { type: "init-failed"; message: string };

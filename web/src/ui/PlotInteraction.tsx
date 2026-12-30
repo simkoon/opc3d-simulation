@@ -36,6 +36,9 @@ export const OVERLAY_WIDTHS = {
   cutline: { core: 2, halo: 5 },
   // 잡을 수 있거나 끄는 중인 컷라인
   cutlineHeld: { core: 3, halo: 5 },
+  // 타깃 레이아웃의 점선과 인쇄 컨투어의 실선(02.1-UI-SPEC "2D 분석에 더하는 것")
+  target: { core: 1.5, halo: 4 },
+  contour: { core: 2, halo: 5 },
 } as const;
 
 interface OverlayShapeProps {
