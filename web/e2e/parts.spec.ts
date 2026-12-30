@@ -774,8 +774,9 @@ test("(17) 600px과 390px에서도 라벨이 컨트롤에 깔리거나 서로 �
   // 그보다 좁으면 캔버스 아래의 목록이다(02.1-UI-SPEC "다른 폭").
   await page.setViewportSize({ width: 390, height: 844 });
   const frame = await boxOf(scene(page));
+  // 폭이 바뀌면 목록이 장면 밖에 새로 놓인다. 그 사이에는 상자가 없으므로 던지지 않고 다시 잰다.
   await expect
-    .poll(async () => (await boxOf(label(page, "laser"))).y)
+    .poll(async () => (await label(page, "laser").boundingBox())?.y ?? -1)
     .toBeGreaterThanOrEqual(frame.y + frame.height);
   for (const [id] of PARTS) {
     await expect(label(page, id)).toBeVisible();
