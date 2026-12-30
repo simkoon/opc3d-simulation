@@ -95,6 +95,8 @@ pub const DOSE_RANGE: (f64, f64) = (0.50, 1.50);
 ///
 /// 실제 레지스트를 재서 맞춘 값은 아니다. 광학 조건을 바꾸면 이 기준은 성립하지 않는다.
 pub const RESIST_THRESHOLD: f64 = 0.3131;
+/// 그림에만 쓰는 예시 값. 계산에 들어가지 않는다(D-36). 단위 nm.
+pub const RESIST_THICKNESS_NM: f64 = 90.0;
 /// 컷라인 한 줄의 표본 수. 양 끝을 포함한다.
 ///
 /// 가장 넓은 구간인 4096 nm에서 간격 8 nm다. 세기의 가장 짧은 주기 `lambda / (2 NA)`(71 nm)
@@ -154,6 +156,10 @@ pub struct Scenario {
     /// Optical settings. Every value left out is the engine default.
     #[serde(default, deserialize_with = "null_as_default")]
     pub optics: OpticsInput,
+    /// Diffusion length of the resist in nm ([`DIFFUSION_CONTROL`]). It does not enter the
+    /// image (C-16).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diffusion_nm: Option<f64>,
 }
 
 /// `"optics": null`, and a JavaScript property that holds `undefined`, read like a missing
@@ -171,6 +177,7 @@ impl Scenario {
             cd_nm: None,
             gap_nm: None,
             optics: OpticsInput::default(),
+            diffusion_nm: None,
         }
     }
 }
@@ -332,6 +339,10 @@ pub struct Meta {
     pub threshold: f64,
     /// 강도에 긋는 임계선 `임계값 ÷ 도즈`. 화면이 나누지 않는다.
     pub threshold_over_dose: f64,
+    /// 레지스트의 확산 길이(가우시안 표준편차, nm, C-16).
+    pub diffusion_nm: f64,
+    /// 레지스트 두께(nm). 그림의 예시 값이다(D-36).
+    pub resist_thickness_nm: f64,
 }
 
 impl Meta {
@@ -339,6 +350,11 @@ impl Meta {
     pub(crate) fn set_dose(&mut self, dose: f64) {
         self.optics.dose = dose;
         self.threshold_over_dose = self.threshold / dose;
+    }
+
+    /// 영상을 둔 채 확산 길이만 바꾼다(C-16).
+    pub(crate) fn set_diffusion(&mut self, diffusion_nm: f64) {
+        self.diffusion_nm = diffusion_nm;
     }
 }
 
@@ -541,6 +557,32 @@ const DOSE_CONTROL: ControlSpec = ControlSpec {
     digits: Some(2),
 };
 
+/// 확산 길이, 곧 가우시안 표준편차. 공개 근거가 약해 화면에는 예시 값이라고 적는다(D-35). C-16
+///
+/// 광학 값이 아니라 레지스트의 값이라 [`optics_catalog`]가 아니라 [`resist_catalog`]에 있다.
+pub const DIFFUSION_CONTROL: ControlSpec = dim_control(ParamField::Diffusion, 5.0, (0.0, 50.0));
+
+/// Static description of the resist for the UI.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct ResistInfo {
+    /// Adjustable resist settings, in display order.
+    pub controls: Vec<ControlSpec>,
+    /// Thickness of the drawn resist in nm, an example value ([`RESIST_THICKNESS_NM`]).
+    pub thickness_nm: f64,
+}
+
+/// The resist controls and the example thickness, the same for every preset.
+///
+/// Like the other catalogs, this is the single source of the ranges: the UI reads it and
+/// `validate` reads it.
+pub fn resist_catalog() -> ResistInfo {
+    ResistInfo {
+        controls: vec![DIFFUSION_CONTROL],
+        thickness_nm: RESIST_THICKNESS_NM,
+    }
+}
+
 /// Every illumination shape in display order.
 const SHAPE_ORDER: [SourceShape; 6] = [
     SourceShape::Conventional,
@@ -719,8 +761,7 @@ fn value_of(s: &Scenario, spec: &ControlSpec) -> f64 {
         ParamField::PoleAngle => s.optics.pole_angle,
         ParamField::Defocus => s.optics.defocus,
         ParamField::Dose => s.optics.dose,
-        // A scenario has no diffusion length yet and no control asks for one.
-        ParamField::Diffusion => None,
+        ParamField::Diffusion => s.diffusion_nm,
     };
     given.unwrap_or(spec.default)
 }
@@ -730,12 +771,18 @@ pub(crate) fn dose_of(s: &Scenario) -> f64 {
     optics_of(s).dose
 }
 
+/// 시나리오의 확산 길이. 검사를 통과한 시나리오에서 쓴다.
+pub(crate) fn diffusion_of(s: &Scenario) -> f64 {
+    value_of(s, &DIFFUSION_CONTROL)
+}
+
 /// Check a scenario; every violation is returned, none are computed around.
 ///
 /// Of the dimensions only those of the scenario's preset are read. A value for a dimension
 /// the preset does not have (a pitch on an isolated line) is ignored, whatever it is.
 /// The optical settings of the scenario's illumination shape are checked for every preset;
-/// a setting the shape does not have is ignored the same way.
+/// a setting the shape does not have is ignored the same way. The diffusion length of the
+/// resist is checked for every preset.
 pub fn validate(s: &Scenario) -> Vec<Violation> {
     let controls = controls_of(s.preset);
     let mut out = Vec::new();
@@ -763,6 +810,7 @@ pub fn validate(s: &Scenario) -> Vec<Violation> {
     let optics = optics_controls_of(shape_of(s));
     check_controls(s, &optics, &mut out);
     check_sigma_order(s, &optics, &mut out);
+    check_controls(s, &[DIFFUSION_CONTROL], &mut out);
     out
 }
 
@@ -1188,6 +1236,8 @@ fn compute(s: &Scenario, quality: Quality) -> Result<Computed, Vec<Violation>> {
             },
             threshold: RESIST_THRESHOLD,
             threshold_over_dose: RESIST_THRESHOLD / optics.dose,
+            diffusion_nm: diffusion_of(s),
+            resist_thickness_nm: RESIST_THICKNESS_NM,
         },
     };
     Ok(Computed { out, extrema, band })

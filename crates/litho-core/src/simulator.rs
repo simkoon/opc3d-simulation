@@ -4,11 +4,11 @@
 use crate::error::Violation;
 use crate::optics::SourceShape;
 use crate::presets::{
-    CutOrientation, ImageSampler, OpticsInput, PresetId, Quality, Scenario, SimOutput, dose_of,
-    simulate_with_sampler, validate,
+    CutOrientation, ImageSampler, OpticsInput, PresetId, Quality, Scenario, SimOutput,
+    diffusion_of, dose_of, simulate_with_sampler, validate,
 };
 
-/// 영상을 정하는 입력: 도즈를 뺀 시나리오 전부다. 수는 비트로 견주므로, 그 형태가 읽지 않는
+/// 영상을 정하는 입력: 도즈와 확산 길이를 뺀 시나리오 전부다. 수는 비트로 견주므로, 그 형태가 읽지 않는
 /// 값에 NaN이 남아 있어도 같은 입력으로 안다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ImageKey {
@@ -26,6 +26,8 @@ impl ImageKey {
             cd_nm,
             gap_nm,
             optics,
+            // 확산은 도즈처럼 영상을 바꾸지 않고 결과만 바꾼다(C-16).
+            diffusion_nm: _,
         } = *s;
         let OpticsInput {
             shape,
@@ -77,7 +79,7 @@ impl Simulator {
         Self::default()
     }
 
-    /// 시나리오를 계산한다. 도즈를 뺀 입력이 들고 있는 영상과 같고 그 영상의 등급으로
+    /// 시나리오를 계산한다. 도즈와 확산 길이를 뺀 입력이 들고 있는 영상과 같고 그 영상의 등급으로
     /// 충분하면 결상을 다시 풀지 않는다. 이때 결과의 `meta.quality`는 들고 있는 영상의 것이다.
     pub fn compute(&mut self, s: &Scenario, quality: Quality) -> Result<SimOutput, Vec<Violation>> {
         let violations = validate(s);
@@ -105,6 +107,7 @@ impl Simulator {
         };
         let mut out = held.out.clone();
         out.meta.set_dose(dose_of(s));
+        out.meta.set_diffusion(diffusion_of(s));
         self.held = Some(held);
         Ok(out)
     }

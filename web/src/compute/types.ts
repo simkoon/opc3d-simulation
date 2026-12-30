@@ -166,6 +166,10 @@ export interface Meta {
   threshold: number;
   /** 임계선의 높이. 나눗셈은 코어가 한다. */
   threshold_over_dose: number;
+  /** 레지스트의 확산 길이. 가우시안 표준편차(nm). 영상을 바꾸지 않는다. */
+  diffusion_nm: number;
+  /** 레지스트 두께(nm). 그림에만 쓰는 예시 값이고 코어의 상수다. */
+  resist_thickness_nm: number;
 }
 
 export interface Stats {
