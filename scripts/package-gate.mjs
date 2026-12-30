@@ -7,11 +7,18 @@
 //   node scripts/package-gate.mjs --self-test   네트워크 없이 검사 함수를 지어낸 메타데이터로 확인한다.
 //   node scripts/package-gate.mjs --pre         설치 전. 레지스트리의 버전, 게시일, integrity,
 //                                               설치 스크립트, 저장소 주소를 확인한다.
-//   node scripts/package-gate.mjs --post        설치 뒤. package.json의 버전 글자와 잠금 파일의
-//                                               integrity를 확인한다. HEAD 대비 새 잠금 항목은
-//                                               모두 레지스트리를 조회해 게시일, integrity, 설치
-//                                               스크립트를 보고, PINNED에 없는 새 직접 의존성은
-//                                               떨어뜨린다.
+//   node scripts/package-gate.mjs --post [<커밋>] [--lock <파일>]
+//                                               설치 뒤. package.json의 버전 글자와 잠금 파일의
+//                                               integrity를 확인한다. 기준 커밋(없으면 HEAD) 대비
+//                                               새로 들었거나 version, resolved, integrity가 바뀐
+//                                               잠금 항목은 모두 resolved가 npm 레지스트리인지
+//                                               보고, 레지스트리를 조회해 게시일, integrity, 설치
+//                                               스크립트를 확인한다. 기준의 직접 의존성에 없고
+//                                               PINNED에도 없는 새 직접 의존성은 떨어뜨린다.
+//                                               --lock은 web/package-lock.json 대신 그 파일을
+//                                               검사한다(고친 사본이 떨어지는지 볼 때 쓴다).
+//                                               잠금 파일을 커밋한 뒤에는 설치 전의 커밋을 준다.
+//                                               기준 없이 돌렸는데 HEAD와 같으면 실패한다.
 //
 // 레지스트리에는 패키지 이름과 버전만 넘긴다. Node 내장 모듈만 쓴다.
 
@@ -44,6 +51,8 @@ const DEPENDENCY_FIELDS = [
   "optionalDependencies",
   "peerDependencies",
 ];
+
+const REGISTRY = "https://registry.npmjs.org/";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const packagePath = resolve(root, "web/package.json");
@@ -136,11 +145,21 @@ function directNames(manifest) {
   );
 }
 
+// 버전이 같아도 내려받는 곳이나 파일의 해시가 바뀌면 다른 항목이다.
+function differs(before, entry) {
+  return (
+    before?.version !== entry.version ||
+    before?.resolved !== entry.resolved ||
+    before?.integrity !== entry.integrity
+  );
+}
+
 // 설치 뒤의 검사. 파일, git, 레지스트리에 직접 손대지 않고 받은 값만 본다. --self-test가 지어낸
 // 값을 넣는다.
-function checkLock({ pins, manifest, lock, before, view, now }) {
+function checkLock({ pins, manifest, lock, before, baseGiven, view, now }) {
   const failures = [];
   const passes = [];
+  // 조회는 잠금 항목의 키에 든 이름으로 한다. 항목에 적힌 name을 믿으면 다른 패키지를 검사하게 된다.
   const seen = new Map();
   // 같은 이름과 버전은 한 번만 조회한다. 조회하지 못하면 실패로 적고 null을 돌려준다.
   const lookup = (pin) => {
@@ -180,15 +199,27 @@ function checkLock({ pins, manifest, lock, before, view, now }) {
     }
   }
 
-  const added = Object.entries(lock.packages)
+  // 기본 기준(HEAD)은 커밋 전의 설치만 본다. 커밋한 뒤에는 아무것도 보지 않으므로 통과시키지 않는다.
+  if (
+    !baseGiven &&
+    JSON.stringify(before.packages) === JSON.stringify(lock.packages)
+  ) {
+    failures.push(
+      "견줄 것이 없다: 잠금 파일이 HEAD와 같다. --post <설치 전 커밋>으로 기준을 준다",
+    );
+  }
+
+  const changed = Object.entries(lock.packages)
     .filter(
-      ([key, entry]) =>
-        key !== "" && before.packages?.[key]?.version !== entry.version,
+      ([key, entry]) => key !== "" && differs(before.packages?.[key], entry),
     )
     .sort(([a], [b]) => a.localeCompare(b));
-  for (const [key, entry] of added) {
+  for (const [key, entry] of changed) {
     const pin = { name: lockName(key), version: entry.version };
     const spec = `${pin.name}@${pin.version}`;
+    if (!entry.resolved?.startsWith(REGISTRY)) {
+      failures.push(`${spec}: 레지스트리 밖의 주소 ${entry.resolved}`);
+    }
     if (entry.hasInstallScript) {
       failures.push(`${spec}: 설치 스크립트가 있다`);
     }
@@ -215,34 +246,57 @@ function checkLock({ pins, manifest, lock, before, view, now }) {
       failures.push(`${name}: PINNED에 없는 새 직접 의존성이다`);
     }
   }
-  return { failures, passes, added };
+  return { failures, passes, changed };
 }
 
-function post() {
+function post({ base, lockFile }) {
   const manifest = JSON.parse(readFileSync(packagePath, "utf8"));
-  const lock = JSON.parse(readFileSync(lockPath, "utf8"));
+  const lock = JSON.parse(readFileSync(lockFile ?? lockPath, "utf8"));
+  const ref = base ?? "HEAD";
   const before = JSON.parse(
-    execFileSync("git", ["show", "HEAD:web/package-lock.json"], {
+    execFileSync("git", ["show", `${ref}:web/package-lock.json`], {
       cwd: root,
       encoding: "utf8",
       maxBuffer: 64 * 1024 * 1024,
     }),
   );
-  const { failures, passes, added } = checkLock({
+  const { failures, passes, changed } = checkLock({
     pins: PINNED,
     manifest,
     lock,
     before,
+    baseGiven: base !== undefined,
     view,
     now: Date.now(),
   });
   for (const line of passes) console.log(`PASS ${line}`);
-  console.log(`HEAD 대비 새 잠금 항목 ${added.length}개`);
-  for (const [key, entry] of added) {
+  console.log(`${ref} 대비 새로 들었거나 바뀐 잠금 항목 ${changed.length}개`);
+  for (const [key, entry] of changed) {
     console.log(`  ${lockName(key)}@${entry.version}`);
   }
   for (const line of failures) console.log(`FAIL ${line}`);
+  console.log(
+    failures.length === 0
+      ? `PASS 잠금 항목 ${changed.length}개를 검사했고 어긋난 것이 없다`
+      : `FAIL 잠금 항목 ${changed.length}개를 검사했고 ${failures.length}건이 어긋난다`,
+  );
   return failures.length === 0;
+}
+
+// --post의 인자: 기준 커밋 하나와 --lock <파일>. 모르는 것이 있으면 null이다.
+function postOptions(rest) {
+  const options = {};
+  for (let i = 0; i < rest.length; i += 1) {
+    if (rest[i] === "--lock" && rest[i + 1] && !options.lockFile) {
+      i += 1;
+      options.lockFile = resolve(rest[i]);
+    } else if (!rest[i].startsWith("-") && !options.base) {
+      options.base = rest[i];
+    } else {
+      return null;
+    }
+  }
+  return options;
 }
 
 function selfTest() {
@@ -395,6 +449,50 @@ function selfTestLock(now, good) {
       },
       "extra: PINNED에 없는 새 직접 의존성",
     ],
+    [
+      "잠금: 버전은 같고 resolved의 호스트만 바뀜",
+      {
+        before: lock,
+        lock: withDep({ resolved: "https://evil.example/dep-2.0.0.tgz" }),
+      },
+      "dep@2.0.0: 레지스트리 밖의 주소",
+    ],
+    [
+      "잠금: 버전은 같고 integrity만 바뀜",
+      { before: lock, lock: withDep({ integrity: "sha512-EVIL" }) },
+      "dep@2.0.0: 잠금 파일 integrity",
+    ],
+    [
+      "잠금: 새 항목의 resolved가 이름만 겹치는 호스트",
+      {
+        lock: withDep({
+          resolved: "https://registry.npmjs.org.evil.example/dep-2.0.0.tgz",
+        }),
+      },
+      "dep@2.0.0: 레지스트리 밖의 주소",
+    ],
+    [
+      "잠금: 버전은 같고 다른 패키지의 이름, 주소, 해시를 적은 항목",
+      {
+        before: lock,
+        lock: withDep({
+          name: "other",
+          resolved: tarball("other", "2.0.0"),
+          integrity: "sha512-OTHER",
+        }),
+      },
+      "dep@2.0.0: 잠금 파일 integrity",
+    ],
+    [
+      "잠금: 커밋한 뒤 기준 커밋 없이 돌림",
+      { before: lock, baseGiven: false },
+      "견줄 것이 없다",
+    ],
+    [
+      "잠금: 기준 커밋을 주었고 바뀐 항목이 없음",
+      { before: lock, baseGiven: true },
+      null,
+    ],
   ];
 
   let failed = false;
@@ -413,7 +511,8 @@ function selfTestLock(now, good) {
       pins,
       manifest: changes.manifest ?? manifest,
       lock: changes.lock ?? lock,
-      before,
+      before: changes.before ?? before,
+      baseGiven: changes.baseGiven ?? true,
       view: fake,
       now,
     });
@@ -430,9 +529,14 @@ function selfTestLock(now, good) {
 }
 
 const modes = { "--self-test": selfTest, "--pre": pre, "--post": post };
-const args = process.argv.slice(2);
-if (args.length !== 1 || !Object.hasOwn(modes, args[0])) {
-  console.error("사용: node scripts/package-gate.mjs --self-test|--pre|--post");
+const [mode, ...rest] = process.argv.slice(2);
+let options = null;
+if (mode === "--post") options = postOptions(rest);
+else if (rest.length === 0) options = {};
+if (!Object.hasOwn(modes, mode ?? "") || options === null) {
+  console.error(
+    "사용: node scripts/package-gate.mjs --self-test | --pre | --post [<커밋>] [--lock <파일>]",
+  );
   process.exit(2);
 }
-if (!modes[args[0]]()) process.exit(1);
+if (!modes[mode](options)) process.exit(1);
