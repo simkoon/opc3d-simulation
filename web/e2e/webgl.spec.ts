@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { blockWebGL } from "./webgl";
 
 // 3D 검사가 도는 브라우저에서 WebGL2가 실제로 되는지 본다(D-38).
 // context를 못 만들면 여기서 실패한다. 건너뛰지 않는다.
@@ -74,4 +75,62 @@ test("(2) WebGL을 써도 CSP 위반과 바깥 origin 요청이 없다", async (
   const own = new URL(page.url()).origin;
   expect(origins.length).toBeGreaterThan(0);
   expect(origins.filter((origin) => origin !== own)).toEqual([]);
+});
+
+/** 새 canvas마다 그 종류의 context를 달라고 해 받았는지 본다. */
+function contextsAvailable(page: Page) {
+  return page.evaluate(() => {
+    const has = (type: string) =>
+      document.createElement("canvas").getContext(type) !== null;
+    const offscreen = (type: "webgl2" | "2d") =>
+      new OffscreenCanvas(4, 4).getContext(type) !== null;
+    return {
+      webgl2: has("webgl2"),
+      webgl: has("webgl"),
+      experimental: has("experimental-webgl"),
+      offscreenWebgl2: offscreen("webgl2"),
+      twoD: has("2d"),
+      offscreenTwoD: offscreen("2d"),
+    };
+  });
+}
+
+test("(3) blockWebGL 뒤에는 WebGL context만 null이다", async ({ page }) => {
+  await blockWebGL(page);
+  await page.goto("./");
+
+  expect(await contextsAvailable(page)).toEqual({
+    webgl2: false,
+    webgl: false,
+    experimental: false,
+    offscreenWebgl2: false,
+    twoD: true,
+    offscreenTwoD: true,
+  });
+});
+
+test("(4) WebGL이 없어도 2D 히트맵은 그려진다", async ({ page }) => {
+  await blockWebGL(page);
+  await page.goto("./");
+
+  const canvas = page.getByTestId("plot-aerial").locator("canvas").first();
+  await expect(canvas).toBeVisible();
+  const distinctColors = await canvas.evaluate((el) => {
+    const c = el as HTMLCanvasElement;
+    const ctx = c.getContext("2d");
+    if (!ctx) return 0;
+    const { data } = ctx.getImageData(0, 0, c.width, c.height);
+    const seen = new Set<number>();
+    for (let i = 0; i < data.length; i += 4) {
+      seen.add(
+        (data[i] << 24) |
+          (data[i + 1] << 16) |
+          (data[i + 2] << 8) |
+          data[i + 3],
+      );
+      if (seen.size >= 2) break;
+    }
+    return seen.size;
+  });
+  expect(distinctColors).toBeGreaterThanOrEqual(2);
 });
