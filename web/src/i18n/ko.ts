@@ -166,7 +166,7 @@ export const ko = {
   "conditions.dose": "도즈",
   "conditions.threshold": "레지스트 임계값",
   "conditions.threshold.value": (p: { t: string }) =>
-    `${p.t} (임시 값. 레지스트 모델을 넣으면 바뀝니다)`,
+    `${p.t} (기본 조건의 밀집 선 120/60이 도즈 1.0에서 60 nm로 찍히게 맞춘 값. 실제 레지스트를 재서 맞춘 값은 아닙니다)`,
   "conditions.mag": "배율",
   "conditions.mag.value": (p: { m: string }) =>
     `${p.m}x 축소 — 화면의 모든 치수는 웨이퍼 기준입니다`,
