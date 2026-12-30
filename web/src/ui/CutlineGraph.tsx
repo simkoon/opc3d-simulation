@@ -55,7 +55,7 @@ const STEP_NM = 1;
 const BIG_STEP_NM = 10;
 
 /** 컷라인 방향 토글의 한 칸. 고칠 수 없으면 점선 테두리이고 눌리지 않는다. */
-const orientationClass = `${toggleItemClass} aria-disabled:cursor-default aria-disabled:border-dashed aria-disabled:data-[state=off]:text-ink-secondary aria-disabled:data-[state=off]:hover:bg-panel`;
+const orientationClass = `${toggleItemClass} aria-disabled:cursor-default aria-disabled:border-dashed aria-disabled:data-[state=off]:border-line-control aria-disabled:data-[state=off]:hover:bg-transparent aria-disabled:data-[state=off]:hover:text-ink-secondary`;
 
 /** 플롯 위에서부터 잰 높이의 비율(0~1) */
 const heightOf = (value: number) => 1 - value / AERIAL_DISPLAY_MAX;
@@ -177,15 +177,16 @@ function CutControls() {
           if (v === "horizontal" || v === "vertical") setCutOrientation(v);
         }}
         aria-label={t("cutline.group")}
-        className="flex"
+        // 패널 안이라 묶음의 면은 한 단 어두운 `page`다.
+        className="flex rounded-sm bg-page"
       >
-        {items.map(([value, text], i) => (
+        {items.map(([value, text]) => (
           <ToggleGroup.Item
             key={value}
             value={value}
             data-testid={`cutline-${value}`}
             aria-disabled={movable ? undefined : "true"}
-            className={`${orientationClass} ${i === 0 ? "rounded-l-sm border-r-0" : "rounded-r-sm"}`}
+            className={orientationClass}
           >
             {text}
           </ToggleGroup.Item>

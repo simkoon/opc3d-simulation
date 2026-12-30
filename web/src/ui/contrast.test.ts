@@ -141,7 +141,13 @@ const PHASE_2_PAIRS: [string, string, string, number][] = [
   ["알림 줄의 띠와 아이콘", "warning", "raised", 3],
   ["알림 줄의 글자", "ink", "raised", 4.5],
   ["띠의 준비 중 글자", "ink-secondary", "page", 4.5],
-  ["띠의 준비 중 글자(빗금 위)", "ink-secondary", "panel", 4.5],
+  ["띠의 광축(켜진 선과 마디)", "beam", "page", 3],
+  ["지금 단계 위의 광축", "beam", "accent-soft", 3],
+  ["띠의 광축(꺼진 점선과 빈 마디)", "line-control", "page", 3],
+  ["고른 칸의 글자와 테두리", "accent", "accent-soft", 4.5],
+  ["고르지 않은 칸의 글자", "ink-secondary", "panel", 4.5],
+  ["고르지 않은 칸의 글자(호버)", "ink", "raised", 4.5],
+  ["패널 안 토글 묶음의 글자", "ink-secondary", "page", 4.5],
 ];
 
 describe("Phase 2 그림의 짝", () => {

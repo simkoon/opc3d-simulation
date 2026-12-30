@@ -4,12 +4,27 @@ import type { ControlSpec } from "../compute/types";
 import { formatField } from "../i18n/format";
 import { t } from "../i18n/t";
 import { useSimStore, type ValueMode } from "../store/simStore";
+import { ResetIcon } from "./icons";
 import { NumberField } from "./NumberField.tsx";
 import { sliderValue } from "./numberField";
 
 /** 2px accent 링, 오프셋 2px. 모든 컨트롤이 같은 링을 쓴다. */
 export const focusRing =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+
+/**
+ * 고르는 칸(프리셋, 조명, 방향, 표시 영역, 컷라인 방향)의 공통 모양. 테두리 대신 면으로 서 있고,
+ * 고른 칸만 `accent-soft` 바탕에 1px `accent` 테두리와 `accent` 글자다. 투명한 1px 테두리는 자리를
+ * 지키고 강제 색 모드에서 칸의 윤곽이 된다. radix의 라디오는 aria-checked, 토글은 data-state로 온다.
+ */
+export const choiceClass = `press cursor-pointer rounded-sm border border-transparent py-0 text-ink-secondary hover:bg-raised hover:text-ink aria-checked:border-accent aria-checked:bg-accent-soft aria-checked:text-accent aria-checked:hover:bg-accent-soft aria-checked:hover:text-accent data-[state=on]:border-accent data-[state=on]:bg-accent-soft data-[state=on]:text-accent data-[state=on]:hover:bg-accent-soft data-[state=on]:hover:text-accent ${focusRing}`;
+
+/** 글자 버튼(링크 복사, 알림의 버튼). 조용한 1px 선과 면. 쓸 수 없으면 점선이다. */
+export const buttonClass = `press cursor-pointer rounded-sm border border-line bg-panel py-0 text-body text-ink hover:bg-raised aria-disabled:cursor-default aria-disabled:border-dashed aria-disabled:border-line-control aria-disabled:text-ink-secondary aria-disabled:hover:bg-panel ${focusRing}`;
+
+/** 툴팁과 작은 상자의 면. 폭은 쓰는 곳이 정한다. */
+export const popClass =
+  "pop z-10 rounded-sm border border-line bg-raised text-ink";
 
 /**
  * 묶음 제목 줄의 오른쪽 끝에 놓는 "기본값으로 되돌리기" 글자 버튼. 이미 기본값이면
@@ -42,8 +57,10 @@ export function SectionHeading({
           onClick={() => {
             if (!reset.atDefault) reset.onReset();
           }}
-          className={`press h-11 cursor-pointer rounded-sm border border-line-control bg-panel px-2 py-0 text-body text-ink hover:bg-raised aria-disabled:cursor-default aria-disabled:border-dashed aria-disabled:text-ink-secondary aria-disabled:hover:bg-panel compact:h-6 ${focusRing}`}
+          // 이미 기본값이면 보조 글자색으로 물러난다. 오른쪽 끝은 아래 줄의 범위 글자와 맞춘다.
+          className={`press -mr-1 inline-flex h-11 cursor-pointer items-center gap-1 rounded-sm border border-transparent bg-transparent px-1 py-0 text-label text-ink hover:bg-raised aria-disabled:cursor-default aria-disabled:text-ink-secondary aria-disabled:hover:bg-transparent compact:h-6 ${focusRing}`}
         >
+          <ResetIcon />
           {reset.label}
         </button>
       )}
@@ -208,7 +225,7 @@ export function ParamRow({
           onLostPointerCapture={release}
           onPointerCancel={release}
         >
-          <Slider.Track className="relative h-1 grow rounded-full bg-line-control forced-colors:bg-[CanvasText]">
+          <Slider.Track className="relative h-0.5 grow rounded-full bg-line-control forced-colors:bg-[CanvasText]">
             {spec.min < 0 && spec.max > 0 ? (
               <ZeroFill spec={spec} value={value} />
             ) : (

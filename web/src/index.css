@@ -58,14 +58,37 @@
   }
 }
 
-/* 누름 상태. 버튼, 토글, 프리셋 항목이 쓴다. 끄는 대상(슬라이더 썸, 컷라인 손잡이)은 쓰지 않는다. */
+/* 툴팁과 작은 상자는 트리거 쪽에서 열린다. 원점은 radix가 준다. 옆 항목으로 옮겨 가 지연 없이
+   열릴 때(instant-open)는 움직이지 않는다. @starting-style이 없는 브라우저에서는 그냥 나타난다. */
+@utility pop {
+  transform-origin: var(
+    --radix-tooltip-content-transform-origin,
+    var(--radix-popover-content-transform-origin)
+  );
+
+  &:not([data-state="instant-open"]) {
+    transition:
+      opacity var(--motion-base) var(--ease-standard),
+      transform var(--motion-base) var(--ease-standard);
+
+    @starting-style {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+  }
+}
+
+/* 누름 상태. 버튼, 토글, 프리셋 항목이 쓴다. 끄는 대상(슬라이더 썸, 컷라인 손잡이)은 쓰지 않는다.
+   눌림은 160ms, 호버와 선택의 색은 100ms다. */
 @utility press {
-  transition-property: transform, background-color;
-  transition-duration: var(--motion-fast);
-  transition-timing-function: var(--ease-standard);
+  transition:
+    transform var(--motion-base) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
 
   &:active:not([aria-disabled="true"]) {
-    transform: scale(0.96);
+    transform: scale(0.97);
   }
 
   /* 움직임 줄이기에서는 크기를 바꾸지 않고 바탕만 바꾼다. */
@@ -75,15 +98,6 @@
       background-color: var(--color-raised);
     }
   }
-}
-
-/* 공정 단계 띠에서 아직 없는 단계의 바탕. 흐리게 하지 않고 빗금으로 구분한다(D-25). */
-@utility rail-hatch {
-  background-image: repeating-linear-gradient(
-    135deg,
-    var(--color-panel) 0 4px,
-    transparent 4px 8px
-  );
 }
 
 /* 단계를 누르면 관련 영역의 테두리가 켜졌다가 사라진다. 겹쳐 그린 테두리의 불투명도만 바꾸므로
@@ -130,6 +144,9 @@ body {
   overflow-wrap: anywhere;
   /* 값이 바뀔 때 자릿수 폭이 흔들리지 않게 한다. */
   font-variant-numeric: tabular-nums;
+  /* 어두운 바탕의 밝은 글자는 macOS의 기본 렌더링에서 번져 굵어 보인다. */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 /* 강제 색 모드에서는 바탕색이 사라지므로 선택을 테두리로 보인다. */

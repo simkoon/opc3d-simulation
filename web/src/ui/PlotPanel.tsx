@@ -76,7 +76,7 @@ export function PlotPanel({
           >
             {title}
           </h2>
-          <p className="m-0 truncate text-body text-ink-secondary">
+          <p className="m-0 truncate text-label text-ink-secondary">
             {subtitle}
           </p>
         </div>

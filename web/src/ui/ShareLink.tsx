@@ -4,7 +4,7 @@ import { t } from "../i18n/t";
 import { linkQuery } from "../state/urlSync";
 import { selectAnswered, useSimStore, whenAnswered } from "../store/simStore";
 import { CheckIcon } from "./icons";
-import { focusRing } from "./ParamRow";
+import { buttonClass, focusRing, popClass } from "./ParamRow";
 
 /** 복사했다는 표시가 남는 시간(ms) */
 const COPIED_MS = 2000;
@@ -84,7 +84,7 @@ export function ShareLink({
           data-testid="share-copy"
           aria-disabled={!ready || blocked ? "true" : undefined}
           onClick={copy}
-          className={`press inline-flex h-11 w-28 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-sm border border-line-control bg-panel p-0 text-body whitespace-nowrap text-ink hover:bg-raised aria-disabled:cursor-default aria-disabled:border-dashed aria-disabled:text-ink-secondary aria-disabled:hover:bg-panel compact:h-7 ${focusRing}`}
+          className={`${buttonClass} inline-flex h-11 w-28 shrink-0 items-center justify-center gap-1 px-0 whitespace-nowrap compact:h-7`}
         >
           {copied ? (
             <>
@@ -120,7 +120,7 @@ export function ShareLink({
           onInteractOutside={(e) => {
             if (button.current?.contains(e.target as Node)) e.preventDefault();
           }}
-          className="z-10 flex w-[320px] max-w-[calc(100vw-16px)] flex-col gap-1 rounded-sm border border-line-control bg-raised p-2 text-body text-ink transition-opacity duration-(--motion-base) ease-(--ease-standard) starting:opacity-0"
+          className={`${popClass} flex w-[320px] max-w-[calc(100vw-16px)] flex-col gap-1 p-2 text-body`}
         >
           <p id={messageId} className="m-0">
             {t(box?.kind === "failed" ? "share.failed" : "share.unavailable")}

@@ -120,6 +120,16 @@ export function CheckIcon() {
   );
 }
 
+/** 기본값으로 되돌리기: 시계 반대 방향으로 도는 화살표 */
+export function ResetIcon() {
+  return (
+    <LineIcon className="shrink-0">
+      <path d="M3 8a5 5 0 1 0 1.6-3.7" />
+      <path d="M3 2.5v3h3" />
+    </LineIcon>
+  );
+}
+
 export function CloseIcon() {
   return (
     <LineIcon className="shrink-0">

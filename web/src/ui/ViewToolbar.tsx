@@ -4,10 +4,10 @@ import { t } from "../i18n/t";
 import type { ViewMode } from "../render/view";
 import { useSimStore, useView } from "../store/simStore";
 import { Minimap } from "./Minimap";
-import { focusRing } from "./ParamRow";
+import { choiceClass } from "./ParamRow";
 
 /** 두 갈래를 고르는 토글의 모양. 컷라인 방향도 쓴다. */
-export const toggleItemClass = `press h-11 min-w-11 cursor-pointer border border-line-control bg-panel px-4 py-0 text-body font-semibold text-ink hover:bg-raised data-[state=on]:border-accent data-[state=on]:bg-accent data-[state=on]:text-on-accent data-[state=on]:hover:bg-accent compact:h-7 ${focusRing}`;
+export const toggleItemClass = `${choiceClass} h-11 min-w-11 px-4 text-body font-semibold compact:h-7`;
 
 /**
  * 고립 패턴에서 검증한 가운데 영역의 반폭(nm). 코어의 `ISOLATED_HALF_WINDOW_NM`(C-10)이고
@@ -59,19 +59,19 @@ export function ViewToolbar() {
           if (v === "roi" || v === "full") setViewMode(v as ViewMode);
         }}
         aria-label={t("view.group_aria")}
-        className="flex shrink-0"
+        className="flex shrink-0 rounded-sm bg-panel"
       >
         <ToggleGroup.Item
           value="roi"
           data-testid="view-roi"
-          className={`${toggleItemClass} rounded-l-sm border-r-0`}
+          className={toggleItemClass}
         >
           {t("view.roi")}
         </ToggleGroup.Item>
         <ToggleGroup.Item
           value="full"
           data-testid="view-full"
-          className={`${toggleItemClass} rounded-r-sm`}
+          className={toggleItemClass}
         >
           {t("view.full")}
         </ToggleGroup.Item>

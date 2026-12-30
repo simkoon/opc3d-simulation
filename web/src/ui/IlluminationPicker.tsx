@@ -3,13 +3,15 @@ import type { ShapeGroup, SourceShape } from "../compute/types";
 import { t } from "../i18n/t";
 import { selectShape, useSimStore } from "../store/simStore";
 import { ShapeIcon } from "./icons";
-import { focusRing } from "./ParamRow";
+import { choiceClass, popClass } from "./ParamRow";
 
 // 이어 붙인 토글 모양의 라디오. Tooltip.Trigger가 data-state를 덮어쓰므로 선택 모양은
 // aria-checked로 칠한다.
-const itemClass = `press flex cursor-pointer items-center justify-center border border-r-0 border-line-control bg-panel py-0 first:rounded-l-sm last:rounded-r-sm last:border-r hover:bg-raised aria-checked:border-accent aria-checked:bg-accent aria-checked:font-semibold aria-checked:text-on-accent ${focusRing}`;
-const shapeClass = `${itemClass} h-14 flex-col px-0 text-label text-ink-secondary compact:h-10`;
-const orientClass = `${itemClass} h-11 px-2 text-body text-ink compact:h-7`;
+// 묶음은 `panel` 면 하나이고, 고른 칸만 그 위에 선다.
+const groupClass = "grid rounded-sm bg-panel";
+const itemClass = `${choiceClass} flex items-center justify-center aria-checked:font-semibold`;
+const shapeClass = `${itemClass} h-14 flex-col px-0 text-label compact:h-10`;
+const orientClass = `${itemClass} h-11 px-2 text-body compact:h-7`;
 
 /** 방향을 고를 수 있는 형태. 한 묶음에 형태가 둘인 것들이다. */
 type Oriented = Exclude<SourceShape, "conventional" | "annular">;
@@ -60,7 +62,7 @@ export function IlluminationPicker() {
             const next = group && shapeOf(group);
             if (next) setShape(next);
           }}
-          className="grid grid-cols-4"
+          className={`${groupClass} grid-cols-4`}
         >
           {groups.map((group) => {
             const icon = shapeOf(group);
@@ -82,7 +84,7 @@ export function IlluminationPicker() {
                     side="top"
                     sideOffset={4}
                     collisionPadding={8}
-                    className="z-10 max-w-[240px] rounded-sm border border-line-control bg-raised px-2 py-1 text-label text-ink"
+                    className={`${popClass} max-w-[240px] px-2 py-1 text-label`}
                   >
                     {t(`illum.${group}.desc`)}
                   </Tooltip.Content>
@@ -106,7 +108,7 @@ export function IlluminationPicker() {
             const next = orients.find((s) => s.id === value);
             if (next) setShape(next.id);
           }}
-          className="grid grid-cols-2"
+          className={`${groupClass} grid-cols-2`}
         >
           {orients.map((s) => (
             <RadioGroup.Item

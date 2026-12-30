@@ -32,7 +32,7 @@ export function Stats({ stats, stale, preview, preset }: StatsProps) {
             </div>
             <div
               data-testid={`stat-${key}`}
-              className={`text-display font-semibold ${
+              className={`text-display font-semibold tracking-tight ${
                 stale ? "text-ink-secondary" : "text-ink"
               }`}
             >

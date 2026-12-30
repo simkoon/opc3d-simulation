@@ -150,12 +150,18 @@ test("(4) 웨이퍼는 버튼이 아니고 Tab으로 닿지 않으며 준비 중
   await expect(wafer.locator("button, a, [tabindex]")).toHaveCount(0);
   await expect(wafer).toContainText(ko["rail.wafer_sr"]);
   await expect(page.getByTestId("rail").getByRole("button")).toHaveCount(4);
-  // 흐리게 하지 않는다. 빗금으로 아직 없는 단계를 보인다.
+  // 흐리게 하지 않는다. 광축이 Aerial image까지만 켜져 있어 아직 없는 단계가 드러난다.
   await expect(wafer).toHaveCSS("opacity", "1");
-  await expect(wafer).toHaveCSS(
-    "background-image",
-    /repeating-linear-gradient/,
+  await expect(wafer.locator("[data-lit]")).toHaveAttribute(
+    "data-lit",
+    "false",
   );
+  for (const id of BUTTONS) {
+    await expect(step(page, id).locator("[data-lit]")).toHaveAttribute(
+      "data-lit",
+      "true",
+    );
+  }
 
   await page.getByTestId("app-title").click();
   const reached: string[] = [];
@@ -221,9 +227,15 @@ test("(6) 계산되지 않으면 Aerial image 칸이 그 말을 하고 나머지
   await expect(step(page, "aerial")).toHaveAccessibleName(
     `Aerial image ${ko["status.not_computed"]}`,
   );
+  // 빛은 퓨필까지만 닿았다.
+  const lit = (id: (typeof STEPS)[number]) =>
+    step(page, id).locator("[data-lit]");
+  await expect(lit("aerial")).toHaveAttribute("data-lit", "false");
+  await expect(lit("pupil")).toHaveAttribute("data-lit", "true");
   await expect(step(page, "mask")).toContainText("피치 120, CD 60");
   await commit(page, "cd", "50");
   await expect(step(page, "aerial")).toContainText(/강도 \d\.\d{4}~\d\.\d{4}/);
+  await expect(lit("aerial")).toHaveAttribute("data-lit", "true");
   await expect(step(page, "mask")).toContainText("피치 120, CD 50");
 });
 

@@ -305,6 +305,7 @@ test("(3) L/T에서 NA를 끄는 동안은 미리보기이고 놓으면 최종 �
   await expect(chip(page)).toHaveAttribute("data-quality", "preview");
   await expect(chip(page)).toHaveText(ko["status.preview"]);
   await expect(chip(page)).toHaveCSS("border-top-style", "dashed");
+  await expect(chip(page)).toHaveCSS("border-top-width", "1px");
   await expect(page.getByTestId("stats-preview")).toBeVisible();
   await expect(page.getByTestId("stats-preview")).toHaveText(
     ko["stats.preview"],
@@ -316,7 +317,8 @@ test("(3) L/T에서 NA를 끄는 동안은 미리보기이고 놓으면 최종 �
   await page.mouse.up();
   await expect(chip(page)).toHaveAttribute("data-quality", "final");
   await expect(chip(page)).toHaveText(ko["status.final"]);
-  await expect(chip(page)).toHaveCSS("border-top-style", "solid");
+  // 최종 결과는 테두리 없는 글자다. 점선 테두리는 미리보기에만 있다.
+  await expect(chip(page)).toHaveCSS("border-top-width", "0px");
   await expect(page.getByTestId("stats-preview")).toBeHidden();
   await expect(live).toHaveText(ko["status.done_sr"]);
   // 같은 NA의 최종 영상은 미리보기와 다른 값이다.

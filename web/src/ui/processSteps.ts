@@ -45,6 +45,8 @@ export interface ProcessStep {
   value: (context: StepContext) => string;
   /** null이면 아직 없는 단계다. 버튼이 아니고 Tab이 닿지 않는다. */
   target: StepTarget | null;
+  /** 계산 결과가 있어야 빛이 닿는 단계다. 띠의 광축이 여기까지 켜질지를 정한다. */
+  result?: true;
   /** 아직 없는 단계를 스크린 리더에 알리는 문장 */
   note?: "rail.wafer_sr";
 }
@@ -130,6 +132,7 @@ export const PROCESS_STEPS: ProcessStep[] = [
     id: "aerial",
     name: "rail.aerial",
     value: aerialValue,
+    result: true,
     target: {
       scroll: "#aerial-panel",
       focus: "#aerial-title",

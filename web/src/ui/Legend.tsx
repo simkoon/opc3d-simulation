@@ -9,6 +9,7 @@ import {
   overDisplayRange,
 } from "../render/lut";
 import { useSimStore } from "../store/simStore";
+import { popClass } from "./ParamRow";
 
 /** 범례 열의 너비(px). PlotPanel의 격자가 같은 값을 쓴다. */
 export const LEGEND_WIDTH_PX = 48;
@@ -119,7 +120,7 @@ function TickLabel({ tick, top }: { tick: LegendTick; top: string }) {
             <Tooltip.Content
               side="right"
               sideOffset={8}
-              className="z-10 max-w-[240px] rounded-sm border border-line-control bg-raised px-2 py-1 text-label text-ink"
+              className={`${popClass} max-w-[240px] px-2 py-1 text-label`}
             >
               {t("legend.aerial.clear_tooltip")}
             </Tooltip.Content>

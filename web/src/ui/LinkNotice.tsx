@@ -1,7 +1,7 @@
 import { type Key, t } from "../i18n/t";
 import { type LinkNoticeKind, useSimStore } from "../store/simStore";
 import { CloseIcon, WarningIcon } from "./icons";
-import { focusRing } from "./ParamRow";
+import { buttonClass, focusRing } from "./ParamRow";
 
 /** 문구는 사전에서만 온다. 주소의 글자는 옮기지 않는다(T-02-18). */
 const MESSAGES: Record<LinkNoticeKind, Extract<Key, `link.${string}`>> = {
@@ -56,7 +56,7 @@ export function LinkNotice() {
               leaveNotice(e.currentTarget);
               openDefault();
             }}
-            className={`press h-11 shrink-0 cursor-pointer rounded-sm border border-line-control bg-panel px-2 py-0 text-body text-ink hover:bg-raised compact:h-7 ${focusRing}`}
+            className={`${buttonClass} h-11 shrink-0 px-2 compact:h-7`}
           >
             {t("link.open_default")}
           </button>

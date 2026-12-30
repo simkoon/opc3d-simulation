@@ -358,7 +358,7 @@ async function transformWhilePressed(page: Page, testId: string) {
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
   await page.mouse.down();
   const target = page.getByTestId(testId);
-  // 전환(100ms)이 끝날 때까지 기다린다.
+  // 전환(160ms)이 끝날 때까지 기다린다.
   await expect
     .poll(() => target.evaluate((el) => el.getAnimations().length))
     .toBe(0);
@@ -368,10 +368,10 @@ async function transformWhilePressed(page: Page, testId: string) {
   return value;
 }
 
-test("(18) 누르면 0.96으로 눌리고 aria-disabled와 움직임 줄이기에서는 눌리지 않는다", async ({
+test("(18) 누르면 0.97로 눌리고 aria-disabled와 움직임 줄이기에서는 눌리지 않는다", async ({
   page,
 }) => {
-  const pressed = "matrix(0.96, 0, 0, 0.96, 0, 0)";
+  const pressed = "matrix(0.97, 0, 0, 0.97, 0, 0)";
   for (const id of [
     "view-full",
     "preset-radio-iso_line",

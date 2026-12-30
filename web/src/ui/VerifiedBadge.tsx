@@ -2,7 +2,7 @@ import { Tooltip } from "radix-ui";
 import { VERIFICATION_DOC_URL } from "../config";
 import { t } from "../i18n/t";
 import { CheckIcon } from "./icons";
-import { focusRing } from "./ParamRow";
+import { focusRing, popClass } from "./ParamRow";
 
 // 헤더 오른쪽의 "검증됨" 표시와 검증 근거 링크(D-18). 앱 안에는 검증 표나 수치를 그리지 않는다.
 // 근거는 README의 Validation 절에 있고, 링크는 빌드가 https 주소를 정했을 때만 그린다.
@@ -27,7 +27,7 @@ export function VerifiedBadge() {
               side="bottom"
               align="end"
               sideOffset={4}
-              className="z-10 max-w-[280px] rounded-sm border border-line-control bg-raised px-2 py-1 text-label text-ink"
+              className={`${popClass} max-w-[280px] px-2 py-1 text-label`}
             >
               {t("app.verified.tooltip")}
             </Tooltip.Content>

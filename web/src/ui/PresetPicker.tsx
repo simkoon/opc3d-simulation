@@ -3,7 +3,7 @@ import { presetDescription, presetName, toneText } from "../i18n/presets";
 import { t } from "../i18n/t";
 import { useSimStore } from "../store/simStore";
 import { PresetIcon } from "./icons";
-import { focusRing } from "./ParamRow";
+import { choiceClass, focusRing, popClass } from "./ParamRow";
 
 /** 아이콘 다섯 칸과 이름 줄의 자리. */
 function Skeleton() {
@@ -23,7 +23,8 @@ function Skeleton() {
   );
 }
 
-const itemClass = `press flex h-12 cursor-pointer items-center justify-center rounded-sm border border-line-control bg-panel p-0 text-ink-secondary hover:bg-raised aria-checked:border-2 aria-checked:border-accent aria-checked:bg-accent-soft aria-checked:text-accent compact:h-10 ${focusRing}`;
+// 다섯 칸은 떨어진 타일이라 칸마다 `panel` 면을 가진다.
+const itemClass = `${choiceClass} flex h-12 items-center justify-center bg-panel px-0 compact:h-10`;
 
 // 프리셋 목록과 톤은 코어의 카탈로그가 정한다. 카탈로그 순서대로 아이콘 한 줄에 놓는다.
 // 고른 프리셋의 이름과 톤은 아래에 글자로 남는다. 톤은 프리셋마다 고정이고 전환 스위치는 없다(D-08).
@@ -80,7 +81,7 @@ export function PresetPicker() {
                     side="top"
                     sideOffset={4}
                     collisionPadding={8}
-                    className="z-10 max-w-[240px] rounded-sm border border-line-control bg-raised px-2 py-1 text-label text-ink"
+                    className={`${popClass} max-w-[240px] px-2 py-1 text-label`}
                   >
                     <span className="block font-semibold">
                       {presetName(p.id)}
