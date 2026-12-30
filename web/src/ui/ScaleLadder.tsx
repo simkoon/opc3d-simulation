@@ -22,10 +22,12 @@ export function ScaleLadder() {
     <ToggleGroup.Root
       type="single"
       value={level}
-      // 고른 칸을 다시 눌러 빈 값이 오면 무시한다(선택 해제 불가).
+      // 고른 칸을 다시 눌러 빈 값이 오면 지금 단계의 대표 정거장으로 간다(선택 해제 불가). 부품
+      // 정거장에서는 "장비" 칸이 이미 켜져 있어 이 길이 장비 전체로 돌아가는 길이다. 이미 그곳이면
+      // 아무 일도 없다.
       onValueChange={(value) => {
-        const next = LEVELS.find((l) => l === value);
-        if (next) goTo(stationOfLevel(next));
+        const next = LEVELS.find((l) => l === value) ?? level;
+        goTo(stationOfLevel(next));
       }}
       aria-label={t("ladder.group_aria")}
       // 좁으면 두 줄까지 꺾인다.

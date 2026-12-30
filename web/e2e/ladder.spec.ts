@@ -207,6 +207,20 @@ test("(6) 사다리를 누른 포커스는 그 칸에 남고 다시 눌러도 �
   await at(page, "wafer");
 });
 
+test("(6c) 부품 정거장에서 켜져 있는 장비 칸을 누르면 장비 전체로 돌아간다", async ({
+  page,
+}) => {
+  await open(page, "./?v=1&at=lens");
+  await at(page, "lens");
+  const cell = ladder(page, "machine");
+  await expect(cell).toHaveAttribute("data-state", "on");
+  await cell.click();
+  await at(page, "overview");
+  await arrived(page, "machine");
+  await expect(cell).toHaveAttribute("data-state", "on");
+  await expect(cell).toBeFocused();
+});
+
 for (const [width, height] of [
   [1280, 720],
   [360, 780],
