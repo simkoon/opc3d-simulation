@@ -45,6 +45,10 @@ export const ko = {
   "note.beam": "193 nm 빛은 눈에 보이지 않아 보라색으로 그렸습니다.",
   "note.orientation":
     "상의 뒤집힘은 그리지 않아 마스크와 웨이퍼의 무늬가 같은 방향입니다.",
+  "note.orders":
+    "선은 회절 차수의 중심 방향입니다. 점선은 렌즈가 받지 못하는 차수입니다.",
+  "note.continuous":
+    "반복되지 않는 패턴이라 렌즈 안에 이어진 스펙트럼을 그립니다.",
   "show.group": "웨이퍼 표시",
   "show.light": "빛의 세기",
   "show.resist": "레지스트",

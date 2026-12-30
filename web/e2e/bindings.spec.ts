@@ -248,3 +248,96 @@ test("(11) 뒤집힘을 그리지 않았다는 주석은 장비와 마스크 무
   await expect(scene(page)).toHaveAttribute("data-level", "wafer");
   await expect(notes).not.toContainText(ko["note.orientation"]);
 });
+
+const orders = async (page: Page) => Number(await attr(page, "data-orders"));
+
+test("(12) 기본 조건의 장비에 회절 차수와 환형 광원 하나를 그린다", async ({
+  page,
+}) => {
+  await open(page);
+  expect(await orders(page)).toBeGreaterThan(0);
+  expect(await orders(page)).toBeLessThanOrEqual(25);
+  await expect(scene(page)).toHaveAttribute("data-source-arcs", "1");
+  await expect(scene(page)).toHaveAttribute("data-spectrum", "0");
+});
+
+test("(13) 조명을 바꾸면 광원 원판의 조각이 따라온다", async ({ page }) => {
+  await open(page);
+  for (const [group, arcs] of [
+    ["dipole", "2"],
+    ["quadrupole", "4"],
+    ["annular", "1"],
+  ]) {
+    await redraw(page, () => page.getByTestId(`illum-${group}`).click());
+    await expect(scene(page)).toHaveAttribute("data-source-arcs", arcs);
+  }
+});
+
+test("(14) 반복되지 않는 패턴은 차수 선 없이 스펙트럼을 그린다", async ({
+  page,
+}) => {
+  await open(page);
+  await redraw(page, () => page.getByTestId("preset-radio-iso_line").click());
+  await expect(scene(page)).toHaveAttribute("data-orders", "0");
+  await expect(scene(page)).toHaveAttribute("data-spectrum", "1");
+  await redraw(page, () => page.getByTestId("preset-radio-dense_ls").click());
+  await expect(scene(page)).toHaveAttribute("data-spectrum", "0");
+  expect(await orders(page)).toBeGreaterThan(0);
+});
+
+test("(15) 렌즈 정거장의 주석이 차수와 이어진 스펙트럼을 가른다", async ({
+  page,
+}) => {
+  await open(page);
+  const notes = page.getByTestId("scene-notes");
+  await expect(notes).not.toContainText(ko["note.orders"]);
+  await page.getByTestId("rail-pupil").click();
+  await expect(scene(page)).toHaveAttribute("data-at", "lens");
+  await expect(notes).toContainText(ko["note.orders"]);
+  await expect(notes).not.toContainText(ko["note.continuous"]);
+
+  await redraw(page, () => page.getByTestId("preset-radio-iso_line").click());
+  await expect(notes).toContainText(ko["note.continuous"]);
+  await expect(notes).not.toContainText(ko["note.orders"]);
+
+  await page.getByTestId("ladder-wafer").click();
+  await expect(scene(page)).toHaveAttribute("data-level", "wafer");
+  await expect(notes).not.toContainText(ko["note.continuous"]);
+  await expect(notes).not.toContainText(ko["note.orders"]);
+});
+
+/** 함께 바뀌어야 하는 속성. 앞이 결과 번호다. */
+const TOGETHER = [
+  "data-result-version",
+  "data-orders",
+  "data-contour-lines",
+  "data-source-arcs",
+];
+
+test("(16) 광원, 차수, 컨투어는 결과 번호와 함께 바뀐다", async ({ page }) => {
+  await open(page);
+  // 콘택 홀의 새 값이 밀집 선과 모두 달라야 섞인 기록을 가를 수 있다.
+  await redraw(page, () => page.getByTestId("illum-dipole").click());
+  const read = () => Promise.all(TOGETHER.map((name) => attr(page, name)));
+  const before = await read();
+  await scene(page).evaluate((element, names) => {
+    const seen: string[][] = [];
+    (window as unknown as { __seen: string[][] }).__seen = seen;
+    new MutationObserver(() => {
+      seen.push(names.map((name) => element.getAttribute(name) ?? ""));
+    }).observe(element, { attributes: true, attributeFilter: names });
+  }, TOGETHER);
+  await redraw(page, () =>
+    page.getByTestId("preset-radio-contact_array").click(),
+  );
+  const after = await read();
+  for (const i of [1, 2]) expect(after[i]).not.toBe(before[i]);
+  expect(Number(after[1])).toBeLessThanOrEqual(25);
+  const seen = await page.evaluate(
+    () => (window as unknown as { __seen: string[][] }).__seen,
+  );
+  expect(seen.length).toBeGreaterThan(0);
+  for (const record of seen) {
+    expect([before, after]).toContainEqual(record);
+  }
+});
