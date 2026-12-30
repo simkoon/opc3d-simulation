@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { ko } from "../src/i18n/ko";
+import { hold, installHold, release } from "./hold";
 
 // 장비 단계의 컷어웨이 모형, 캔버스 아래 주석, 빛의 길(SCN-01, SCN-02, D-28, D-30). 소프트웨어 GL에서도
 // 돈다. 픽셀이 아니라 장면 상자의 `data-*`와 DOM을 본다. 시간이 아니라 상태를 기다린다.
@@ -154,4 +155,69 @@ test("(5) 2D와 3D를 다섯 번 오가도 오류가 없고 장비가 다시 선
     await expect(scene(page)).toHaveAttribute("data-camera", "idle");
     await expect(scene(page)).toHaveAttribute("data-parts", "6");
   }
+});
+
+/** NA 숫자 칸에 값을 넣고 확정한다. */
+async function commitNa(page: Page, value: string) {
+  const na = page.getByTestId("control-na-input");
+  await na.fill(value);
+  await na.press("Enter");
+}
+
+test("(6) 빛의 길은 엔진이 준비되면 서고 그 전에는 없다", async ({ page }) => {
+  await open(page);
+  await expect(scene(page)).toHaveAttribute("data-beam", "1");
+
+  // .wasm 요청에 답하지 않아 엔진이 불러오는 중에 머문다. 장비 형상만 선다.
+  await page.route("**/*.wasm", () => {});
+  await open(page);
+  await expect(scene(page)).toHaveAttribute("data-parts", "6");
+  await expect(scene(page)).toHaveAttribute("data-beam", "0");
+});
+
+test("(7) 조리개는 NA를 따라 결과를 기다리지 않고 바뀐다", async ({ page }) => {
+  await installHold(page);
+  await open(page);
+  await expect(scene(page)).toHaveAttribute("data-aperture", "1.000");
+  await commitNa(page, "1.08");
+  await expect(scene(page)).toHaveAttribute("data-aperture", "0.800");
+
+  // 워커의 응답을 붙잡아 둔 동안에도 바뀐다.
+  await hold(page);
+  await commitNa(page, "0.81");
+  await expect(scene(page)).toHaveAttribute("data-aperture", "0.600");
+  await release(page);
+
+  await commitNa(page, "1.35");
+  await expect(scene(page)).toHaveAttribute("data-aperture", "1.000");
+});
+
+test("(8) 범위 밖의 NA는 조리개를 범위의 끝에 두고 빛은 남는다", async ({
+  page,
+}) => {
+  await open(page);
+  await commitNa(page, "1.08");
+  await expect(scene(page)).toHaveAttribute("data-aperture", "0.800");
+  await commitNa(page, "1.36");
+  await expect(page.getByTestId("control-na-error")).toBeVisible();
+  await expect(scene(page)).toHaveAttribute("data-aperture", "1.000");
+  await expect(scene(page)).toHaveAttribute("data-beam", "1");
+});
+
+test("(9) 가만히 두면 프레임을 그리지 않는다", async ({ page }) => {
+  await open(page);
+  await expect(scene(page)).toHaveAttribute("data-beam", "1");
+  const frames = () => scene(page).getAttribute("data-frames");
+  // 빛이 선 뒤의 마지막 프레임이 지나가기를 기다린다.
+  await expect
+    .poll(async () => {
+      const before = await frames();
+      await page.waitForTimeout(500);
+      return (await frames()) === before;
+    })
+    .toBe(true);
+  const settled = await frames();
+  // 흐르거나 맥박치는 움직임이 있다면 이 3초 동안 프레임이 는다.
+  await page.waitForTimeout(3000);
+  expect(await frames()).toBe(settled);
 });
