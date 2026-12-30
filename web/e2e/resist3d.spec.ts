@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { ko } from "../src/i18n/ko";
+import { hold, installHold, release } from "./hold";
 
 // 인쇄 패턴 단계의 레지스트 입체와 단면(SCN-04, D-27, D-32, D-36). 픽셀이 아니라 장면 상자의 `data-*`와
 // DOM의 글자를 본다. 압출의 모양(수직 측벽, 높이)은 Vitest(`scene/shapes.test.ts`)가 본다.
@@ -470,4 +471,55 @@ test("(21) 앞의 입체를 두는 동안에는 라벨과 카메라도 그려 �
   await expect
     .poll(async () => (await read()).distance)
     .not.toBe(before.distance);
+});
+
+/** 캔버스의 그림만. 위에 겹친 DOM(라벨, 칩, 컨트롤)은 감추고 둥근 모서리는 잘라 낸다. */
+async function pixels(page: Page) {
+  const box = await scene(page).locator("canvas").boundingBox();
+  if (!box) throw new Error("캔버스가 없다");
+  const inset = 12;
+  return page.screenshot({
+    clip: {
+      x: box.x + inset,
+      y: box.y + inset,
+      width: box.width - 2 * inset,
+      height: box.height - 2 * inset,
+    },
+    style:
+      '[data-testid="scene"] * { visibility: hidden !important } [data-testid="scene"] canvas { visibility: visible !important }',
+  });
+}
+
+test("(22) 패턴을 바꾸고 새 결과가 오기 전에는 그려 둔 결과의 컷라인에서 자른다", async ({
+  page,
+}) => {
+  await installHold(page);
+  await open(page, SECTION);
+  await expect.poll(() => intervals(page)).toBeGreaterThan(0);
+  const label = inScene(page, "dim-pattern-bar");
+  await expect(label).toBeVisible();
+
+  // 계산을 붙잡는다. 그림이 달라지는 것은 둘레의 점선("계산 중")뿐이다.
+  await hold(page);
+  await commit(page, "na", "1.2");
+  await expect(scene(page)).toHaveAttribute("data-result-state", "computing");
+  await expect(scene(page)).toHaveAttribute("data-camera", "idle");
+  const read = async () => ({
+    azimuth: await scene(page).getAttribute("data-azimuth"),
+    intervals: await intervals(page),
+    box: await label.boundingBox(),
+  });
+  const before = await read();
+  const drawn = await pixels(page);
+  expect(before.azimuth).toBe("0.0");
+
+  // 라인 끝의 처음 컷라인은 세로다. 그려 둔 것은 아직 밀집 선이라 평면, 카메라, 라벨이 그대로여야 한다.
+  await page.getByTestId("preset-radio-line_end").click();
+  await page.waitForTimeout(1500);
+  expect(await read()).toEqual(before);
+  expect((await pixels(page)).equals(drawn)).toBe(true);
+
+  await release(page);
+  await expect(scene(page)).toHaveAttribute("data-azimuth", "-75.0");
+  await expect.poll(() => label.boundingBox()).not.toEqual(before.box);
 });

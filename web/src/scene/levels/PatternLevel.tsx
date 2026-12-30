@@ -85,7 +85,7 @@ export function PatternLevel({
   onSection: (intervals: number | null) => void;
 }) {
   const show = useSimStore((s) => s.view.show);
-  const cut = useSectionCut();
+  const cut = useSectionCut(result);
   const clip = useSectionClip(cut, result?.meta ?? null);
   if (!result) return null;
   const { unitNm } = LEVEL_VIEW.pattern;

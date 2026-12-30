@@ -74,18 +74,19 @@ const ANCHORS: Partial<Record<SceneKey, readonly Anchor[]>> = {
 const NO_ANCHORS: readonly Anchor[] = [];
 
 /**
- * 그려진 장면의 라벨 자리. 같은 창에서는 같은 목록이다. 창은 그려 둔 결과의 것(`meta`)이다. `solid`는 두께 라벨의 자리만 정한다. 바닥 치수선은
+ * 그려진 장면의 라벨 자리. 같은 창에서는 같은 목록이다. 창과 컷라인은 그려 둔 결과의 것이다. `solid`는 두께 라벨의 자리만 정한다. 바닥 치수선은
  * 입체가 없어도(전면에서 없어짐) 잘린 면 밑에 있다.
  */
 function useAnchors(
   scene: SceneKey,
-  meta: SceneResult["meta"] | null,
+  result: SceneResult | null,
   solid: boolean,
   state: ResultState,
-  hasResist: boolean,
 ): readonly Anchor[] {
+  const meta = result?.meta ?? null;
+  const hasResist = !!result?.resist;
   const show = useSimStore((s) => s.view.show);
-  const cut = useSectionCut();
+  const cut = useSectionCut(result);
   // 단면은 인쇄 패턴 단계에서 빛의 지도가 아닐 때만 있다(`PatternLevel`과 같은 값).
   const section =
     scene === "pattern" && !showsLightMap(show, state, hasResist) ? cut : null;
@@ -529,10 +530,9 @@ export default function SceneCanvas({
   const shown = useDrawn(result, sceneOf(drawnLevel), intervals);
   const anchors = useAnchors(
     sceneOf(drawnLevel),
-    result?.meta ?? null,
+    result,
     shown !== null && shown.resistHeight !== null,
     state,
-    !!result?.resist,
   );
   const drawn = useMemo(() => ({ state, result: shown }), [state, shown]);
   // 선택된 부품은 지금 보는 곳의 부품이다(시험용 속성).
@@ -569,6 +569,7 @@ export default function SceneCanvas({
             onSection={setIntervals}
           />
           <CameraRig
+            drawn={result}
             halfNm={
               result
                 ? computeView("roi", result.meta).halfWidth

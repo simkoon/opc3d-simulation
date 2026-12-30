@@ -14,7 +14,7 @@ import {
 import { Vector3 } from "three";
 import { type CameraCommand, onCamera } from "../state/cameraBus";
 import { type Level, levelOf, type Station } from "../state/viewState";
-import { useSimStore } from "../store/simStore";
+import { drawnCutOf, selectDrawnLive, useSimStore } from "../store/simStore";
 import {
   APPROACH_MS,
   AZIMUTH_LIMIT_DEG,
@@ -43,6 +43,7 @@ import {
   ZOOM_RANGE,
   ZOOM_STEP,
 } from "./controls";
+import type { SceneResult } from "./useResult";
 
 /**
  * demand 루프에서는 쉬던 시간이 통째로 delta에 들어온다. 그대로 감쇠에 넘기면 전환이 한 프레임에
@@ -60,19 +61,28 @@ const FADE_IN = "opacity var(--motion-base) var(--ease-standard)";
 /** 한 손가락의 세로 끌기는 페이지 스크롤이다(D-40). 컨트롤은 `none`을 쓰므로 덮는다. */
 const TOUCH_ACTION = "pan-y";
 
-/** 인쇄 패턴의 레지스트를 자르고 있으면 컷라인의 방향. 아니면 null이다. */
-const sectionOf = ({
-  view,
-  cutline,
-}: ReturnType<typeof useSimStore.getState>) =>
-  view.at === "pattern" && view.show === "resist" && view.section
-    ? (cutline?.orientation ?? "horizontal")
-    : null;
+/**
+ * 인쇄 패턴의 레지스트를 자르고 있으면 컷라인의 방향. 아니면 null이다. 방향은 자르는 평면과 같은 규칙이다
+ * (`drawnCutOf`): 그려 둔 결과가 지금 것이 아니면 그 표본의 방향이다.
+ */
+const sectionOf = (
+  state: ReturnType<typeof useSimStore.getState>,
+  drawn: SceneResult | null,
+) => {
+  const { view, cutline } = state;
+  if (view.at !== "pattern" || view.show !== "resist" || !view.section) {
+    return null;
+  }
+  const live = selectDrawnLive(state, drawn?.version);
+  const cut = drawnCutOf(cutline, live, drawn?.cut ?? null);
+  return cut?.orientation ?? "horizontal";
+};
 
 const radians = (deg: number) => (deg * Math.PI) / 180;
 const degrees = (rad: number) => (rad * 180) / Math.PI;
 
 export function CameraRig({
+  drawn: result,
   halfNm,
   box,
   wrapper,
@@ -83,6 +93,8 @@ export function CameraRig({
   onWheelBlocked,
   onFrameSample,
 }: {
+  /** 장면이 그려 둔 결과. 단면의 방향을 정한다. */
+  drawn: SceneResult | null;
   /**
    * 그려 둔 결과의 관심 영역 반폭(nm). 무늬 단계의 거리를 정한다. 결과 전에는 가장 작은 창이다. 스토어의
    * 지금 값을 읽지 않는다: 앞의 입체를 두는 동안에는 카메라도 그 창에 머문다.
@@ -114,6 +126,8 @@ export function CameraRig({
   const at = useSimStore((s) => s.view.at);
   const half = useRef(halfNm);
   half.current = halfNm;
+  const shown = useRef(result);
+  shown.current = result;
   // 좁은 화면에서 장비 전체를 담는 거리에 쓴다. 크기가 바뀐다고 지금 시점을 옮기지는 않는다.
   const aspect = useRef(1);
   aspect.current = useThree((s) => s.size.width / s.size.height);
@@ -172,7 +186,7 @@ export function CameraRig({
       aspect.current,
     );
     // 단면을 켜면 인쇄 패턴의 기본 자세는 잘린 면을 정면에 가깝게 본다.
-    const section = sectionOf(useSimStore.getState());
+    const section = sectionOf(useSimStore.getState(), shown.current);
     return station === "pattern" && section
       ? sectionPose(pose, section, aspect.current)
       : pose;
@@ -517,7 +531,7 @@ export function CameraRig({
 
   // 단면을 켜거나 방향을 바꾸거나 끄면 그때의 기본 자세로 옮겨 간다. 단계를 옮길 때는 위의 이동이 이미
   // 그 자세로 간다.
-  const section = useSimStore(sectionOf);
+  const section = useSimStore((s) => sectionOf(s, result));
   const cutFrom = useRef({ at, section });
   useLayoutEffect(() => {
     const before = cutFrom.current;

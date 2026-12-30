@@ -1,8 +1,9 @@
 // 단면(SCN-04, D-27). 지금의 컷라인에서 잘라 카메라 쪽 절반을 `clippingPlanes`로 숨기고, 잘린 면을 채운다.
-// 새 위치 상태는 없다: 2D의 컷라인, 주소의 `cut`과 같은 하나다. 잘린 레지스트의 구간은 코어가 컷라인 위에서
+// 새 위치 상태는 없다: 2D의 컷라인, 주소의 `cut`과 같은 하나다. 그려 둔 것이 지금 것이 아니면 2D와 같이
+// 그려 둔 표본의 자리에서 자른다. 잘린 레지스트의 구간은 코어가 컷라인 위에서
 // 준 `intervals`뿐이고 컨투어나 폴리곤과의 교차를 여기에서 구하지 않는다.
 //
-// 평면은 컷라인을 바꾼 즉시 움직이고, 잘린 면은 워커의 답이 온 뒤에 그 답의 자리에 선다.
+// 같은 결과에서 컷라인을 옮기면 평면은 즉시 움직이고, 잘린 면은 워커의 답이 온 뒤에 그 답의 자리에 선다.
 
 import { useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo } from "react";
@@ -15,7 +16,7 @@ import {
 } from "three";
 import type { CutPosition } from "../../compute/types";
 import { computeView } from "../../render/view";
-import { useSimStore } from "../../store/simStore";
+import { roiCut, selectDrawnLive, useSimStore } from "../../store/simStore";
 import { UNIT_NM } from "../coords";
 import { capRects, type Rect3, sectionPlane, substrateCap } from "../section";
 import { NOT_COMPUTED_OPACITY, type SceneColors } from "../tokens";
@@ -24,10 +25,14 @@ import { Hairlines } from "./OverlayLines";
 
 const UNIT = UNIT_NM.pattern;
 
-/** 지금 자르는 컷라인. 레지스트 표시에서 단면을 켰을 때만 있다. */
-export function useSectionCut(): CutPosition | null {
-  return useSimStore((s) =>
-    s.view.show === "resist" && s.view.section ? s.cutline : null,
+/** 그려 둔 결과를 자르는 컷라인. 레지스트 표시에서 단면을 켰을 때만 있다. */
+export function useSectionCut(drawn: SceneResult | null): CutPosition | null {
+  const on = useSimStore((s) => s.view.show === "resist" && s.view.section);
+  const cutline = useSimStore((s) => s.cutline);
+  const live = useSimStore((s) => selectDrawnLive(s, drawn?.version));
+  return useMemo(
+    () => (on && drawn ? roiCut(cutline, live, drawn.cut, drawn.meta) : null),
+    [on, cutline, live, drawn],
   );
 }
 

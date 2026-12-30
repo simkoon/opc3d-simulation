@@ -426,6 +426,42 @@ export function selectCutLive(
   );
 }
 
+/**
+ * 그려 둔 결과(`resultVersion`이 `version`인 것)가 지금 입력의 것인가. 새 패턴의 결과를 기다리거나
+ * 계산되지 않은 동안(`selectCutLive`)과, 3D가 앞의 입체를 두어 번호가 뒤처진 동안은 아니다.
+ */
+export function selectDrawnLive(
+  state: Pick<SimState, "meta" | "violations" | "scenario" | "resultVersion">,
+  version: number | undefined,
+): boolean {
+  return selectCutLive(state) && state.resultVersion === version;
+}
+
+/**
+ * 컷라인이 설 자리의 규칙. 그려진 것이 지금 것이면 옮기는 즉시 따라가게 스토어의 값이고, 아니면 그려진
+ * 것의 표본이 읽은 자리다. 2D(`useDrawnCut`)와 3D(`roiCut`)가 함께 쓴다.
+ */
+export function drawnCutOf(
+  cutline: CutPosition | null,
+  live: boolean,
+  data: Pick<CutData, "orientation" | "positionNm"> | null,
+): CutPosition | null {
+  return !live && data
+    ? { orientation: data.orientation, position_nm: data.positionNm }
+    : cutline;
+}
+
+/** 3D의 단면이 자르는 자리: 같은 규칙이고 창은 늘 관심 영역이다(워커가 3D에 읽어 주는 창). */
+export function roiCut(
+  cutline: CutPosition | null,
+  live: boolean,
+  data: Pick<CutData, "orientation" | "positionNm"> | null,
+  meta: Meta | null,
+): CutPosition | null {
+  const cut = drawnCutOf(cutline, live, data);
+  return cut && meta ? clampCut(cut, computeView("roi", meta)) : null;
+}
+
 /** 자리가 같으면 객체를 그대로 돌려준다. 바뀌지 않은 값이 요청을 만들지 않게 한다. */
 function keepCut(
   from: CutPosition | null,
@@ -726,11 +762,7 @@ export function useDrawnCut(): CutPosition | null {
   // 표본 배열은 React 상태가 아니다. resultVersion이 새 결과를, cutVersion이 새 표본을 알린다.
   useSimStore((s) => s.resultVersion);
   useSimStore((s) => s.cutVersion);
-  const data = getCut();
-  const cut =
-    !live && data
-      ? { orientation: data.orientation, position_nm: data.positionNm }
-      : cutline;
+  const cut = drawnCutOf(cutline, live, getCut());
   return cut && view ? clampCut(cut, view) : null;
 }
 
