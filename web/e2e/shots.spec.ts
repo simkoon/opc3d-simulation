@@ -64,6 +64,13 @@ const SCENE: State[] = [
     press: "part-stage",
     at: "stage",
   },
+  // 띄운 후드 아래에서 고립 패턴의 형상이 보이는지 본다.
+  { name: "overview-l", address: "./?p=l_shape" },
+  {
+    name: "rail-wafer-l",
+    address: "./?p=l_shape",
+    press: "rail-wafer",
+  },
   {
     name: "iso-pupil",
     address: "./?p=iso_line",
