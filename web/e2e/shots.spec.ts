@@ -77,6 +77,19 @@ const SCENE: State[] = [
     press: "rail-pupil",
     at: "lens",
   },
+  // 광원의 상이 겹쳐 0차만 윤곽이고 나머지에는 기호가 남는 상태(콘택 격자)와 L 형상의 스펙트럼
+  {
+    name: "contact-pupil",
+    address: "./?p=contact_array",
+    press: "rail-pupil",
+    at: "lens",
+  },
+  {
+    name: "l-pupil",
+    address: "./?p=l_shape",
+    press: "rail-pupil",
+    at: "lens",
+  },
 ];
 
 const ANALYSIS: State[] = [

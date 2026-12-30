@@ -7,7 +7,7 @@ import { waferToScene } from "./coords";
 import type { Point3 } from "./parts";
 
 /** 호를 나누는 각(도) */
-const ARC_STEP_DEG = 5;
+export const ARC_STEP_DEG = 5;
 
 type Ring = [number, number][];
 
@@ -22,8 +22,9 @@ function arcPoints(
   startDeg: number,
   spanDeg: number,
   closed: boolean,
+  stepDeg: number,
 ): Ring {
-  const steps = Math.max(1, Math.ceil(Math.abs(spanDeg) / ARC_STEP_DEG));
+  const steps = Math.max(1, Math.ceil(Math.abs(spanDeg) / stepDeg));
   // 닫힌 고리는 첫 점을 끝에 되풀이하지 않는다.
   return Array.from({ length: closed ? steps : steps + 1 }, (_, i) => {
     const rad = ((startDeg + (spanDeg * i) / steps) * Math.PI) / 180;
@@ -31,26 +32,35 @@ function arcPoints(
   });
 }
 
-/** `scale`은 방향 사인 1당 장면 길이다(`sourceRadius / na`, σ = 1의 원이 `sourceRadius`). */
+/**
+ * `scale`은 방향 사인 1당 장면 길이다. 조명계의 원판은 `sourceRadius / na`(σ = 1의 원이 `sourceRadius`),
+ * 퓨필 면의 차수는 조리개 고리의 배율이다(orders.ts).
+ */
 export function sourceOutlines(
   arcs: readonly SourceArc[],
   scale: number,
+  stepDeg: number = ARC_STEP_DEG,
 ): SourceOutline[] {
   return arcs.map(({ r_in, r_out, start_deg, span_deg }) => {
     const inner = r_in * scale;
     const outer = r_out * scale;
     if (span_deg >= 360) {
       return {
-        outer: arcPoints(outer, start_deg, 360, true),
-        ...(inner > 0 && { hole: arcPoints(inner, start_deg, 360, true) }),
+        outer: arcPoints(outer, start_deg, 360, true, stepDeg),
+        ...(inner > 0 && {
+          hole: arcPoints(inner, start_deg, 360, true, stepDeg),
+        }),
       };
     }
     const back: Ring =
       inner > 0
-        ? arcPoints(inner, start_deg + span_deg, -span_deg, false)
+        ? arcPoints(inner, start_deg + span_deg, -span_deg, false, stepDeg)
         : [[0, 0]];
     return {
-      outer: [...arcPoints(outer, start_deg, span_deg, false), ...back],
+      outer: [
+        ...arcPoints(outer, start_deg, span_deg, false, stepDeg),
+        ...back,
+      ],
     };
   });
 }

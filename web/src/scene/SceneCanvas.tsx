@@ -28,7 +28,7 @@ import { MACHINE_ANCHORS, MachineLevel } from "./levels/MachineLevel";
 import { MaskLevel } from "./levels/MaskLevel";
 import { floorBar, PatternLevel } from "./levels/PatternLevel";
 import { WAFER_ANCHORS, WaferLevel } from "./levels/WaferLevel";
-import { selectOrders } from "./orders";
+import { orderMarks, selectOrders } from "./orders";
 import { type ResultState, resultState } from "./resultState";
 import { thicknessBar } from "./results/Resist";
 import { useSectionCut } from "./results/Section";
@@ -248,6 +248,11 @@ interface Drawn {
   orders: number | null;
   sourceArcs: number | null;
   spectrum: number | null;
+  /** 퓨필 면에 광원의 윤곽을 그린 차수와 기호를 남긴 차수의 수. 이어진 스펙트럼이면 0 */
+  orderImages: number | null;
+  orderDots: number | null;
+  /** 윤곽을 그렸으면 그 모양인 광원의 호의 수 */
+  orderArcs: number | null;
   /** 마스크를 크롬과 석영으로 가르는 투과율. 마스크를 그리지 않는 장면에서는 null */
   maskEdge: number | null;
 }
@@ -272,6 +277,9 @@ const DRAWN_ATTRIBUTES = [
   "data-orders",
   "data-source-arcs",
   "data-spectrum",
+  "data-order-images",
+  "data-order-dots",
+  "data-order-arcs",
   "data-mask-edge",
   "data-gl-textures",
   "data-gl-geometries",
@@ -298,6 +306,9 @@ function writeDrawn(
           drawn.orders,
           drawn.sourceArcs,
           drawn.spectrum,
+          drawn.orderImages,
+          drawn.orderDots,
+          drawn.orderArcs,
           drawn.maskEdge,
           memory.textures,
           memory.geometries,
@@ -393,6 +404,11 @@ function useDrawn(
     const printed = scene === "mask" ? null : resist;
     const optics = scene === "machine" ? pupil : null;
     const content = optics?.content;
+    // 퓨필 면에 그리는 것(`Orders.tsx`)과 같은 가름이다.
+    const marks =
+      content?.kind === "orders" && optics
+        ? orderMarks(content, optics.source)
+        : null;
     // 입체는 인쇄 패턴 단계의 레지스트 표시에만 선다. 장비의 웨이퍼는 평면도다.
     const solid =
       scene === "pattern" &&
@@ -428,6 +444,9 @@ function useDrawn(
             : null,
       sourceArcs: optics?.source.length ?? null,
       spectrum: content ? Number(content.kind === "continuous") : null,
+      orderImages: content ? (marks?.images.length ?? 0) : null,
+      orderDots: content ? (marks?.dots.length ?? 0) : null,
+      orderArcs: marks?.images.length ? (optics?.source.length ?? null) : null,
       maskEdge:
         (scene === "machine" || scene === "mask") && result.mask
           ? MASK_EDGE

@@ -63,6 +63,7 @@ import { Orders } from "../results/Orders";
 import { ResistPlan } from "../results/ResistPlan";
 import { ResultFrame } from "../results/ResultFrame";
 import { SourceDisc } from "../results/SourceDisc";
+import { ARC_STEP_DEG } from "../source";
 import type { TierSettings } from "../tier";
 import {
   GLASS_OPACITY,
@@ -313,10 +314,12 @@ function Light({
   result: { meta, pupil },
   colors,
   dimmed,
+  arcStepDeg,
 }: {
   result: SceneResult;
   colors: SceneColors;
   dimmed: boolean;
+  arcStepDeg: number;
 }) {
   const naMax = useSimStore(
     (s) =>
@@ -328,7 +331,13 @@ function Light({
   return (
     <>
       <SourceDisc pupil={pupil} colors={colors} dimmed={dimmed} />
-      <Orders pupil={pupil} naMax={naMax} colors={colors} dimmed={dimmed} />
+      <Orders
+        pupil={pupil}
+        naMax={naMax}
+        colors={colors}
+        dimmed={dimmed}
+        arcStepDeg={arcStepDeg}
+      />
     </>
   );
 }
@@ -358,19 +367,26 @@ function Results({
   show,
   dimmed,
   stale,
+  arcStepDeg,
 }: {
   result: SceneResult;
   colors: SceneColors;
   show: Show;
   dimmed: boolean;
   stale: boolean;
+  arcStepDeg: number;
 }) {
   const side = patternSize(result.meta);
   // 계산되지 않음에서는 컨투어가 없다(2D와 같다). 웨이퍼가 비지 않게 흐린 빛의 지도를 둔다.
   const light = show === "light" || (dimmed && !result.resist);
   return (
     <>
-      <Light result={result} colors={colors} dimmed={dimmed} />
+      <Light
+        result={result}
+        colors={colors}
+        dimmed={dimmed}
+        arcStepDeg={arcStepDeg}
+      />
       <OnRect rect={reticlePatternRect} result={result}>
         <MaskMap result={result} colors={colors} dimmed={dimmed} />
         <ResultFrame side={side} shown={stale} colors={colors} />
@@ -544,6 +560,8 @@ export function MachineLevel({
           show={show}
           dimmed={state === "not-computed"}
           stale={state === "preview" || state === "computing"}
+          // 낮은 화질은 원통처럼 호의 분할도 절반이다.
+          arcStepDeg={(ARC_STEP_DEG * 64) / settings.cylinderSegments}
         />
       )}
       <Environment

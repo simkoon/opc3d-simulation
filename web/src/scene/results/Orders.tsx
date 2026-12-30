@@ -1,11 +1,16 @@
 // 레티클에서 렌즈 퓨필까지의 회절 차수, 또는 반복되지 않는 패턴의 이어진 스펙트럼(D-28, SCN-02,
-// T-02.1-45). 방향과 통과 비율은 코어가 준 것이고 고르기와 선분은 orders.ts가 한다. 선의 모양과 퓨필 면의
-// 기호가 상태를 말해 색에만 기대지 않는다: 통과는 굵은 실선과 채운 점, 일부 통과는 퓨필 아래가 가는 선이고
-// 점이 든 고리, 막힘은 점선과 가로 막대와 빈 고리다.
+// T-02.1-45). 방향과 통과 비율은 코어가 준 것이고 고르기, 선분, 윤곽은 orders.ts가 한다.
 //
-// 기호는 카메라를 본다. 퓨필 면에 눕히면 렌즈 정거장의 낮은 시선에서 점과 고리가 가는 금이 된다.
+// 퓨필 면의 차수는 광원 모양의 윤곽이다(D-42 L8). 2D의 퓨필 그림과 같은 호, 같은 자리, 같은 선택이다.
+// 조리개 안은 밝고, 조리개 밖의 경통 안은 흐리고, 경통 밖은 그리지 않는다. 윤곽을 그리지 않는 차수(상이
+// 겹치는 큰 피치와 콘택 격자)에는 기호(채운 점, 점이 든 고리, 빈 고리)가 남아 그리는 차수마다 표시가
+// 하나다. 선의 모양이 통과 상태를 말해 색에만 기대지 않는다: 통과는 굵은 실선, 일부 통과는 퓨필 아래가
+// 가는 선, 막힘은 점선과 가로 막대다.
 //
-// 선과 기호의 버퍼는 가장 큰 크기로 한 번 만들고 내용만 바꾼다. 값을 바꿔도 GPU 자원을 새로 만들지
+// 기호는 카메라를 본다. 퓨필 면에 눕히면 렌즈 정거장의 낮은 시선에서 점과 고리가 가는 금이 된다. 윤곽은
+// 퓨필 면의 기하라 그 면에 눕는다.
+//
+// 선, 윤곽, 기호의 버퍼는 가장 큰 크기로 한 번 만들고 내용만 바꾼다. 값을 바꿔도 GPU 자원을 새로 만들지
 // 않는다(T-02.1-42, T-02.1-46).
 
 import { useFrame, useThree } from "@react-three/fiber";
@@ -25,10 +30,13 @@ import {
   LineSegments,
   type Material,
   Matrix4,
+  Mesh,
   MeshBasicMaterial,
   PlaneGeometry,
   type Quaternion,
   RingGeometry,
+  ShaderMaterial,
+  Vector2,
   Vector3,
 } from "three";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
@@ -40,10 +48,18 @@ import {
   MAX_ORDERS,
   ORDER_LIMIT,
   type OrderDrawing,
+  orderMarks,
+  orderOutlines,
   orderSegments,
+  outlineBands,
   selectOrders,
 } from "../orders";
-import { apertureCenter, apertureMaxRadius, beamPoints } from "../parts";
+import {
+  apertureCenter,
+  apertureMaxRadius,
+  barrelInnerRadius,
+  beamPoints,
+} from "../parts";
 import { makeDataTexture, spectrumBytes } from "../textures";
 import {
   CONE_OPACITY,
@@ -67,13 +83,64 @@ const SYMBOL_ORDER = 10;
 const LIFT = 0.002;
 /** 빛이 가로축에만 있는 스펙트럼의 띠의 높이(장면 단위) */
 const BAND = 0.06;
+/** 윤곽의 띠의 폭(장면 단위, 5 mm). 렌즈 정거장에서 옆은 2px 남짓, 비스듬히 눕는 앞뒤는 그보다 가늘다. */
+const OUTLINE_WIDTH = 0.005;
+/** 조리개 밖의 경통 안에 든 윤곽과 스펙트럼의 불투명도 */
+const DIM_ZONE_OPACITY = 0.5;
 /** 선분의 최대 수: 통과는 차수마다 둘이다. */
 const CAPACITY = { solid: 2 * MAX_ORDERS, other: MAX_ORDERS };
+/**
+ * 윤곽의 띠의 최대 꼭짓점 수. 차수마다 광원의 고리를 모두 긋는데, 겹치지 않는 조각들의 점은 5도 분할에서
+ * 160개를 넘지 않고 점마다 꼭짓점이 여섯이다. 넘으면 버퍼를 새로 만든다(`writeOutlines`).
+ */
+const OUTLINE_VERTICES = 6 * 160 * MAX_ORDERS;
 
-function plainLines(
-  segments: number,
-  material: LineBasicMaterial,
-): LineSegments {
+// 윤곽의 구역은 퓨필 면에서 중심까지의 거리다. orders.ts의 `pupilZone`과 같은 식이다.
+const OUTLINE_VERTEX = `
+uniform vec2 center;
+varying vec2 vPupil;
+
+void main() {
+  vPupil = position.xz - center;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+const OUTLINE_FRAGMENT = `
+uniform vec3 color;
+uniform float aperture;
+uniform float barrel;
+uniform float opacity;
+varying vec2 vPupil;
+
+void main() {
+  float r = length(vPupil);
+  if (r > barrel) discard;
+  float zone = r <= aperture ? 1.0 : ${DIM_ZONE_OPACITY.toFixed(2)};
+  gl_FragColor = vec4(color, opacity * zone);
+  #include <colorspace_fragment>
+}
+`;
+
+function outlineMaterial(color: string): ShaderMaterial {
+  return new ShaderMaterial({
+    uniforms: {
+      color: { value: new Color(color) },
+      center: { value: new Vector2(apertureCenter[0], apertureCenter[2]) },
+      aperture: { value: apertureMaxRadius },
+      barrel: { value: barrelInnerRadius },
+      opacity: { value: 1 },
+    },
+    vertexShader: OUTLINE_VERTEX,
+    fragmentShader: OUTLINE_FRAGMENT,
+    transparent: true,
+    depthWrite: false,
+    side: DoubleSide,
+    toneMapped: false,
+  });
+}
+
+function plainLines(segments: number, material: Material): LineSegments {
   const geometry = new BufferGeometry().setAttribute(
     "position",
     new BufferAttribute(new Float32Array(segments * 6), 3),
@@ -107,6 +174,15 @@ function objects(colors: SceneColors) {
     "lineDistance",
     new BufferAttribute(new Float32Array(CAPACITY.other * 2), 1),
   );
+  const outlines = new Mesh(
+    new BufferGeometry().setAttribute(
+      "position",
+      new BufferAttribute(new Float32Array(OUTLINE_VERTICES * 3), 3),
+    ),
+    outlineMaterial(colors.beam),
+  );
+  outlines.frustumCulled = false;
+  outlines.renderOrder = SYMBOL_ORDER;
 
   const disc = new CircleGeometry(SYMBOL_RADIUS, 16);
   const ring = new RingGeometry(SYMBOL_RADIUS * RING_INNER, SYMBOL_RADIUS, 24);
@@ -127,6 +203,7 @@ function objects(colors: SceneColors) {
     thin,
     bars,
     dashed,
+    outlines,
     dots: symbols(disc, beam),
     rings: symbols(ring, beam),
     blocked: symbols(ring, edge),
@@ -136,9 +213,9 @@ function objects(colors: SceneColors) {
 type Objects = ReturnType<typeof objects>;
 
 function dispose(o: Objects): void {
-  for (const line of [o.solid, o.thin, o.bars, o.dashed]) {
-    line.geometry.dispose();
-    (line.material as LineBasicMaterial).dispose();
+  for (const object of [o.solid, o.thin, o.bars, o.dashed, o.outlines]) {
+    object.geometry.dispose();
+    (object.material as Material).dispose();
   }
   for (const mesh of [o.dots, o.rings, o.blocked]) {
     mesh.geometry.dispose();
@@ -147,12 +224,25 @@ function dispose(o: Objects): void {
   }
 }
 
-/** 선분 목록을 준비한 버퍼에 옮긴다. */
-function writeLines(lines: LineSegments, values: number[]): void {
-  const position = lines.geometry.getAttribute("position") as BufferAttribute;
+/** 선분 또는 삼각형의 좌표 목록을 준비한 버퍼에 옮긴다. */
+function writePositions(object: LineSegments | Mesh, values: number[]): void {
+  const position = object.geometry.getAttribute("position") as BufferAttribute;
   position.array.set(values);
   position.needsUpdate = true;
-  lines.geometry.setDrawRange(0, values.length / 3);
+  object.geometry.setDrawRange(0, values.length / 3);
+}
+
+/** 윤곽은 광원의 고리 수에 따라 길이가 달라진다. 준비한 버퍼보다 길면 전의 것을 버리고 새로 만든다. */
+function writeOutlines(band: Mesh, values: number[]): void {
+  const position = band.geometry.getAttribute("position") as BufferAttribute;
+  if (values.length > position.array.length) {
+    band.geometry.dispose();
+    band.geometry.setAttribute(
+      "position",
+      new BufferAttribute(new Float32Array(values.length), 3),
+    );
+  }
+  writePositions(band, values);
 }
 
 function write(o: Objects, drawing: OrderDrawing): void {
@@ -163,9 +253,9 @@ function write(o: Objects, drawing: OrderDrawing): void {
   start.data.needsUpdate = true;
   o.solid.geometry.instanceCount = drawing.solid.length / 6;
 
-  writeLines(o.thin, drawing.thin);
-  writeLines(o.bars, drawing.bars);
-  writeLines(o.dashed, drawing.dashed);
+  writePositions(o.thin, drawing.thin);
+  writePositions(o.bars, drawing.bars);
+  writePositions(o.dashed, drawing.dashed);
   // 점선의 길이는 선분마다 0에서 시작한다.
   const distance = o.dashed.geometry.getAttribute(
     "lineDistance",
@@ -214,35 +304,56 @@ function placeSymbols(
 
 function Lines({
   content,
+  source,
+  na,
   naMax,
   colors,
   dimmed,
+  arcStepDeg,
 }: {
   content: Extract<PupilContent, { kind: "orders" }>;
+  source: PupilData["source"];
+  na: number;
   naMax: number;
   colors: SceneColors;
   dimmed: boolean;
+  arcStepDeg: number;
 }) {
   const drawn = useMemo(() => objects(colors), [colors]);
   useEffect(() => () => dispose(drawn), [drawn]);
   const symbols = useRef<OrderDrawing["symbols"]>([]);
   const invalidate = useThree((s) => s.invalidate);
   useLayoutEffect(() => {
-    const drawing = orderSegments(selectOrders(content.orders), {
+    const geometry = {
       reticle: RETICLE,
       wafer: WAFER,
       apertureCenter,
       apertureMaxRadius,
       naMax,
-    });
-    write(drawn, drawing);
-    symbols.current = drawing.symbols;
+    };
+    write(drawn, orderSegments(selectOrders(content.orders), geometry));
+    // 퓨필 면의 표시는 차수마다 하나다: 윤곽을 그리는 차수와 기호를 남기는 차수.
+    const { images, dots } = orderMarks(content, source);
+    writeOutlines(
+      drawn.outlines,
+      outlineBands(
+        orderOutlines(images, source, geometry, arcStepDeg),
+        OUTLINE_WIDTH,
+      ),
+    );
+    (drawn.outlines.material as ShaderMaterial).uniforms.aperture.value =
+      (apertureMaxRadius * na) / naMax;
+    symbols.current = orderSegments(dots, geometry).symbols;
     invalidate();
-  }, [drawn, content, naMax, invalidate]);
+  }, [drawn, content, source, na, naMax, arcStepDeg, invalidate]);
   useLayoutEffect(() => {
     for (const line of [drawn.solid, drawn.thin, drawn.bars, drawn.dashed]) {
       dimMaterial(line.material as Material, dimmed);
     }
+    const outlines = drawn.outlines.material as ShaderMaterial;
+    dimMaterial(outlines, dimmed, { transparent: true });
+    // 셰이더 재질은 `material.opacity`를 스스로 넘기지 않는다.
+    outlines.uniforms.opacity.value = outlines.opacity;
     for (const mesh of [drawn.dots, drawn.rings, drawn.blocked]) {
       dimMaterial(mesh.material as Material, dimmed, { transparent: true });
     }
@@ -358,10 +469,11 @@ function Spectrum({
 }
 
 export function Orders({
-  pupil: { content, na },
+  pupil: { content, na, source },
   naMax,
   colors,
   dimmed = false,
+  arcStepDeg,
 }: {
   pupil: PupilData;
   /** 코어의 NA 컨트롤의 최댓값. 조리개 고리와 같은 배율을 쓴다. */
@@ -369,9 +481,19 @@ export function Orders({
   colors: SceneColors;
   /** 계산되지 않음 */
   dimmed?: boolean;
+  /** 윤곽의 호를 나누는 각. 낮은 화질에서는 두 배다. */
+  arcStepDeg: number;
 }) {
   return content.kind === "orders" ? (
-    <Lines content={content} naMax={naMax} colors={colors} dimmed={dimmed} />
+    <Lines
+      content={content}
+      source={source}
+      na={na}
+      naMax={naMax}
+      colors={colors}
+      dimmed={dimmed}
+      arcStepDeg={arcStepDeg}
+    />
   ) : (
     <Spectrum
       content={content}

@@ -365,3 +365,14 @@ for (const [name, address] of [
     expect(await pupilOrdersInRange(page)).toBe(orders);
   });
 }
+
+test("(17) high에서도 윤곽의 수와 호의 수는 같다", async ({ page }) => {
+  await pretendHardwareGpu(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page, "./?src=dipole_x");
+  await expect(scene(page)).toHaveAttribute("data-tier", "high");
+  const { orders, images, dots } = await marks(page);
+  expect(images).toBeGreaterThanOrEqual(1);
+  expect(images + dots).toBe(orders);
+  await expect(scene(page)).toHaveAttribute("data-order-arcs", "2");
+});

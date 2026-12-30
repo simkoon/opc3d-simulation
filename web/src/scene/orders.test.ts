@@ -12,6 +12,7 @@ import {
   orderMarks,
   orderOutlines,
   orderSegments,
+  outlineBands,
   pupilZone,
   selectOrders,
 } from "./orders";
@@ -231,43 +232,39 @@ const CASES = [
 ];
 
 describe("orderMarks", () => {
-  it.each(CASES)("$name: 윤곽과 기호를 더하면 그리는 차수 전부이고 겹치지 않는다", ({
-    spacing,
-    flat,
-    arcs,
-    images,
-    dots,
-  }) => {
-    const marks = orderMarks({ orders: flat, spacing }, arcs);
-    expect([marks.images.length, marks.dots.length]).toEqual([images, dots]);
-    const drawn = selectOrders(flat);
-    expect(marks.images.length + marks.dots.length).toBe(drawn.length);
-    const both = [...marks.images, ...marks.dots];
-    expect(new Set(both.map(at)).size).toBe(both.length);
-    expect(both.map(at).sort()).toEqual(drawn.map(at).sort());
-    // 상태는 그대로 넘어온다.
-    for (const mark of both) {
-      expect(mark.state).toBe(drawn.find((o) => at(o) === at(mark))?.state);
-    }
-  });
+  it.each(CASES)(
+    "$name: 윤곽과 기호를 더하면 그리는 차수 전부이고 겹치지 않는다",
+    ({ spacing, flat, arcs, images, dots }) => {
+      const marks = orderMarks({ orders: flat, spacing }, arcs);
+      expect([marks.images.length, marks.dots.length]).toEqual([images, dots]);
+      const drawn = selectOrders(flat);
+      expect(marks.images.length + marks.dots.length).toBe(drawn.length);
+      const both = [...marks.images, ...marks.dots];
+      expect(new Set(both.map(at)).size).toBe(both.length);
+      expect(both.map(at).sort()).toEqual(drawn.map(at).sort());
+      // 상태는 그대로 넘어온다.
+      for (const mark of both) {
+        expect(mark.state).toBe(drawn.find((o) => at(o) === at(mark))?.state);
+      }
+    },
+  );
 
-  it.each(CASES)("$name: 윤곽을 그리는 차수는 2D의 imagedOrders 가운데 3D가 그리는 것이다", ({
-    spacing,
-    flat,
-    arcs,
-  }) => {
-    const chosen = imagedOrders(
-      readOrders(flat),
-      spacing,
-      outerRadius(arcs),
-    ).map(at);
-    const want = selectOrders(flat)
-      .map(at)
-      .filter((key) => chosen.includes(key));
-    expect(orderMarks({ orders: flat, spacing }, arcs).images.map(at)).toEqual(
-      want,
-    );
-  });
+  it.each(CASES)(
+    "$name: 윤곽을 그리는 차수는 2D의 imagedOrders 가운데 3D가 그리는 것이다",
+    ({ spacing, flat, arcs }) => {
+      const chosen = imagedOrders(
+        readOrders(flat),
+        spacing,
+        outerRadius(arcs),
+      ).map(at);
+      const want = selectOrders(flat)
+        .map(at)
+        .filter((key) => chosen.includes(key));
+      expect(
+        orderMarks({ orders: flat, spacing }, arcs).images.map(at),
+      ).toEqual(want);
+    },
+  );
 });
 
 /** 닫힌 꺾은선의 수: 선분의 끝이 그 고리의 첫 점이면 고리 하나가 끝난다. */
@@ -325,6 +322,47 @@ describe("orderOutlines", () => {
   });
 });
 
+describe("outlineBands", () => {
+  const WIDTH = 0.004;
+
+  it.each(SOURCES)(
+    "%s: 윤곽의 선분마다 삼각형 둘이고 모든 점이 윤곽에서 폭 안에 있다",
+    (_, arcs) => {
+      const outlines = orderOutlines(ORDERS, arcs, GEOMETRY);
+      const lines = segments(outlines);
+      const band = outlineBands(outlines, WIDTH);
+      // 선분 하나에 꼭짓점 여섯(좌표 열여덟 개)
+      expect(band).toHaveLength(lines.length * 18);
+      for (const [i, [a, b]] of lines.entries()) {
+        const quad = Array.from({ length: 6 }, (_, k) =>
+          band.slice(18 * i + 3 * k, 18 * i + 3 * k + 3),
+        );
+        for (const [x, y, z] of quad) {
+          expect(y).toBeCloseTo(GEOMETRY.apertureCenter[1], 9);
+          // 모서리의 점은 선분의 어느 끝에서 폭의 반 이상, 한계(반 폭의 2.5배) 이하로 떨어진다.
+          const from = Math.min(
+            Math.hypot(x - a[0], z - a[2]),
+            Math.hypot(x - b[0], z - b[2]),
+          );
+          expect(from).toBeGreaterThanOrEqual(WIDTH / 2 - 1e-9);
+          expect(from).toBeLessThanOrEqual(1.25 * WIDTH + 1e-9);
+        }
+      }
+    },
+  );
+
+  it("이웃 선분은 모서리의 두 점을 함께 쓴다", () => {
+    const band = outlineBands(
+      orderOutlines(ORDERS.slice(0, 1), ANNULAR, GEOMETRY),
+      WIDTH,
+    );
+    const vertex = (i: number) => band.slice(3 * i, 3 * i + 3);
+    // 첫 선분의 끝(c, d)은 다음 선분의 시작(a, b)이다.
+    expect(near(vertex(2), vertex(6))).toBe(true);
+    expect(near(vertex(5), vertex(7))).toBe(true);
+  });
+});
+
 describe("pupilZone", () => {
   const aperture = 0.17;
   const barrel = 0.222;
@@ -341,11 +379,7 @@ describe("pupilZone", () => {
   function zones(x: number) {
     const na = GEOMETRY.naMax;
     const [cx, , cz] = GEOMETRY.apertureCenter;
-    const out = orderOutlines(
-      [{ x, y: 0, state: "full" }],
-      ANNULAR,
-      GEOMETRY,
-    );
+    const out = orderOutlines([{ x, y: 0, state: "full" }], ANNULAR, GEOMETRY);
     return segments(out).map(([p]) =>
       pupilZone(Math.hypot(p[0] - cx, p[2] - cz), na * K, barrel),
     );
