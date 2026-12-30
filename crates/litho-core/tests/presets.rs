@@ -1422,6 +1422,7 @@ mod quality {
 /// 도즈는 결상에 들어가지 않고 임계선 `임계값 ÷ 도즈`만 옮긴다(D-22). 규약 C-14.
 mod dose {
     use super::*;
+    use litho_core::presets::RESIST_THRESHOLD;
 
     fn dosed(preset: PresetId, dose: f64) -> Scenario {
         Scenario {
@@ -1435,19 +1436,21 @@ mod dose {
 
     #[test]
     fn the_dose_moves_the_threshold_line_and_nothing_else_c14() {
+        // The value itself is pinned here and only here; the rest goes through the constant.
+        assert_eq!(RESIST_THRESHOLD, 0.3131);
         for preset in [PresetId::DenseLs, PresetId::LineEnd] {
             let base = simulate(&Scenario::of(preset)).unwrap();
             assert_eq!(base.meta.optics.dose, 1.0);
-            assert_eq!(base.meta.threshold_over_dose, 0.225);
+            assert_eq!(base.meta.threshold_over_dose, RESIST_THRESHOLD);
             for dose in [0.5, 0.8, 1.25, 1.5] {
                 let out = simulate(&dosed(preset, dose)).unwrap();
                 assert_eq!(out.aerial, base.aerial, "{preset:?} {dose}");
                 assert_eq!(out.stats, base.stats, "{preset:?} {dose}");
                 assert_eq!(out.meta.optics.dose, dose);
-                assert_eq!(out.meta.threshold, 0.225);
-                assert_eq!(out.meta.threshold_over_dose, 0.225 / dose);
+                assert_eq!(out.meta.threshold, RESIST_THRESHOLD);
+                assert_eq!(out.meta.threshold_over_dose, RESIST_THRESHOLD / dose);
                 let json = serde_json::to_value(&out.meta).unwrap();
-                assert_eq!(json["threshold_over_dose"], 0.225 / dose);
+                assert_eq!(json["threshold_over_dose"], RESIST_THRESHOLD / dose);
                 assert_eq!(
                     Simulator::new()
                         .compute(&dosed(preset, dose), Quality::Final)

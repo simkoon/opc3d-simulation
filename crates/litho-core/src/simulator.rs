@@ -137,7 +137,8 @@ mod tests {
     use crate::error::{LithoError, ParamField};
     use crate::optics::SourceShape;
     use crate::presets::{
-        CutOrientation, OpticsInput, PresetId, Quality, Scenario, SimOutput, simulate,
+        CutOrientation, OpticsInput, PresetId, Quality, RESIST_THRESHOLD, Scenario, SimOutput,
+        simulate,
     };
 
     fn dosed(preset: PresetId, dose: f64) -> Scenario {
@@ -161,11 +162,11 @@ mod tests {
     }
 
     #[test]
-    fn dose_080_puts_the_threshold_line_at_028125() {
+    fn dose_080_divides_the_threshold_by_the_dose() {
         let meta = simulate(&dosed(PresetId::DenseLs, 0.8)).unwrap().meta;
-        assert_eq!(meta.threshold, 0.225);
+        assert_eq!(meta.threshold, 0.3131);
         assert_eq!(meta.optics.dose, 0.8);
-        assert!((meta.threshold_over_dose - 0.28125).abs() < 1e-12);
+        assert!((meta.threshold_over_dose - RESIST_THRESHOLD / 0.8).abs() < 1e-12);
     }
 
     #[test]
