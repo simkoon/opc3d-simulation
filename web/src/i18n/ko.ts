@@ -57,7 +57,7 @@ export const ko = {
   "panel.cutline.title": "컷라인 강도",
   "threshold.label": "임계선",
   "threshold.explain": (p: { t: string; d: string; l: string }) =>
-    `임계선 = 임계값 ${p.t} ÷ 도즈 ${p.d} = ${p.l}. 도즈는 이 선만 옮기고 히트맵과 통계는 바꾸지 않습니다.`,
+    `임계선 = 임계값 ${p.t} ÷ 도즈 ${p.d} = ${p.l}. 확산 뒤의 세기가 이 선을 넘는 곳의 레지스트가 없어집니다. 히트맵과 통계는 도즈로 바뀌지 않습니다.`,
   "plot.cutline_aria": (p: {
     axis: string;
     v: string;
@@ -79,6 +79,19 @@ export const ko = {
     `${p.axis} ${p.v} nm · 강도 ${p.i} · 임계선 위`,
   "readout.cutline_below": (p: { axis: string; v: string; i: string }) =>
     `${p.axis} ${p.v} nm · 강도 ${p.i} · 임계선 아래`,
+  "readout.cutline_resist_above": (p: {
+    axis: string;
+    v: string;
+    i: string;
+    j: string;
+  }) => `${p.axis} ${p.v} nm · 강도 ${p.i} · 확산 뒤 ${p.j} · 임계선 위`,
+  "readout.cutline_resist_below": (p: {
+    axis: string;
+    v: string;
+    i: string;
+    j: string;
+  }) => `${p.axis} ${p.v} nm · 강도 ${p.i} · 확산 뒤 ${p.j} · 임계선 아래`,
+  "graph.key": "흰 선 aerial image · 주황 선 확산 뒤 세기",
   "readout.cutline_placeholder":
     "그래프에 포인터를 올리거나 방향키로 값을 읽으세요",
   "axis.x": "x (nm)",

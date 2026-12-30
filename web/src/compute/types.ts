@@ -61,6 +61,10 @@ export interface CutData {
   fromNm: number;
   toNm: number;
   values: Float32Array;
+  /** `values`와 같은 자리에서 확산 뒤의 영상을 읽은 표본 */
+  blurred: Float32Array;
+  /** 선 위에서 레지스트가 남는 구간. `from, to`(nm) 쌍을 이어 붙였고 구간의 수는 `length / 2`다. */
+  intervals: Float32Array;
 }
 
 /** 창 안의 결과가 어떤 종류인지. 코어의 ResistState와 같은 이름이다. */
@@ -322,6 +326,8 @@ export interface AerialSample {
   value: number | null;
   /** 같은 커서를 컷라인 위로 옮긴 점의 강도. 요청에 컷라인이 있었을 때만 있다. */
   cutValue?: number | null;
+  /** `cutValue`와 같은 점의 확산 뒤 값 */
+  cutBlurred?: number | null;
 }
 
 // 워커 메시지 (worker -> main)

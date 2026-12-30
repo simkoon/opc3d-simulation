@@ -9,7 +9,9 @@ import init, {
   preset_catalog,
   resist,
   resist_catalog,
+  resist_cutline,
   sample_aerial,
+  sample_resist,
 } from "../wasm-pkg/litho_wasm.js";
 import type {
   ComputeResult,
@@ -125,7 +127,11 @@ const resistBuffers = (r: ResistResult) =>
     r.targetOffsets,
   ].map((a) => a.buffer as ArrayBuffer);
 
-/** 보관한 영상에서 표시 영역을 가로지르는 컷라인 한 줄을 읽는다. */
+/**
+ * 보관한 영상에서 표시 영역을 가로지르는 컷라인 한 줄을 읽는다. 확산 뒤 표본과 구간은 같은 줄에서
+ * 읽는다. 코어는 고립 패턴의 범위를 타일 안으로 자르지만 표시 영역은 늘 타일 안이라 두 표본의
+ * 범위가 같다.
+ */
 function readCut(
   wanted: CutPosition,
   viewMode: ViewMode,
@@ -136,9 +142,28 @@ function readCut(
   const [fromNm, toNm] = cutRange(cut, view);
   const values = cutline(cut.orientation, cut.position_nm, fromNm, toNm);
   if (!values) return undefined;
+  const line = resist_cutline(
+    cut.orientation,
+    cut.position_nm,
+    fromNm,
+    toNm,
+  ) as Pick<CutData, "blurred" | "intervals"> | null;
+  if (!line) return undefined;
   const { orientation, position_nm: positionNm } = cut;
-  return { orientation, positionNm, fromNm, toNm, values };
+  const { blurred, intervals } = line;
+  return {
+    orientation,
+    positionNm,
+    fromNm,
+    toNm,
+    values,
+    blurred,
+    intervals,
+  };
 }
+
+const cutBuffers = (c: CutData) =>
+  [c.values, c.blurred, c.intervals].map((a) => a.buffer as ArrayBuffer);
 
 ctx.onmessage = async (e) => {
   const msg = e.data;
@@ -146,14 +171,20 @@ ctx.onmessage = async (e) => {
   try {
     if (msg.type === "sample") {
       const { seq, xNm, yNm, cut } = msg;
-      const read = (x: number, y: number) =>
-        seq === imageSeq ? (sample_aerial(x, y) ?? null) : null;
-      const sample = { xNm, yNm, value: read(xNm, yNm) };
+      const held = (read: typeof sample_aerial, x: number, y: number) =>
+        seq === imageSeq ? (read(x, y) ?? null) : null;
+      const sample = { xNm, yNm, value: held(sample_aerial, xNm, yNm) };
       const on = cut && cursorOnCut({ xNm, yNm }, cut);
       ctx.postMessage({
         type: "sample",
         seq,
-        sample: on ? { ...sample, cutValue: read(on.xNm, on.yNm) } : sample,
+        sample: on
+          ? {
+              ...sample,
+              cutValue: held(sample_aerial, on.xNm, on.yNm),
+              cutBlurred: held(sample_resist, on.xNm, on.yNm),
+            }
+          : sample,
       });
       return;
     }
@@ -174,7 +205,7 @@ ctx.onmessage = async (e) => {
           ...(contour && { resist: contour }),
         },
         [
-          ...(data ? [data.values.buffer as ArrayBuffer] : []),
+          ...(data ? cutBuffers(data) : []),
           ...(contour ? resistBuffers(contour) : []),
         ],
       );
@@ -201,7 +232,7 @@ ctx.onmessage = async (e) => {
       const cut = wanted && readCut(wanted, msg.viewMode, result.meta);
       if (cut) {
         result.cut = cut;
-        transfer.push(cut.values.buffer as ArrayBuffer);
+        transfer.push(...cutBuffers(cut));
       }
       const contour = readResist(msg.viewMode, result.meta);
       if (contour) {

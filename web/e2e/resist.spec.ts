@@ -357,7 +357,9 @@ test("(13) 그래프 읽기값은 강도와 확산 뒤 세기를 함께 보이�
   const aerial = await aerialPoints(page);
   const resist = await resistPoints(page);
   const split = aerial.flatMap((p, i) =>
-    intensityAt(p[1]) >= LEVEL !== intensityAt(resist[i][1]) >= LEVEL ? [i] : [],
+    intensityAt(p[1]) >= LEVEL !== intensityAt(resist[i][1]) >= LEVEL
+      ? [i]
+      : [],
   );
   expect(split.length).toBeGreaterThan(4);
   const at = split[Math.floor(split.length / 2)];
@@ -368,17 +370,15 @@ test("(13) 그래프 읽기값은 강도와 확산 뒤 세기를 함께 보이�
   const g = await box(page, "plot-cutline");
   await page.mouse.move(g.x + (aerial[at][0] / 100) * g.width, g.y + 20);
   await expect(readout).toHaveText(RESIST_READOUT);
-  const [, x, i, j, word] =
-    RESIST_READOUT.exec(await readout.innerText()) ?? [];
+  const [, , i, j, word] = RESIST_READOUT.exec(await readout.innerText()) ?? [];
   expect(Number(i) >= LEVEL).not.toBe(Number(j) >= LEVEL);
   expect(word).toBe(Number(j) >= LEVEL ? "위" : "아래");
 
-  // 읽기값의 두 수는 같은 자리의 두 곡선 표본과 같다. 읽은 x에 가장 가까운 표본과 견준다.
+  // 읽기값의 두 수는 같은 자리의 두 곡선 표본과 같다. x 0은 513점의 가운데 표본이다.
   await graph.focus();
   await page.keyboard.press("Home");
   await expect(readout).toContainText("x 0.0 nm");
   const middle = RESIST_READOUT.exec(await readout.innerText()) ?? [];
-  expect(x).not.toBe("");
   expect(
     Math.abs(Number(middle[2]) - intensityAt(aerial[256][1])),
   ).toBeLessThanOrEqual(6e-5);

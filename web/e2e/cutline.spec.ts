@@ -475,8 +475,9 @@ test("(14) 그래프에서 컷라인 위의 값을 읽는다", async ({ page }) 
   await expect(readout).toHaveText(ko["readout.cutline_placeholder"]);
   const g = await shown(page, "plot-cutline");
   await page.mouse.move(g.x + g.width / 2, g.y + 20);
+  // 기본 확산 길이가 0보다 커서 확산 뒤 값이 함께 있다.
   await expect(readout).toContainText(
-    /^x 0\.0 nm · 강도 \d\.\d{4} · 임계선 (위|아래)$/,
+    /^x 0\.0 nm · 강도 \d\.\d{4} · 확산 뒤 \d\.\d{4} · 임계선 (위|아래)$/,
   );
   // 두 히트맵의 십자선이 컷라인 위에 나온다.
   for (const panel of ["mask", "aerial"]) {
@@ -494,7 +495,11 @@ test("(14) 그래프에서 컷라인 위의 값을 읽는다", async ({ page }) 
   const points = ((await curvePoints(page)) ?? "").split(" ");
   const sampled = (1 - Number(points[256].split(",")[1])) * 1.2;
   expect(Math.abs(value - sampled)).toBeLessThanOrEqual(6e-5);
-  const word = value >= 0.3131 ? "임계선 위" : "임계선 아래";
+  // 위와 아래는 확산 뒤 값으로 정한다.
+  const blurred = Number(
+    /확산 뒤 (\d\.\d{4})/.exec(await readout.innerText())?.[1],
+  );
+  const word = blurred >= 0.3131 ? "임계선 위" : "임계선 아래";
   await expect(readout).toContainText(word);
   await expect(page.getByTestId("cutline-cursor")).toBeVisible();
   // 히트맵에서 움직여도 그래프의 읽기값은 컷라인 위의 값이다.

@@ -545,6 +545,8 @@ describe("simStore 컷라인", () => {
     fromNm: -600,
     toNm: 600,
     values: new Float32Array([0.5]),
+    blurred: new Float32Array([0.5]),
+    intervals: new Float32Array(0),
   };
 
   it("카탈로그가 오기 전에는 없고 ready가 지금 프리셋의 처음 자리로 채운다", () => {

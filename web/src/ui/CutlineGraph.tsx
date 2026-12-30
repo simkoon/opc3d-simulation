@@ -30,7 +30,8 @@ import { PLOT_COLUMNS } from "./PlotPanel";
 import { toggleItemClass } from "./ViewToolbar";
 
 // 컷라인 위의 강도와 임계선(02-UI-SPEC "1D 그래프"). 표시 격자가 아니라 코어가 대역 제한 영상에서
-// 읽은 표본을 그대로 잇는다(C-13). 곡선과 임계선이 만나는 점을 표시하거나 폭을 재지 않는다.
+// 읽은 표본을 그대로 잇는다(C-13). 확산 길이가 0보다 크면 확산 뒤의 곡선을 더한다. 임계선이 그
+// 곡선과 만나는 곳이 인쇄 컨투어다(D-32). 만나는 점을 표시하거나 폭을 재지 않는다.
 
 /** y축 눈금. 0.5와 1.0에만 가로선을 긋는다. */
 const GRID_VALUES = [0.5, 1];
@@ -145,6 +146,33 @@ function graphLabel(cut: CutData, meta: Meta): string {
   });
 }
 
+/** 확산 뒤 표본을 aerial 곡선과 같은 좌표로 잇는 path의 `d` */
+function resistPath(cut: CutData, view: View): string {
+  const x = sampleX(cut, view);
+  return Array.from(
+    cut.blurred,
+    (v, i) => `${i === 0 ? "M" : "L"} ${x(i)},${heightOf(v)}`,
+  ).join(" ");
+}
+
+/**
+ * 두 곡선의 범례. x축 제목의 좌우 빈 자리에 나눠 두어 그래프의 높이와 아래 요소의 자리가 그대로다.
+ * 한 줄로 두면 1280 × 720의 어느 쪽에도 들어가지 않는다. 가운뎃점은 낭독에만 남는다.
+ */
+function GraphKey() {
+  const [aerial, resist] = t("graph.key").split(" · ");
+  return (
+    <p
+      data-testid="graph-key"
+      className="pointer-events-none absolute inset-x-0 bottom-0 m-0 flex justify-between text-label text-ink-secondary"
+    >
+      <span>{aerial}</span>
+      <span className="sr-only"> · </span>
+      <span>{resist}</span>
+    </p>
+  );
+}
+
 /** 그래프 제목 줄: 방향 토글과 위치 입력. 끌기를 대신하는 방법이다(D-23). */
 function CutControls() {
   const view = useView();
@@ -220,7 +248,12 @@ function CutControls() {
  * 읽기 커서가 가리키는 컷라인 위의 점. 좌표와 값은 워커의 같은 답에서 온다(C-13). 커서가 없거나
  * 끄는 중이거나, 그려진 곡선이 다른 방향의 것이면 없다.
  */
-function useCutReading(): { nm: number; value: number } | null {
+function useCutReading(): {
+  nm: number;
+  value: number;
+  /** 같은 점의 확산 뒤 값 */
+  blurred: number | null;
+} | null {
   const cursor = useReadCursor();
   const sample = useSimStore((s) => s.aerialSample);
   const orientation = useSimStore((s) => s.cutline?.orientation);
@@ -233,6 +266,7 @@ function useCutReading(): { nm: number; value: number } | null {
   return {
     nm: orientation === "horizontal" ? sample.xNm : sample.yNm,
     value: sample.cutValue,
+    blurred: sample.cutBlurred ?? null,
   };
 }
 
@@ -252,10 +286,18 @@ function CutReadout() {
       v: formatCoord(reading.nm),
       i: formatIntensity(reading.value),
     };
-    text =
-      reading.value >= meta.threshold_over_dose
+    const above = (v: number) => v >= meta.threshold_over_dose;
+    // 확산이 있으면 인쇄를 정하는 것은 확산 뒤의 값이다. 두 값 모두 워커가 같은 영상에서 읽었다.
+    if (meta.diffusion_nm > 0 && reading.blurred !== null) {
+      const both = { ...params, j: formatIntensity(reading.blurred) };
+      text = above(reading.blurred)
+        ? t("readout.cutline_resist_above", both)
+        : t("readout.cutline_resist_below", both);
+    } else {
+      text = above(reading.value)
         ? t("readout.cutline_above", params)
         : t("readout.cutline_below", params);
+    }
   }
   return (
     <div
@@ -379,6 +421,7 @@ export function CutlineGraph() {
   const cut = getCut();
   const input = useGraphInput();
   const opacity = notComputed ? 0.4 : 1;
+  const diffused = meta !== null && meta.diffusion_nm > 0;
   const threshold = meta ? heightOf(meta.threshold_over_dose) : null;
 
   return (
@@ -399,7 +442,7 @@ export function CutlineGraph() {
         <CutControls />
       </div>
       {/* 위의 8px은 맨 위 눈금 글자의 위 절반이 들어가는 자리다. */}
-      <div className="mt-1 pt-2">
+      <div className="relative mt-1 pt-2">
         <div
           className="grid justify-center"
           style={{ gridTemplateColumns: PLOT_COLUMNS }}
@@ -484,6 +527,27 @@ export function CutlineGraph() {
                   />
                 </svg>
               )}
+              {cut && view && diffused && (
+                // aerial 곡선 위, 임계선 아래에 그린다.
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 100 1"
+                  preserveAspectRatio="none"
+                  width="100%"
+                  height="100%"
+                  style={{ opacity }}
+                >
+                  <path
+                    data-testid="plot-resist-curve"
+                    d={resistPath(cut, view)}
+                    fill="none"
+                    className="stroke-series-before forced-colors:stroke-[LinkText]"
+                    strokeWidth={2}
+                    strokeLinejoin="round"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                </svg>
+              )}
               {threshold !== null && (
                 <line
                   data-testid="threshold-line"
@@ -530,6 +594,7 @@ export function CutlineGraph() {
           </div>
           <div />
         </div>
+        {cut && view && diffused && <GraphKey />}
       </div>
       <CutReadout />
       <p

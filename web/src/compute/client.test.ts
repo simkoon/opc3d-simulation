@@ -1144,6 +1144,8 @@ describe("ComputeClient: 컷라인만 다시 읽기", () => {
     fromNm: -600,
     toNm: 600,
     values: new Float32Array(2),
+    blurred: new Float32Array(2),
+    intervals: new Float32Array(0),
   });
   const answered = (w: FakeWorker, seq: number, position: number) =>
     w.emit({ type: "cutline", seq, cut: data(position) });
@@ -1384,6 +1386,8 @@ describe("ComputeClient: 컷라인만 다시 읽기", () => {
       fromNm: -half(viewMode),
       toNm: half(viewMode),
       values: new Float32Array(0),
+      blurred: new Float32Array(0),
+      intervals: new Float32Array(0),
     });
 
     await fc.assert(
