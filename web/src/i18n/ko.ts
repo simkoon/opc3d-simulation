@@ -234,6 +234,8 @@ export const ko = {
     `가운데 ±${p.half}\u00a0nm까지만 검증했습니다.`,
   "contour.key": "점선 타깃 레이아웃 · 주황 실선 인쇄 컨투어",
   "contour.empty_heading": "이 조건에서는 인쇄되는 모양이 없습니다",
+  "contour.no_contrast":
+    "상의 명암이 너무 약해 어느 도즈 눈금에서도 무늬가 생기지 않습니다. 피치를 늘리거나 조명을 바꿔 보세요.",
   "contour.all_resist": (p: { d: string }) =>
     `레지스트가 전면에 남습니다. 도즈를 ${p.d} 이상으로 올리면 열립니다.`,
   "contour.all_resist.out": (p: { min: string; max: string }) =>

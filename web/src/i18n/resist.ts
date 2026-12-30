@@ -20,6 +20,17 @@ export function contourMessage(
   const scale = 10 ** digits;
   const text = (v: number) => formatField(v, digits);
   const range = { min: text(dose.min), max: text(dose.max) };
+  // 인쇄되는 도즈는 (opensAt, remainsAt]이다. 그 사이에 눈금이 없으면(해상 한계 아래의 균일한 영상,
+  // 확산이 명암을 지운 영상) 도즈를 옮겨도 전면 남음과 전면 제거를 오갈 뿐이라 도즈를 권하지 않는다.
+  // 이 상태는 피치가 있는 패턴에서만 생겨서 문장이 피치를 말할 수 있다.
+  // opensAt이 무한대면(세기가 양수인 곳이 없다) 아래의 범위 문장이 맡는다.
+  if (
+    Number.isFinite(resist.opensAt) &&
+    Math.floor(resist.opensAt * scale) + 1 >
+      Math.floor(resist.remainsAt * scale)
+  ) {
+    return t("contour.no_contrast");
+  }
   if (resist.state === "all_resist") {
     const opens = (Math.floor(resist.opensAt * scale) + 1) / scale;
     return opens <= dose.max

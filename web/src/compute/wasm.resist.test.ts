@@ -2,6 +2,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
+import { contourMessage } from "../i18n/resist";
+import { t } from "../i18n/t";
 import { computeView, type ViewMode } from "../render/view";
 import {
   compute,
@@ -180,6 +182,43 @@ describe("WASM 레지스트 내보내기", () => {
     const blurred = sample_resist(0, 0);
     expect(typeof blurred).toBe("number");
     expect(blurred).not.toBe(sample_aerial(0, 0));
+  });
+
+  // 리뷰 IN-02의 측정. 해상 한계 아래에서는 상이 균일해 도즈를 옮기면 전면 남음과 전면 제거를 오갈 뿐이다.
+  it("밀집 L/S 70/35는 어느 도즈에서도 무늬가 없고 도즈를 권하지 않는다", () => {
+    const dose = {
+      field: "dose",
+      default: 1,
+      min: 0.5,
+      max: 1.5,
+      step: 0.01,
+      unit: "none",
+      digits: 2,
+    } as const;
+    for (const [value, state] of [
+      [1, "all_resist"],
+      [1.26, "all_removed"],
+    ] as const) {
+      const r = read(
+        solve({
+          preset: "dense_ls",
+          pitch_nm: 70,
+          cd_nm: 35,
+          optics: { dose: value },
+        }),
+      );
+      expect(r.state).toBe(state);
+      // 열림과 남음 사이에 0.01 눈금이 없다.
+      expect(Math.floor(r.opens_at * 100) + 1).toBeGreaterThan(
+        Math.floor(r.remains_at * 100),
+      );
+      expect(
+        contourMessage(
+          { state: r.state, opensAt: r.opens_at, remainsAt: r.remains_at },
+          dose,
+        ),
+      ).toBe(t("contour.no_contrast"));
+    }
   });
 
   it("카탈로그의 컨트롤은 확산 길이 하나이고 두께가 있다", () => {
