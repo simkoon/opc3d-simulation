@@ -39,6 +39,7 @@ import {
   type Station,
   type ViewState,
 } from "../state/viewState";
+import { detectWebGL2 } from "../state/webgl";
 
 export type SimStatus =
   | "engine-loading"
@@ -436,6 +437,36 @@ function keepCut(
     : to;
 }
 
+/**
+ * 요청과 컷라인에 쓰는 표시 영역. 3D 장면의 무늬 창은 늘 관심 영역이라 검증 범위를 넘지 않는다
+ * (D-40, C-10). 2D의 선택(`viewMode`)은 바꾸지 않는다. 장면을 그릴 수 없으면 3D 화면에도 2D의
+ * 선택이 그대로다.
+ */
+export function requestView({
+  screen,
+  sceneAvailable,
+  viewMode,
+}: {
+  screen: Screen;
+  sceneAvailable: boolean;
+  viewMode: ViewMode;
+}): ViewMode {
+  return screen === "3d" && sceneAvailable ? "roi" : viewMode;
+}
+
+const requestMode = ({
+  view,
+  viewMode,
+}: {
+  view: ViewState;
+  viewMode: ViewMode;
+}): ViewMode =>
+  requestView({
+    screen: view.screen,
+    sceneAvailable: detectWebGL2(),
+    viewMode,
+  });
+
 /** 표시 영역 안으로 당긴 컷라인 */
 function cutInView(
   cut: CutPosition | null,
@@ -459,9 +490,9 @@ function viewWith(view: ViewState, next: Partial<ViewState>): ViewState {
 
 /** 가진 표본이 지금의 방향, 위치, 표시 영역의 것인가 */
 function cutIsDrawn(state: SimState): boolean {
-  const { cutline, meta, viewMode } = state;
+  const { cutline, meta } = state;
   if (!cutData || !cutline || !meta) return false;
-  const [from, to] = cutRange(cutline, computeView(viewMode, meta));
+  const [from, to] = cutRange(cutline, computeView(requestMode(state), meta));
   return (
     cutData.orientation === cutline.orientation &&
     cutData.positionNm === cutline.position_nm &&
@@ -490,7 +521,11 @@ export const useSimStore = create<SimState>()((set, get) => ({
   setViewMode: (viewMode) =>
     set((s) => ({
       viewMode,
-      cutline: cutInView(s.cutline, s.meta, viewMode),
+      cutline: cutInView(
+        s.cutline,
+        s.meta,
+        requestMode({ view: s.view, viewMode }),
+      ),
       cursor: null,
       aerialSample: null,
     })),
@@ -500,7 +535,7 @@ export const useSimStore = create<SimState>()((set, get) => ({
     const cutline = cutInView(
       { orientation: s.cutline.orientation, position_nm: positionNm },
       s.meta,
-      s.viewMode,
+      requestMode(s),
     );
     if (keepCut(s.cutline, cutline) !== s.cutline) set({ cutline });
   },
@@ -509,7 +544,11 @@ export const useSimStore = create<SimState>()((set, get) => ({
     if (!selectCutMovable(s) || s.cutline?.orientation === orientation) return;
     // 직전의 한 점 값은 다른 방향의 컷라인에서 읽은 것이다.
     set({
-      cutline: cutInView({ orientation, position_nm: 0 }, s.meta, s.viewMode),
+      cutline: cutInView(
+        { orientation, position_nm: 0 },
+        s.meta,
+        requestMode(s),
+      ),
       aerialSample: null,
     });
   },
@@ -781,11 +820,12 @@ function start(
     linkHeld: link.status === "unreadable" || link.status === "newer",
     status: "computing-first",
   });
+  const mode = requestMode({ view, viewMode });
   client?.request({
     scenario,
     // 정한 자리가 없고 관심 영역이면 비워 보낸다. 워커가 같은 처음 자리를 쓴다.
-    cut: chosen ?? (viewMode === "roi" ? null : cutline),
-    viewMode,
+    cut: chosen ?? (mode === "roi" ? null : cutline),
+    viewMode: mode,
   });
   started = true;
 }
@@ -828,7 +868,7 @@ function onClientEvent(e: ClientEvent): void {
           drawnImage: imageKey(e.scenario),
           // 치수가 바뀌어 표시 영역이 줄었으면 끝으로 당긴다. 워커도 같은 함수로 당겨 읽었다.
           cutline: e.latest
-            ? cutInView(s.cutline, r.meta, s.viewMode)
+            ? cutInView(s.cutline, r.meta, requestMode(s))
             : s.cutline,
           violations: [],
           resultVersion: s.resultVersion + 1,
@@ -929,22 +969,25 @@ export function startEngine(
       s.quality === "final" && prev.quality === "preview" && !finalIsDrawn(s);
     // 컨투어는 표시 영역의 창으로 읽는다. 컷라인이 없으면 줄만 읽는 요청을 보낼 수 없어 계산을
     // 청한다. 코어는 같은 조건의 영상을 다시 풀지 않는다(C-14).
-    const viewOnly = !s.cutline && s.viewMode !== prev.viewMode;
+    const mode = requestMode(s);
+    // 표시 영역의 선택이 바뀌었거나 화면이 바뀌어 요청의 창이 달라졌다.
+    const windowChanged = mode !== requestMode(prev);
+    const viewOnly = !s.cutline && windowChanged;
     if (s.scenario !== prev.scenario || upgraded || viewOnly) {
       c.request({
         scenario: s.scenario,
         quality: s.quality,
         cut: s.cutline,
-        viewMode: s.viewMode,
+        viewMode: mode,
       });
     } else if (
       s.cutline &&
-      (s.cutline !== prev.cutline || s.viewMode !== prev.viewMode) &&
+      (s.cutline !== prev.cutline || windowChanged) &&
       // 결과를 받으며 당긴 자리가 그 결과에 실려 온 표본의 것이면 다시 읽지 않는다.
       !(s.resultVersion !== prev.resultVersion && cutIsDrawn(s))
     ) {
       // 컷라인이나 표시 영역만 바뀌었다. 영상은 그대로라 그 줄만 읽는다.
-      c.cutline(s.cutline, s.viewMode);
+      c.cutline(s.cutline, mode);
     }
     // 커서나 컷라인이 움직였거나 새 결과가 왔으면 그 점을 다시 읽는다.
     if (

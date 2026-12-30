@@ -19,3 +19,18 @@ export const LAYER = { map: 0, target: 1, contour: 2 } as const;
 
 /** 축척마다 장면 단위 1에 해당하는 길이(nm). 마스크 좌표는 4배다. */
 export const UNIT_NM = { pattern: 100, mask: 100 } as const;
+
+/** 창(가로 `windowW`, 세로 `windowH`)을 비를 지켜 한 변 `side`의 정사각 안에 맞춘다. */
+export function fitRect(
+  windowW: number,
+  windowH: number,
+  side: number,
+): { width: number; height: number; scale: number } {
+  const long = Math.max(windowW, windowH);
+  // 비를 먼저 구해 긴 변이 반올림 없이 `side`가 되게 한다.
+  return {
+    width: side * (windowW / long),
+    height: side * (windowH / long),
+    scale: side / long,
+  };
+}

@@ -7,6 +7,7 @@
 import {
   DataTexture,
   LinearFilter,
+  MeshBasicMaterial,
   RGBAFormat,
   SRGBColorSpace,
   UnsignedByteType,
@@ -91,4 +92,9 @@ export function roiTransform(
     offset: [sx / gw, (gh - sy - sh) / gh],
     repeat: [sw / gw, sh / gh],
   };
+}
+
+/** 데이터 텍스처를 그대로 보이는 재질. 조명도 톤 매핑도 거치지 않아 2D의 색과 같다. */
+export function unlitMaterial(texture: DataTexture): MeshBasicMaterial {
+  return new MeshBasicMaterial({ map: texture, toneMapped: false });
 }

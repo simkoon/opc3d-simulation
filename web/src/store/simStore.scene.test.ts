@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WorkerLike } from "../compute/client";
 import type {
-  CutlineRequest,
   ComputeRequest,
   ComputeResult,
+  CutlineRequest,
   Meta,
   OpticsInfo,
   PresetInfo,
@@ -98,21 +98,21 @@ function boot(search = "") {
 /** 마지막 cutline 요청에 답해 다음 요청이 나갈 수 있게 한다. */
 function answerCutline(w: FakeWorker) {
   const last = cutlines(w).at(-1);
-  if (last) w.emit({ type: "cutline", seq: last.seq });
+  if (last) w.emit({ type: "cutline", seq: last.seq, cut: null });
 }
 
 describe("requestView", () => {
   it("3D 장면을 그릴 수 있는 3D 화면의 요청은 관심 영역이다", () => {
     const full = { viewMode: "full" } as const;
-    expect(
-      requestView({ ...full, screen: "3d", sceneAvailable: true }),
-    ).toBe("roi");
-    expect(
-      requestView({ ...full, screen: "2d", sceneAvailable: true }),
-    ).toBe("full");
-    expect(
-      requestView({ ...full, screen: "3d", sceneAvailable: false }),
-    ).toBe("full");
+    expect(requestView({ ...full, screen: "3d", sceneAvailable: true })).toBe(
+      "roi",
+    );
+    expect(requestView({ ...full, screen: "2d", sceneAvailable: true })).toBe(
+      "full",
+    );
+    expect(requestView({ ...full, screen: "3d", sceneAvailable: false })).toBe(
+      "full",
+    );
     expect(
       requestView({ viewMode: "roi", screen: "2d", sceneAvailable: true }),
     ).toBe("roi");
