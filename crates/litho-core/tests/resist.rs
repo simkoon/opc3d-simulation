@@ -1483,7 +1483,14 @@ fn cut_refuses_a_bad_line_and_stays_on_an_isolated_tile() {
     let mut dense = computed(&Scenario::of(PresetId::DenseLs));
     let far = line_of(&mut dense, Axis::X, 9000.0, [9000.0, 9240.0]);
     assert_eq!(far.range_nm, [9000.0, 9240.0]);
-    assert_eq!(far.intervals.len(), 2, "{:?}", far.intervals);
+    // Lines at 9000 (half of it in the range), 9120 and 9240 (half again).
+    assert_eq!(far.intervals.len(), 3, "{:?}", far.intervals);
+    let [a, b] = far.intervals[1];
+    assert!(
+        ((a + b) / 2.0 - 9120.0).abs() <= ANCHOR_WIDTH_NM
+            && (b - a - 60.0).abs() <= ANCHOR_WIDTH_NM,
+        "{a} {b}"
+    );
     let longest = CONTOUR_STEP_NM * CONTOUR_MAX_NODES_PER_AXIS as f64;
     assert!(matches!(
         dense.resist_line(Axis::X, 0.0, 0.0, longest),
@@ -1541,13 +1548,12 @@ fn limit_is_the_threshold_over_the_extremes_of_the_window_c14() {
 #[test]
 fn limit_default_contact_array_opens_one_dose_step_above_c14() {
     let catalog = optics_catalog();
-    let dose = catalog
+    let dose = *catalog
         .shapes
         .iter()
         .find(|s| s.id == catalog.default_shape)
         .and_then(|s| s.controls.iter().find(|c| c.field == ParamField::Dose))
-        .expect("a dose control")
-        .clone();
+        .expect("a dose control");
     let mut simulator = computed(&Scenario::of(PresetId::ContactArray));
     let closed = read_of(&mut simulator);
     assert_eq!(closed.diffusion_nm, 5.0);

@@ -8,6 +8,7 @@
 pub mod contour;
 
 use crate::LithoError;
+use crate::presets::RESIST_THRESHOLD;
 use serde::Serialize;
 
 /// 컨투어 격자의 가장 넓은 간격(nm, C-17).
@@ -85,6 +86,48 @@ pub struct Contours {
     pub value_range: (f64, f64),
 }
 
+/// 컷라인 한 줄의 레지스트([`Simulator::resist_line`](crate::Simulator::resist_line)).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResistLine {
+    /// 확산 뒤 세기의 [`CUT_POINTS`](crate::CUT_POINTS)개 표본. `range_nm`의 양 끝을 포함한
+    /// 등간격이고, 확산 0이면 [`Simulator::line`](crate::Simulator::line)과 비트까지 같다.
+    pub blurred: Vec<f32>,
+    /// 실제로 읽은 범위 `[from, to]`(nm). 고립 패턴은 청한 범위를 타일 안으로 자른다.
+    pub range_nm: [f64; 2],
+    /// 레지스트가 남는 구간 `[from, to]`(nm), 앞에서부터. 표본이 아니라 급수에서 찾는다(C-17).
+    pub intervals: Vec<[f64; 2]>,
+}
+
+/// 인쇄되는 모양이 생기고 없어지는 도즈(D-34). 창의 컨투어 격자 노드에서 잰 세기의 극값으로
+/// 정하므로 [`ResistState`]의 판정과 같은 표본이다. 도즈에 따라 바뀌지 않고, 도즈 컨트롤의
+/// 범위 밖일 수 있다.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DoseLimit {
+    /// `임계값 ÷ 최댓값`. 도즈가 이보다 크면 창 안의 확산 뒤 세기 최댓값이 임계선을 넘어
+    /// 레지스트가 없어지는 곳이 생긴다. 세기가 양수인 곳이 없으면 무한대다.
+    pub opens_at: f64,
+    /// `임계값 ÷ 최솟값`. 도즈가 이 이하면 창 안의 확산 뒤 세기 최솟값이 임계선 이하가 되어
+    /// 레지스트가 남는 곳이 생긴다. 세기가 0 이하인 곳이 있으면 무한대다.
+    pub remains_at: f64,
+}
+
+impl DoseLimit {
+    /// 창 안 세기의 `(최솟값, 최댓값)`에서.
+    pub(crate) fn of((min, max): (f64, f64)) -> Self {
+        let dose = |intensity: f64| {
+            if intensity > 0.0 {
+                RESIST_THRESHOLD / intensity
+            } else {
+                f64::INFINITY
+            }
+        };
+        Self {
+            opens_at: dose(max),
+            remains_at: dose(min),
+        }
+    }
+}
+
 /// 계산기가 들고 있는 영상에서 한 창을 읽은 결과([`Simulator::resist`](crate::Simulator::resist)).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResistRead {
@@ -94,4 +137,21 @@ pub struct ResistRead {
     pub level: f64,
     /// 영상에 적용한 확산 길이(nm, C-16).
     pub diffusion_nm: f64,
+    /// 이 창에 모양이 생기고 없어지는 도즈.
+    pub limit: DoseLimit,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn limit_is_infinite_where_no_dose_reaches_the_threshold() {
+        let dark = DoseLimit::of((-1.0e-9, 0.0));
+        assert_eq!(dark.opens_at, f64::INFINITY);
+        assert_eq!(dark.remains_at, f64::INFINITY);
+        let lit = DoseLimit::of((0.1, 0.5));
+        assert_eq!(lit.opens_at, RESIST_THRESHOLD / 0.5);
+        assert_eq!(lit.remains_at, RESIST_THRESHOLD / 0.1);
+    }
 }

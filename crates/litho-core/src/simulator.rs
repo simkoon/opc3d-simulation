@@ -3,13 +3,13 @@
 //! see docs/CONVENTIONS.md C-13, C-14, C-16, C-17
 
 use crate::BandLimited;
-use crate::error::{LithoError, Violation};
+use crate::error::{Axis, LithoError, Violation};
 use crate::optics::SourceShape;
 use crate::presets::{
-    Boundary, CutOrientation, ImageSampler, OpticsInput, PresetId, Quality, Scenario, SimOutput,
-    diffusion_of, dose_of, simulate_with_sampler, validate,
+    Boundary, CUT_POINTS, CutOrientation, ImageSampler, OpticsInput, PresetId, Quality, Scenario,
+    SimOutput, diffusion_of, dose_of, simulate_with_sampler, validate,
 };
-use crate::resist::{ResistRead, Window, contour};
+use crate::resist::{DoseLimit, ResistLine, ResistRead, Window, contour};
 
 /// 영상을 정하는 입력: 도즈와 확산 길이를 뺀 시나리오 전부다. 수는 비트로 견주므로, 그 형태가 읽지 않는
 /// 값에 NaN이 남아 있어도 같은 입력으로 안다.
@@ -159,7 +159,7 @@ impl Simulator {
     ///
     /// 고립 패턴의 영상은 타일 안에서만 뜻이 있어 창을 타일 안으로 자른다. 주기 패턴의 창은
     /// 타일 밖이어도 그대로 읽는다. 확산을 씌운 계수는 길이가 바뀌거나 영상을 새로 풀 때만
-    /// 다시 만든다.
+    /// 다시 만든다. 결과의 `limit`은 이 창의 세기 극값에서 정한 도즈다.
     ///
     /// # Errors
     ///
@@ -170,37 +170,122 @@ impl Simulator {
         window: Window,
         max_step_nm: f64,
     ) -> Result<Option<ResistRead>, LithoError> {
-        let Some(held) = self.held.as_mut().filter(|_| !self.rejected) else {
+        if self.image().is_none() {
             return Ok(None);
-        };
+        }
         // 자르기 전에 본다. 뒤집힌 창이나 NaN은 자르면 다른 창이 될 수 있다.
         let window = Window::new(window.x0, window.x1, window.y0, window.y1)?;
+        let Some((held, blurred)) = self.diffused()? else {
+            return Ok(None);
+        };
         let [lx, ly] = held.sampler.tile_nm();
         let window = match held.out.meta.boundary {
             Boundary::Window => clipped(window, lx, ly)?,
             Boundary::Periodic => window,
         };
-        let length = held.diffusion_nm.to_bits();
-        let blurred = match &mut held.blurred {
-            Some((made_for, image)) if *made_for == length => image,
-            stale => {
-                let image = held
-                    .sampler
-                    .band()
-                    .gaussian_blurred(lx, ly, held.diffusion_nm)?;
-                #[cfg(test)]
-                {
-                    self.blurs += 1;
-                }
-                &stale.insert((length, image)).1
-            }
-        };
         let contours = contour::extract(blurred, lx, ly, window, held.level, max_step_nm)?;
+        let contours_range = contours.value_range;
         Ok(Some(ResistRead {
             contours,
             level: held.level,
             diffusion_nm: held.diffusion_nm,
+            limit: DoseLimit::of(contours_range),
         }))
+    }
+
+    /// `along` 방향으로 뻗고 다른 좌표가 `position_nm`인 줄의 `[from_nm, to_nm]`에서, 확산 뒤
+    /// 세기의 표본과 레지스트가 남는 구간(C-16, C-17). 영상이 없거나 마지막 계산이 위반이면
+    /// `Ok(None)`이다.
+    ///
+    /// 주기 패턴의 줄은 타일 밖이어도 그대로 읽는다. 고립 패턴은 [`resist`](Self::resist)의
+    /// 창처럼 범위를 타일 안으로 자르고 [`ResistLine::range_nm`]에 읽은 범위를 담는다.
+    ///
+    /// # Errors
+    ///
+    /// 위치나 범위가 유한하지 않거나 `to_nm <= from_nm`이거나, 고립 패턴의 타일과 겹치지
+    /// 않으면 그 줄을 폭 0인 창으로 적은 [`LithoError::InvalidWindow`]다. 범위가 가장 긴
+    /// 컨투어 격자보다 길면 [`LithoError::GridTooLarge`]다.
+    pub fn resist_line(
+        &mut self,
+        along: Axis,
+        position_nm: f64,
+        from_nm: f64,
+        to_nm: f64,
+    ) -> Result<Option<ResistLine>, LithoError> {
+        if self.image().is_none() {
+            return Ok(None);
+        }
+        let refused = || {
+            let across = (position_nm, position_nm);
+            let ((x0, x1), (y0, y1)) = match along {
+                Axis::Y => (across, (from_nm, to_nm)),
+                _ => ((from_nm, to_nm), across),
+            };
+            LithoError::InvalidWindow { x0, x1, y0, y1 }
+        };
+        if !(position_nm.is_finite() && (to_nm - from_nm).is_finite() && to_nm > from_nm) {
+            return Err(refused());
+        }
+        let Some((held, blurred)) = self.diffused()? else {
+            return Ok(None);
+        };
+        let [lx, ly] = held.sampler.tile_nm();
+        let (mut from, mut to) = (from_nm, to_nm);
+        if held.out.meta.boundary == Boundary::Window {
+            let (length, width) = match along {
+                Axis::Y => (ly, lx),
+                _ => (lx, ly),
+            };
+            from = from.max(-length / 2.0);
+            to = to.min(length / 2.0);
+            if position_nm.abs() > width / 2.0 || to <= from {
+                return Err(refused());
+            }
+        }
+        let line = blurred.folded(lx, ly, along, position_nm);
+        let intervals = contour::intervals(&line, from, to, held.level)?;
+        Ok(Some(ResistLine {
+            blurred: blurred.line(lx, ly, along, position_nm, (from, to), CUT_POINTS),
+            range_nm: [from, to],
+            intervals,
+        }))
+    }
+
+    /// 확산을 씌운 영상의 `(x_nm, y_nm)` 값. 확산 0이면 [`sample`](Self::sample)과 비트까지
+    /// 같고, `None`인 조건도 같다.
+    pub fn sample_blurred(&mut self, x_nm: f64, y_nm: f64) -> Option<f32> {
+        // 길이는 `compute`가 검사한 값이라 흐림은 실패하지 않는다.
+        let (held, blurred) = self.diffused().ok()??;
+        let [lx, ly] = held.sampler.tile_nm();
+        // NaN은 비교가 거짓이라 여기서 걸러진다.
+        (x_nm.abs() <= lx / 2.0 && y_nm.abs() <= ly / 2.0)
+            .then(|| blurred.sample(lx, ly, x_nm, y_nm))
+    }
+
+    /// 마지막 계산의 영상과 거기에 그 확산 길이를 씌운 계수. 영상이 없거나 마지막 계산이
+    /// 위반이면 `None`이다. 계수는 길이가 바뀌거나 영상을 새로 풀 때만 다시 만든다.
+    fn diffused(&mut self) -> Result<Option<(&Held, &BandLimited)>, LithoError> {
+        let Some(held) = self.held.as_mut().filter(|_| !self.rejected) else {
+            return Ok(None);
+        };
+        let length = held.diffusion_nm.to_bits();
+        if held
+            .blurred
+            .as_ref()
+            .is_none_or(|&(made_for, _)| made_for != length)
+        {
+            let [lx, ly] = held.sampler.tile_nm();
+            let image = held
+                .sampler
+                .band()
+                .gaussian_blurred(lx, ly, held.diffusion_nm)?;
+            #[cfg(test)]
+            {
+                self.blurs += 1;
+            }
+            held.blurred = Some((length, image));
+        }
+        Ok(held.blurred.as_ref().map(|(_, image)| (&*held, image)))
     }
 }
 

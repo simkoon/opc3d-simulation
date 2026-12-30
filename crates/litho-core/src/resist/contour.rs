@@ -110,6 +110,62 @@ pub fn extract(
     })
 }
 
+/// 줄 `line` 위의 `[from_nm, to_nm]`에서 레지스트가 남는(값이 `level` 이하인) 구간
+/// `[from, to]`를 앞에서부터 차례로 준다(C-16, C-17).
+///
+/// [`CONTOUR_STEP_NM`] 이하 간격으로 읽어 안팎이 바뀌는 곳을 컨투어와 같은 방법으로 다듬는다.
+/// 범위의 끝에서 이미 안이면 구간이 그 끝에서 시작하거나 끝난다. 간격보다 가는 부분은 빠질 수 있다.
+///
+/// # Errors
+///
+/// 범위가 유한하지 않거나 `to_nm <= from_nm`이면 [`LithoError::InvalidWindow`](폭이 0인 창),
+/// `level`이 유한하지 않으면 도즈의 [`LithoError::NotFinite`], 읽는 점의 수가
+/// [`CONTOUR_MAX_NODES_PER_AXIS`]를 넘으면 [`LithoError::GridTooLarge`]다.
+pub fn intervals(
+    line: &Folded,
+    from_nm: f64,
+    to_nm: f64,
+    level: f64,
+) -> Result<Vec<[f64; 2]>, LithoError> {
+    if !((to_nm - from_nm).is_finite() && to_nm > from_nm) {
+        return Err(LithoError::InvalidWindow {
+            x0: from_nm,
+            x1: to_nm,
+            y0: 0.0,
+            y1: 0.0,
+        });
+    }
+    if !level.is_finite() {
+        return Err(LithoError::NotFinite {
+            field: ParamField::Dose,
+        });
+    }
+    let ts = nodes(from_nm, to_nm, CONTOUR_STEP_NM)?;
+    let mut out = Vec::new();
+    let keep = |out: &mut Vec<[f64; 2]>, a: f64, b: f64| {
+        if b - a > SAME_POINT_NM {
+            out.push([a, b]);
+        }
+    };
+    let mut last = (ts[0], line.value(ts[0]));
+    let mut start = (last.1 <= level).then_some(last.0);
+    for &t in &ts[1..] {
+        let value = line.value(t);
+        if (value <= level) != (last.1 <= level) {
+            let end = crossing(line, (last.0, t), (last.1, value), level);
+            match start.take() {
+                Some(a) => keep(&mut out, a, end),
+                None => start = Some(end),
+            }
+        }
+        last = (t, value);
+    }
+    if let Some(a) = start {
+        keep(&mut out, a, to_nm);
+    }
+    Ok(out)
+}
+
 /// `[from, to]`를 `step` 이하로 등분한 노드. 양 끝은 정확히 `from`과 `to`다.
 fn nodes(from: f64, to: f64, step: f64) -> Result<Vec<f64>, LithoError> {
     let cells = ((to - from) / step).ceil().max(1.0);
