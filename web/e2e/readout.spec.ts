@@ -282,7 +282,8 @@ test("(17) Tab만으로 주요 컨트롤과 두 플롯에 차례로 닿는다", 
 }) => {
   await page.getByTestId("app-title").click();
   const reached: string[] = [];
-  for (let i = 0; i < 30; i++) {
+  // 레지스트의 세 자리가 늘어 aerial 플롯까지의 상한은 35번이다(02.1-UI-SPEC "Accessibility Contract").
+  for (let i = 0; i < 35; i++) {
     await page.keyboard.press("Tab");
     const id = await page.evaluate(
       () =>

@@ -115,7 +115,7 @@ test("(2) 곡선은 513점이고 양 끝이 플롯의 양 끝이다", async ({ p
   expect(Number(points[512].split(",")[0])).toBeCloseTo(100, 6);
 });
 
-test("(3) 도즈는 임계선만 옮기고 통계, 히트맵, 곡선, 상태 칩은 그대로다", async ({
+test("(3) 도즈는 임계선과 컨투어만 옮기고 통계, 히트맵, 곡선, 상태 칩은 그대로다", async ({
   page,
 }) => {
   await expect(page.getByTestId("threshold-explain")).toContainText(
@@ -141,7 +141,7 @@ test("(3) 도즈는 임계선만 옮기고 통계, 히트맵, 곡선, 상태 칩
     ko["status.final"],
   );
   await expect(page.getByTestId("dose-hint")).toHaveText(
-    "도즈는 그래프의 임계선만 옮깁니다.",
+    "도즈는 임계선과 인쇄 컨투어를 옮깁니다.",
   );
 });
 
