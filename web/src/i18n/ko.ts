@@ -30,6 +30,30 @@ export const ko = {
   "camera.reset": "처음 시점",
   "camera.top": "위에서 보기",
   "camera.wheel_hint": "Ctrl(⌘)을 누른 채 휠을 돌리면 확대합니다.",
+  // 축척 사다리, 다음 축척 버튼, 축척 배지(D-31)
+  "ladder.group_aria": "축척",
+  "ladder.machine": "장비",
+  "ladder.mask": "마스크 무늬",
+  "ladder.wafer": "웨이퍼",
+  "ladder.field": "노광 필드",
+  "ladder.pattern": "인쇄 패턴",
+  "next.mask": "마스크 무늬 확대",
+  "next.wafer": "웨이퍼 보기",
+  "next.field": "노광 필드로 확대",
+  "next.pattern": "인쇄 패턴으로 확대",
+  "scale.machine": "장비 · 단위 m",
+  "scale.mask": "마스크 무늬 · 단위 nm (레티클 위)",
+  "scale.wafer": "웨이퍼 · 단위 mm",
+  "scale.field": "노광 필드 · 단위 mm",
+  "scale.pattern": "인쇄 패턴 · 단위 nm (웨이퍼 기준)",
+  "scale.note.machine": "마스크와 웨이퍼의 무늬는 실제보다 크게 그렸습니다.",
+  "scale.note.mask": (p: { m: string }) =>
+    `앞 화면과 축척이 다릅니다. 레티클 위의 치수는 웨이퍼의 ${p.m}배입니다.`,
+  "scale.note.wafer": "앞 화면과 축척이 다릅니다. 노광 필드 배치는 예시입니다.",
+  "scale.note.field":
+    "앞 화면과 축척이 다릅니다. 무늬 자리 표시는 실제보다 큽니다.",
+  "scale.note.pattern": (p: { w: string; h: string }) =>
+    `앞 화면과 축척이 다릅니다. 가로 ${p.w} nm × 세로 ${p.h} nm를 보입니다.`,
   "webgl.unavailable":
     "이 브라우저에서는 WebGL을 쓸 수 없어 2D 분석으로 열었습니다. 그래픽 가속을 켜거나 다른 브라우저에서 열면 3D 장면을 볼 수 있습니다.",
   // 링크 공유

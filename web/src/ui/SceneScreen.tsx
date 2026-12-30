@@ -14,7 +14,10 @@ import { type CameraCommand, sendCamera } from "../state/cameraBus";
 import { flushUrl } from "../state/urlSync";
 import { levelOf, type Station } from "../state/viewState";
 import { useSimStore } from "../store/simStore";
+import { NextLevelButton } from "./NextLevelButton";
 import { focusRing } from "./ParamRow";
+import { ScaleBadge } from "./ScaleBadge";
+import { ScaleLadder } from "./ScaleLadder";
 import { SceneBoundary, SceneError, SceneLoading } from "./SceneFallback";
 import { ViewButtons } from "./ViewButtons";
 import { useWheelHint, WheelHint } from "./WheelHint";
@@ -87,6 +90,7 @@ export function SceneScreen() {
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-2">
+      <ScaleLadder />
       {/* biome-ignore lint/a11y/useSemanticElements: fieldset은 폼 묶음이다. 여기는 그림의 묶음이다. */}
       <div
         ref={box}
@@ -118,8 +122,19 @@ export function SceneScreen() {
               onWheelBlocked={showHint}
             />
             {/* 장면이 올라온 뒤에만 보인다. */}
-            <ViewButtons />
-            <WheelHint state={hint} />
+            <ScaleBadge />
+            {/* 아래 줄. 600px부터는 세 칸이라 가운데(다음 버튼)가 상자의 가운데에 선다. 그보다 좁으면
+                시점 버튼을 뺀 나머지의 가운데에 선다. 어느 폭에서도 겹치지 않는다. */}
+            <div className="pointer-events-none absolute inset-x-2 bottom-2 grid grid-cols-[1fr_auto] items-end gap-2 min-[600px]:grid-cols-[1fr_auto_1fr]">
+              <div className="hidden min-[600px]:block" />
+              <div className="relative flex justify-center">
+                <WheelHint state={hint} />
+                <NextLevelButton
+                  onLast={() => box.current?.focus({ preventScroll: true })}
+                />
+              </div>
+              <ViewButtons />
+            </div>
           </Suspense>
         </SceneBoundary>
         <p id={keysId} className="sr-only">
