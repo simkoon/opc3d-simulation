@@ -1,9 +1,12 @@
 //! Resist validation. see docs/CONVENTIONS.md C-14 (dose and threshold), C-16 (resist
-//! model: diffusion and threshold)
+//! model: diffusion and threshold), C-17 (printed contour)
 //!
 //! * `anchor_*`: where the threshold value comes from.
 //! * `diffusion_*`: the Gaussian diffusion and the two fast readings of the image, on
 //!   images made from formulas (no mask, no imaging).
+//! * `contour_*`: the contour against closed forms (two-beam, three-beam, a
+//!   two-dimensional lattice), against an f64 Fourier sum written here, and the
+//!   orientation and inside rules.
 //!
 //! The default dense L/S 120/60 image is two-beam, `I = a + b·cos(2πx/120)`: only
 //! the 0th and the ±1st orders reach it. A cut at the mean `a` leaves a line of half
@@ -15,12 +18,16 @@
 mod support;
 
 use litho_core::presets::RESIST_THRESHOLD;
+use litho_core::resist::contour::extract;
+use litho_core::resist::{CONTOUR_STEP_NM, Contours, Polygon, ResistState, Window};
 use litho_core::{
-    Axis, BandLimited, LithoError, ParamField, PresetId, Scenario, SimOutput, simulate,
+    Axis, BandLimited, Complex64, LithoError, ParamField, PresetId, Scenario, SimOutput, simulate,
 };
 use std::f64::consts::{PI, TAU};
 use support::summary::{self, Entry};
-use support::tolerances::{CONTOUR_RESIDUAL_ABS, DIFFUSION_ATTENUATION_REL, THRESHOLD_ANCHOR_ABS};
+use support::tolerances::{
+    CONTOUR_ANALYTIC_NM, CONTOUR_RESIDUAL_ABS, DIFFUSION_ATTENUATION_REL, THRESHOLD_ANCHOR_ABS,
+};
 
 const REQ: &str = "RES-01";
 
@@ -228,4 +235,402 @@ fn diffusion_rejects_a_length_that_is_negative_or_not_finite() {
             ..
         }) if value == -1.0
     ));
+}
+
+/// Side of the square tile of the contour images: 16 periods of 120 nm.
+const TILE: f64 = 1920.0;
+
+/// An image made from a formula on a `nx` x `ny` grid of the square tile.
+struct Synthetic {
+    samples: Vec<f32>,
+    nx: usize,
+    ny: usize,
+}
+
+impl Synthetic {
+    fn new(nx: usize, ny: usize, f: impl Fn(f64, f64) -> f64) -> Self {
+        Self {
+            samples: sampled(nx, ny, TILE, TILE, f),
+            nx,
+            ny,
+        }
+    }
+
+    /// The band-limited image diffused by `sigma`.
+    fn band(&self, sigma: f64) -> BandLimited {
+        BandLimited::new(&self.samples, self.nx, self.ny)
+            .gaussian_blurred(TILE, TILE, sigma)
+            .expect("a valid length")
+    }
+
+    fn contours(&self, sigma: f64, window: Window, level: f64) -> Contours {
+        extract(
+            &self.band(sigma),
+            TILE,
+            TILE,
+            window,
+            level,
+            CONTOUR_STEP_NM,
+        )
+        .expect("a valid request")
+    }
+}
+
+/// The diffused band-limited image of a [`Synthetic`] as an f64 Fourier sum of its own: the
+/// samples are transformed at the positions they were taken (C-04), the Nyquist index of an
+/// even side is left out (C-10) and every term is diffused (C-16). Nothing of the engine is
+/// used.
+struct Oracle {
+    /// `(wx, wy, coefficient)` with the angular frequencies in rad/nm.
+    terms: Vec<(f64, f64, Complex64)>,
+}
+
+impl Oracle {
+    fn new(image: &Synthetic, sigma: f64) -> Self {
+        let (nx, ny) = (image.nx, image.ny);
+        let (hx, hy) = (((nx - 1) / 2) as i64, ((ny - 1) / 2) as i64);
+        let position = |i: usize, n: usize| -TILE / 2.0 + (i as f64 + 0.5) * TILE / n as f64;
+        let mut terms = Vec::new();
+        for kx in -hx..=hx {
+            let wx = TAU * kx as f64 / TILE;
+            let columns: Vec<Complex64> = image
+                .samples
+                .chunks_exact(nx)
+                .map(|row| {
+                    row.iter()
+                        .enumerate()
+                        .map(|(ix, &v)| Complex64::from_polar(f64::from(v), -wx * position(ix, nx)))
+                        .sum()
+                })
+                .collect();
+            for ky in -hy..=hy {
+                let wy = TAU * ky as f64 / TILE;
+                let sum: Complex64 = columns
+                    .iter()
+                    .enumerate()
+                    .map(|(iy, c)| c * Complex64::from_polar(1.0, -wy * position(iy, ny)))
+                    .sum();
+                let factor = (-0.5 * sigma * sigma * (wx * wx + wy * wy)).exp();
+                let a = sum * (factor / (nx * ny) as f64);
+                // 4096 terms of at most 1e-11 change nothing at 1e-5.
+                if a.norm() > 1e-11 {
+                    terms.push((wx, wy, a));
+                }
+            }
+        }
+        Self { terms }
+    }
+
+    fn at(&self, [x, y]: [f64; 2]) -> f64 {
+        self.terms
+            .iter()
+            .map(|&(wx, wy, a)| (a * Complex64::from_polar(1.0, wx * x + wy * y)).re)
+            .sum()
+    }
+
+    /// Largest `|I - level|` over every point of every line.
+    fn residual(&self, contours: &Contours, level: f64) -> f64 {
+        contours
+            .lines
+            .iter()
+            .flatten()
+            .map(|&p| (self.at(p) - level).abs())
+            .fold(0.0, f64::max)
+    }
+}
+
+fn square_window(half: f64) -> Window {
+    Window::new(-half, half, -half, half).expect("a valid window")
+}
+
+/// Signed area, positive for a counter-clockwise ring with y up.
+fn area(ring: &[[f64; 2]]) -> f64 {
+    let mut sum = 0.0;
+    for (i, a) in ring.iter().enumerate() {
+        let b = ring[(i + 1) % ring.len()];
+        sum += a[0] * b[1] - b[0] * a[1];
+    }
+    sum / 2.0
+}
+
+/// Even-odd rule.
+fn contains(ring: &[[f64; 2]], p: [f64; 2]) -> bool {
+    let mut inside = false;
+    for (i, a) in ring.iter().enumerate() {
+        let b = ring[(i + 1) % ring.len()];
+        if (a[1] > p[1]) != (b[1] > p[1])
+            && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+        {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
+/// Outer rings are counter-clockwise, holes clockwise and inside their outer ring.
+fn assert_orientation(polygons: &[Polygon]) {
+    for polygon in polygons {
+        assert!(area(&polygon.outer) > 0.0, "an outer ring runs clockwise");
+        for hole in &polygon.holes {
+            assert!(area(hole) < 0.0, "a hole runs counter-clockwise");
+            assert!(
+                contains(&polygon.outer, hole[0]),
+                "a hole is outside its ring"
+            );
+        }
+    }
+}
+
+/// Every x in the window at which `cos(2 pi x / period) = c`, for each `c` in `[-1, 1]`.
+fn crossings(cosines: &[f64], period: f64, window: Window) -> Vec<f64> {
+    let mut xs: Vec<f64> = Vec::new();
+    for &c in cosines {
+        let base = period / TAU * c.acos();
+        for n in -40..=40 {
+            for x in [base, -base] {
+                let x = x + f64::from(n) * period;
+                if x > window.x0 && x < window.x1 {
+                    xs.push(x);
+                }
+            }
+        }
+    }
+    xs.sort_by(f64::total_cmp);
+    xs.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    xs
+}
+
+/// The contour of an image that depends on x only: one straight line per expected x, from
+/// one window edge to the other, with the resist on its left. Returns the largest distance.
+fn straight_edge_error(c: &Contours, expected: &[f64], is_resist: impl Fn(f64) -> bool) -> f64 {
+    assert!(!expected.is_empty(), "the case has no edge");
+    assert_eq!(c.state, ResistState::Patterned);
+    assert_eq!(c.lines.len(), expected.len(), "number of edges");
+    let mut used = vec![false; expected.len()];
+    let mut worst = 0.0f64;
+    for line in &c.lines {
+        let (first, last) = (line[0], line[line.len() - 1]);
+        let distance = |i: usize| (first[0] - expected[i]).abs();
+        let at = (0..expected.len())
+            .min_by(|&i, &j| distance(i).total_cmp(&distance(j)))
+            .expect("an expected edge");
+        assert!(!used[at], "two lines at x = {}", expected[at]);
+        used[at] = true;
+        for p in line {
+            worst = worst.max((p[0] - expected[at]).abs());
+        }
+        let up = last[1] > first[1];
+        let ends = if up {
+            (c.window.y0, c.window.y1)
+        } else {
+            (c.window.y1, c.window.y0)
+        };
+        assert_eq!((first[1], last[1]), ends, "a line stops inside the window");
+        // Walking up, left is towards smaller x.
+        let left = if up { -0.5 } else { 0.5 };
+        assert!(is_resist(expected[at] + left), "resist on the wrong side");
+        assert!(!is_resist(expected[at] - left), "resist on both sides");
+    }
+    worst
+}
+
+/// Two-beam cases `(a, b, period, sigma, dose)`.
+const TWO_BEAM: [(f64, f64, f64, f64, f64); 7] = [
+    (0.3131, 0.25, 120.0, 0.0, 1.0),
+    (0.35, 0.25, 120.0, 0.0, 0.8),
+    (0.35, 0.25, 120.0, 5.0, 1.0),
+    (0.35, 0.25, 120.0, 10.0, 1.25),
+    (0.35, 0.25, 120.0, 20.0, 1.25),
+    (0.30, 0.2, 240.0, 30.0, 1.0),
+    (0.45, 0.3, 160.0, 7.5, 0.75),
+];
+
+/// Three-beam cases `(a0, a1, period, sigma, level)` of `I = |a0 + 2 a1 cos u|^2`. The third
+/// has four edges per period, two slivers of 8.8 nm resist around the dark fringe.
+const THREE_BEAM: [(f64, f64, f64, f64, f64); 5] = [
+    (0.5, 0.3, 120.0, 0.0, RESIST_THRESHOLD),
+    (0.5, 0.3, 120.0, 10.0, RESIST_THRESHOLD),
+    (0.5, 0.3, 120.0, 0.0, 0.005),
+    (0.5, 0.3, 240.0, 15.0, 0.25),
+    (0.4, 0.25, 160.0, 5.0, 0.45),
+];
+
+/// Lattice cases `(sigma, level, polygons, holes)` of `I = 0.35 + 0.15 (cos ux + cos uy)`,
+/// period 120 nm, in the +-600 nm window. Below 0.35 the resist is one island per dark spot,
+/// above it is one piece with a hole per bright spot.
+const LATTICE: [(f64, f64, usize, usize); 5] = [
+    (0.0, 0.25, 100, 0),
+    (8.0, RESIST_THRESHOLD, 100, 0),
+    (0.0, 0.348, 100, 0),
+    (0.0, 0.4, 1, 81),
+    (8.0, 0.352, 1, 81),
+];
+const LATTICE_A: f64 = 0.35;
+const LATTICE_B: f64 = 0.15;
+
+fn two_beam(a: f64, b: f64, period: f64) -> Synthetic {
+    Synthetic::new(64, 4, |x, _| a + b * (TAU * x / period).cos())
+}
+
+fn three_beam(a0: f64, a1: f64, period: f64) -> Synthetic {
+    Synthetic::new(64, 4, |x, _| {
+        (a0 + 2.0 * a1 * (TAU * x / period).cos()).powi(2)
+    })
+}
+
+fn lattice() -> Synthetic {
+    Synthetic::new(64, 64, |x, y| {
+        LATTICE_A + LATTICE_B * ((TAU * x / 120.0).cos() + (TAU * y / 120.0).cos())
+    })
+}
+
+/// `exp(-2 pi^2 sigma^2 k^2 / period^2)`.
+fn gain(sigma: f64, period: f64, k: f64) -> f64 {
+    (-2.0 * (PI * sigma * k / period).powi(2)).exp()
+}
+
+/// Largest error of the two-beam edges against `x = +-(period / 2 pi) acos((t - a) / (b g1))`.
+fn two_beam_error((a, b, period, sigma, dose): (f64, f64, f64, f64, f64)) -> f64 {
+    let level = RESIST_THRESHOLD / dose;
+    let amplitude = b * gain(sigma, period, 1.0);
+    let window = square_window(600.0);
+    let got = two_beam(a, b, period).contours(sigma, window, level);
+    let expected = crossings(&[(level - a) / amplitude], period, window);
+    straight_edge_error(&got, &expected, |x| {
+        a + amplitude * (TAU * x / period).cos() <= level
+    })
+}
+
+#[test]
+fn contour_two_beam_matches_the_closed_form_c17() {
+    let worst = TWO_BEAM.map(two_beam_error).into_iter().fold(0.0, f64::max);
+    assert!(worst <= CONTOUR_ANALYTIC_NM, "{worst:.2e} nm");
+}
+
+/// Largest error of the three-beam edges against the roots of the quadratic in `cos u`.
+fn three_beam_error((a0, a1, period, sigma, level): (f64, f64, f64, f64, f64)) -> f64 {
+    let mean = a0 * a0 + 2.0 * a1 * a1;
+    let first = 4.0 * a0 * a1 * gain(sigma, period, 1.0);
+    let second = 2.0 * a1 * a1 * gain(sigma, period, 2.0);
+    // 2 A2 c^2 + A1 c + (A0 - A2 - t) = 0 with c = cos u.
+    let (p, q, r) = (2.0 * second, first, mean - second - level);
+    let root = (q * q - 4.0 * p * r).sqrt();
+    let cosines: Vec<f64> = [(-q + root) / (2.0 * p), (-q - root) / (2.0 * p)]
+        .into_iter()
+        .filter(|c| c.abs() <= 1.0)
+        .collect();
+    let window = square_window(600.0);
+    let got = three_beam(a0, a1, period).contours(sigma, window, level);
+    let expected = crossings(&cosines, period, window);
+    straight_edge_error(&got, &expected, |x| {
+        let c = (TAU * x / period).cos();
+        mean + first * c + second * (2.0 * c * c - 1.0) <= level
+    })
+}
+
+#[test]
+fn contour_three_beam_matches_the_closed_form_c17() {
+    let worst = THREE_BEAM
+        .map(three_beam_error)
+        .into_iter()
+        .fold(0.0, f64::max);
+    assert!(worst <= CONTOUR_ANALYTIC_NM, "{worst:.2e} nm");
+}
+
+/// Largest `|I - level| / |grad I|` over the lattice contour, in nm.
+fn lattice_error((sigma, level, polygons, holes): (f64, f64, usize, usize)) -> f64 {
+    let got = lattice().contours(sigma, square_window(600.0), level);
+    assert_eq!(got.state, ResistState::Patterned);
+    assert_eq!(got.polygons.len(), polygons, "polygons at {sigma} {level}");
+    let found: usize = got.polygons.iter().map(|p| p.holes.len()).sum();
+    assert_eq!(found, holes, "holes at {sigma} {level}");
+    assert_orientation(&got.polygons);
+    let u = TAU / 120.0;
+    let amplitude = LATTICE_B * gain(sigma, 120.0, 1.0);
+    got.lines
+        .iter()
+        .flatten()
+        .map(|&[x, y]| {
+            let value = LATTICE_A + amplitude * ((u * x).cos() + (u * y).cos());
+            let slope = amplitude * u * (u * x).sin().hypot((u * y).sin());
+            (value - level).abs() / slope
+        })
+        .fold(0.0, f64::max)
+}
+
+#[test]
+fn contour_lattice_points_are_on_the_closed_form_c17() {
+    let worst = LATTICE.map(lattice_error).into_iter().fold(0.0, f64::max);
+    assert!(worst <= CONTOUR_ANALYTIC_NM, "{worst:.2e} nm");
+}
+
+/// `I = 0.35 + 0.15 cos ux cos uy` has its saddle points in the middle of grid cells. Just
+/// above 0.35 the dark squares are joined through the saddles, just below they are apart.
+#[test]
+fn contour_saddle_cells_follow_the_value_at_their_centre() {
+    let image = Synthetic::new(64, 64, |x, y| {
+        0.35 + 0.15 * (TAU * x / 120.0).cos() * (TAU * y / 120.0).cos()
+    });
+    for (level, polygons, holes) in [(0.3505, 1, 181), (0.3495, 220, 0)] {
+        let got = image.contours(0.0, square_window(600.0), level);
+        assert_eq!(got.polygons.len(), polygons, "polygons at {level}");
+        let found: usize = got.polygons.iter().map(|p| p.holes.len()).sum();
+        assert_eq!(found, holes, "holes at {level}");
+        assert_orientation(&got.polygons);
+        let worst = Oracle::new(&image, 0.0).residual(&got, level);
+        assert!(worst <= CONTOUR_RESIDUAL_ABS, "{worst:.2e}");
+    }
+}
+
+/// Largest `|I - level|` of the contour points of every case above, by the f64 sum.
+fn worst_residual() -> f64 {
+    let window = square_window(600.0);
+    let check = |image: Synthetic, sigma: f64, level: f64| {
+        let got = image.contours(sigma, window, level);
+        assert!(!got.lines.is_empty());
+        Oracle::new(&image, sigma).residual(&got, level)
+    };
+    let two = TWO_BEAM.map(|(a, b, period, sigma, dose)| {
+        check(two_beam(a, b, period), sigma, RESIST_THRESHOLD / dose)
+    });
+    let three = THREE_BEAM
+        .map(|(a0, a1, period, sigma, level)| check(three_beam(a0, a1, period), sigma, level));
+    let plane = LATTICE.map(|(sigma, level, ..)| check(lattice(), sigma, level));
+    two.into_iter()
+        .chain(three)
+        .chain(plane)
+        .fold(0.0, f64::max)
+}
+
+#[test]
+fn contour_points_are_at_the_level_by_an_independent_sum_c17() {
+    let worst = worst_residual();
+    assert!(worst <= CONTOUR_RESIDUAL_ABS, "{worst:.2e}");
+}
+
+#[test]
+fn contour_value_equal_to_the_level_is_resist_c16() {
+    // A constant image on a power-of-two grid is exact in every step.
+    let flat = Synthetic::new(8, 8, |_, _| 0.5);
+    let window = square_window(100.0);
+    let at = flat.contours(0.0, window, 0.5);
+    assert_eq!(at.state, ResistState::AllResist);
+    assert_eq!(at.value_range, (0.5, 0.5));
+    let below = flat.contours(0.0, window, 0.5 - 1e-9);
+    assert_eq!(below.state, ResistState::AllRemoved);
+}
+
+#[test]
+fn contour_grid_is_at_most_the_step_and_the_display_pixel_c17() {
+    let image = two_beam(0.35, 0.25, 120.0).band(0.0);
+    let window = Window::new(-100.0, 103.0, -50.0, 50.0).expect("a valid window");
+    for (max_step, want) in [(100.0, CONTOUR_STEP_NM), (4.0, 4.0), (1.0, 1.0)] {
+        let got = extract(&image, TILE, TILE, window, 0.3131, max_step).expect("valid");
+        assert!(
+            got.step_nm <= want + 1e-12 && got.step_nm > 0.9 * want,
+            "step {} for {max_step}",
+            got.step_nm
+        );
+        assert_eq!(got.window, window);
+    }
 }

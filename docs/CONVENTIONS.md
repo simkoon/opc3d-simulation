@@ -136,6 +136,7 @@
 | `THRESHOLD_ANCHOR_ABS` | 1e-4 | 영상 평균 0.313144와 임계값의 차 4.4e-5, `(최대+최소)/2`와 평균의 차 4.0e-9 | D-34: 상수를 소수 4자리로 적어서 생기는 차이(4.4e-5 안팎)를 덮는다. 기본 광학의 밀집 L/S 120/60에서 잰다(`resist_threshold_anchor_*`, C-14). 실측의 약 2.3배이고, 넘으면 넓히지 않는다 |
 | `DIFFUSION_ATTENUATION_REL` | 1e-6 | 최대 1.7e-7(`resist_diffusion_attenuation_rel`) | 확산 뒤 2광속 진폭 대 `b·exp(−2π²σ²/Λ²)`의 상대 차. 계수마다 곱하는 인자를 f32로 내리는 것이 약 6e-8이다(C-16) |
 | `CONTOUR_RESIDUAL_ABS` | 1e-5 | 잰 값은 `resist_contour_residual` | 같은 대역 제한 영상을 다른 방법으로 읽은 값의 차(clear field = 1): 접은 급수와 격자 값 대 `BandLimited::sample`, 컨투어 점 대 독립 f64 푸리에 합. f32 대 f64 상한 1e-5와 같다(C-16, C-17) |
+| `CONTOUR_ANALYTIC_NM` | 1e-3 | 조사 프로토타입의 실측 2e-6 nm | 컨투어 위치 대 해석해(nm): 곧은 에지는 x의 차, 굽은 에지는 `\|I − level\| / \|∇I\|`. 선형 보간만 쓰면 0.05~0.45 nm 틀린다(C-17) |
 
 #### 구적 시험점
 

@@ -117,3 +117,9 @@ pub const DIFFUSION_ATTENUATION_REL: f64 = 1e-6;
 /// `BandLimited::sample` (f32 output, f64 sum), and every contour point against the level
 /// through an independent f64 Fourier sum; C-12, C-16.
 pub const CONTOUR_RESIDUAL_ABS: f64 = 1e-5;
+
+/// Position of a printed contour against its closed form, in nm: the x of a straight edge,
+/// or `|I - level| / |grad I|` on a curved one. The research prototype measured 2e-6 nm
+/// after refining on the grid edges; linear interpolation alone misses by 0.05 to 0.45 nm;
+/// C-12, C-17.
+pub const CONTOUR_ANALYTIC_NM: f64 = 1e-3;
