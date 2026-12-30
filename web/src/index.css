@@ -158,6 +158,14 @@ html {
   color-scheme: dark;
 }
 
+/* 버튼을 빠르게 두 번 눌러도 화면이 확대되지 않는다(시점 버튼 연타). 층이 base라 `touch-pan-y`를 가진
+   부품 라벨은 그 값이 이긴다. */
+@layer base {
+  button {
+    touch-action: manipulation;
+  }
+}
+
 body {
   margin: 0;
   background: var(--color-page);

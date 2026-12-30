@@ -8,9 +8,9 @@ import type { ProcessStep, StepId } from "./processSteps";
 // 배열이 정하고, 값은 마지막으로 그려진 결과에서 읽는다.
 
 // 칸의 위쪽 16px는 광축의 자리이고 글자 두 줄은 그 아래에 붙는다. 좁아서 값이 안 보일 때는 이름이
-// 아래 여백 8px만큼 올라온다.
+// 남은 32px의 가운데에 선다. 폰 폭에서 이름이 두 줄("Aerial image")이 되어도 광축을 넘지 않는다.
 const cellClass =
-  "relative flex h-full w-full min-w-0 flex-col items-center justify-end p-0 text-center max-[900px]:pb-2";
+  "relative flex h-full w-full min-w-0 flex-col items-center justify-end p-0 text-center max-[900px]:justify-center max-[900px]:pt-4";
 const nameClass = "w-full px-1 text-label font-semibold";
 const valueClass = "w-full truncate px-1 text-label text-ink-secondary";
 
