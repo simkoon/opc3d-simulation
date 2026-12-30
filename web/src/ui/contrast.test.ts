@@ -169,7 +169,11 @@ const PHASE_2_1_PAIRS: [string, string, string, number][] = [
   ["3D 막힌 회절 차수", "scene-edge", "scene-body-dim", 3],
   ["3D 안쪽 벽 앞의 빛", "beam", "scene-body-dim", 3],
   ["3D 빛", "beam", "page", 3],
-  ["3D 웨이퍼 원판", "scene-wafer", "page", 3],
+  // 웨이퍼의 면은 어두운 실리콘이라 바탕과 갈리지 않는다(D-42 L3). 둘레의 선이 맞닿는 색과의 대비로
+  // 알아본다(WCAG 1.4.11). 선과 바탕의 짝은 위의 "3D 부품의 모서리선"이다. 선이 실제로 그려지는 것은
+  // parts.test, fields.test와 e2e의 `data-wafer-rim`이 본다.
+  ["3D 웨이퍼의 가장자리 선", "scene-edge", "scene-wafer", 3],
+  ["3D 웨이퍼의 가장자리 선과 척", "scene-edge", "scene-body-dim", 3],
   ["레지스트 윗면", "scene-resist", "scene-substrate", 3],
   ["레지스트 측벽", "scene-resist-side", "scene-substrate", 3],
   ["레지스트 단면", "scene-resist-cut", "scene-substrate", 3],

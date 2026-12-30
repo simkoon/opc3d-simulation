@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { pretendHardwareGpu } from "./renderer";
 
 // 모양 손질(D-42)을 DOM 속성으로 본다. WebGL의 픽셀은 읽지 않는다. 장면 상자(`data-testid="scene"`)의
 // `data-*`와 라벨의 자리만 본다. 헤드리스는 낮은 화질로 시작한다(D-41).
@@ -129,4 +130,46 @@ test("(4) 심선은 두 구간이고 L 형상에서도 여섯 부품을 그린�
   await expect(scene(page)).toHaveAttribute("data-core-runs", "2");
   await open(page, "./?p=l_shape");
   await expect(scene(page)).toHaveAttribute("data-parts", "6");
+});
+
+/** 웨이퍼를 그리는 세 단계를 차례로 열어 모습, 환경, 둘레의 선을 본다. */
+async function expectWafer(page: Page, look: "mirror" | "flat", env: string) {
+  for (const station of ["machine", "wafer", "field"]) {
+    if (station !== "machine") {
+      await page.getByTestId(`ladder-${station}`).click();
+      await at(page, station);
+    }
+    await expect(scene(page), station).toHaveAttribute("data-wafer-look", look);
+    await expect(scene(page), station).toHaveAttribute("data-environment", env);
+    await expect(scene(page), station).toHaveAttribute("data-wafer-rim", "1");
+  }
+}
+
+test("(5) high에서 세 단계의 웨이퍼는 환경을 비추고 둘레의 선이 있다", async ({
+  page,
+}) => {
+  await pretendHardwareGpu(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+  await expect(scene(page)).toHaveAttribute("data-tier", "high");
+  await expectWafer(page, "mirror", "1");
+});
+
+test("(6) low에서 세 단계의 웨이퍼는 평면 색이고 둘레의 선이 있다. 다른 단계에는 없다", async ({
+  page,
+}) => {
+  await open(page);
+  await expect(scene(page)).toHaveAttribute("data-tier", "low");
+  await expectWafer(page, "flat", "0");
+  for (const level of ["mask", "pattern"]) {
+    await page.getByTestId(`ladder-${level}`).click();
+    await at(page, level);
+    await expect(scene(page), level).not.toHaveAttribute("data-wafer-rim");
+    await expect(scene(page), level).not.toHaveAttribute("data-wafer-look");
+  }
+});
+
+test("(7) 웨이퍼 단계의 노광 필드 수는 그대로다", async ({ page }) => {
+  await open(page, "./?at=wafer");
+  await expect(scene(page)).toHaveAttribute("data-fields", "63");
 });

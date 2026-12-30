@@ -153,6 +153,30 @@ describe("buildParts", () => {
     expect(faces("hood", "water").length).toBeGreaterThan(0);
   });
 
+  // 어두운 웨이퍼를 알아보게 하는 것은 둘레의 선이다(D-42 L3). 장비 단계에서는 `stage`의 모서리선이다.
+  it.each([64, 32])(
+    "분할 수 %i에서 stage의 모서리선이 웨이퍼 윗면의 둘레를 한 바퀴 덮는다",
+    (segments) => {
+      const stage = buildParts(segments).parts.find((p) => p.id === "stage");
+      if (!stage) throw new Error("부품 stage가 없다");
+      const position = stage.edges.getAttribute("position");
+      const angles: number[] = [];
+      for (let i = 0; i < position.count; i += 1) {
+        const v = new Vector3().fromBufferAttribute(position, i);
+        if (Math.abs(v.y - HEIGHTS.wafer) > 1e-4) continue;
+        const radius = Math.hypot(v.x, v.z);
+        if (Math.abs(radius - WAFER_DIAMETER_MM / 2000) > 0.0005) continue;
+        angles.push((Math.atan2(v.z, v.x) * 180) / Math.PI);
+      }
+      expect(angles.length).toBeGreaterThan(0);
+      angles.sort((a, b) => a - b);
+      const gaps = angles.map((a, i) =>
+        i === 0 ? a + 360 - (angles.at(-1) ?? a) : a - angles[i - 1],
+      );
+      expect(Math.max(...gaps)).toBeLessThanOrEqual(10);
+    },
+  );
+
   it("무늬 자리가 레티클 판과 웨이퍼 원판의 윗면 위에 있다", () => {
     for (const [rect, sideMm, plate] of [
       [reticlePatternRect, RETICLE_PATTERN_SIDE_MM, faces("reticle", "glass")],

@@ -8,6 +8,7 @@ import {
   NOT_COMPUTED_OPACITY,
   readSceneColors,
   SCENE_COLOR_NAMES,
+  WAFER_LOOK,
   WATER_OPACITY,
 } from "./tokens";
 
@@ -22,7 +23,7 @@ const SCENE_TOKENS: Record<string, string> = {
   "scene-edge": "#97a4ba",
   "scene-glass": "#a9cbe0",
   "scene-water": "#4fa8c4",
-  "scene-wafer": "#7c869a",
+  "scene-wafer": "#161c26",
   "scene-substrate": "#2a313d",
   "scene-resist": "#d99a6b",
   "scene-resist-side": "#b07a54",
@@ -84,5 +85,13 @@ describe("장면 토큰", () => {
       CONE_OPACITY,
       NOT_COMPUTED_OPACITY,
     ]).toEqual([0.28, 0.45, 0.18, 0.4]);
+  });
+
+  it("웨이퍼는 high에서 거울 같은 금속이고 low에서 비금속의 평면이다", () => {
+    // 환경 반사가 없는 금속은 검게 죽는다(D-42 L3).
+    expect(WAFER_LOOK.high.metalness).toBe(1);
+    expect(WAFER_LOOK.high.roughness).toBeLessThanOrEqual(0.15);
+    expect(WAFER_LOOK.low.metalness).toBe(0);
+    expect(WAFER_LOOK.low.roughness).toBeGreaterThanOrEqual(0.5);
   });
 });
