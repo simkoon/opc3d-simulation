@@ -108,6 +108,32 @@ describe("정거장 자세", () => {
     expect(stationPose("lens", ROI, 0.8)).toEqual(stationPose("lens", ROI));
   });
 
+  it("렌즈 정거장은 퓨필 면을 내려다본다", () => {
+    const pose = stationPose("lens", ROI);
+    expect(pose.azimuthDeg).toBe(-15);
+    expect(pose.lookDownDeg).toBe(34);
+    expect(pose.distance).toBe(1.4);
+    // 좁거나 정사각인 상자에서는 렌즈의 중심을 본다.
+    for (const aspect of [0.5, 358 / 405, 1]) {
+      expect(stationPose("lens", ROI, aspect).target).toEqual(
+        PARTS.lens.center,
+      );
+    }
+    // 가로로 넓으면 캐비닛을 밀어내려고 대상점만 오른쪽으로 옮긴다.
+    const [x, y, z] = PARTS.lens.center;
+    const wide = stationPose("lens", ROI, 912 / 544);
+    expect(wide.target[0]).toBeCloseTo(x + 0.22 * (912 / 544 - 1), 12);
+    expect(wide.target.slice(1)).toEqual([y, z]);
+    for (const aspect of [2, 3, 10]) {
+      expect(stationPose("lens", ROI, aspect).target[0]).toBeCloseTo(
+        x + 0.22,
+        12,
+      );
+    }
+    // 부품의 치수를 바꾸지 않는다.
+    expect(PARTS.lens.center[0]).toBe(x);
+  });
+
   it("부품 정거장은 그 부품의 중심을 더 가까이에서 본다", () => {
     const overview = stationPose("overview", ROI);
     const parts = {

@@ -1,6 +1,7 @@
 // 카메라의 제한, 정거장 자세, delta 자르기. 순수 함수와 숫자만 있고 three를 가져오지 않는다.
 // 근거는 02.1-UI-SPEC "Camera and Input"(방위각 ±75도, 내려다보는 각 5~88도, 거리 0.5~1.6배, 800ms
-// 안에 끝나는 이동)과 02.1-RESEARCH B3(demand 루프에서 쉬던 시간이 delta로 들어온다)이다.
+// 안에 끝나는 이동)과 02.1-RESEARCH B3(demand 루프에서 쉬던 시간이 delta로 들어온다)이다. 렌즈
+// 정거장의 자세는 D-42 L8(퓨필의 광원 모양이 읽혀야 한다)이 근거이고 구도는 `composition.test.ts`가 잰다.
 //
 // 좌표는 지금 장면의 것이다. 장면마다 단위가 다르므로(`LEVEL_VIEW`) 두 장면의 좌표를 섞거나 보간하지
 // 않는다(D-31).
@@ -130,14 +131,34 @@ function flatPose(lookDownDeg: number, distance: number): Pose {
 /** 장비 전체가 가로로 다 드는 가장 좁은 화면 비(가로 / 세로). 이보다 좁으면 그 비만큼 물러선다. */
 const OVERVIEW_ASPECT = 1;
 
+/**
+ * 렌즈 정거장에서 대상점을 오른쪽으로 옮기는 거리의 위 끝(m). 상자가 가로로 넓을 때만 옮긴다. 시선을
+ * 올리면 왼쪽 레이저 캐비닛의 윗면이 드러나 화면에서 차지하는 몫이 커지는데, 대상점을 옮기면 캐비닛이
+ * 상자 밖으로 밀린다. 912 x 544에서 약 0.15다. 비가 1 이하인 좁은 상자에서는 옮기지 않아 렌즈가 가운데에
+ * 남는다.
+ */
+const LENS_PAN_M = 0.22;
+
+/**
+ * 렌즈 정거장은 퓨필 단계가 서는 곳이다. 시선이 낮으면 수평인 퓨필 면이 눌려 광원의 모양이 읽히지
+ * 않으므로 34도로 내려다본다(D-42 L8).
+ */
+function lensPose(aspect: number): Pose {
+  const pose = partPose("lens", -15, 34, 1.4);
+  pose.target[0] +=
+    LENS_PAN_M * Math.min(1, Math.max(0, aspect - OVERVIEW_ASPECT));
+  return pose;
+}
+
 /** 납작한 단계의 창이 가로로 다 드는 거리. 가로가 세로보다 좁은 상자에서는 그 비만큼 물러선다. */
 function narrowFit(window: WindowNm, unitNm: number, aspect: number): number {
   return fitDistance(window, unitNm) * Math.max(1, 1 / aspect);
 }
 
 /**
- * 정거장의 기본 자세. `window`는 `mask`와 `pattern`의 거리만 정하고, `aspect`(장면 상자의 가로 /
- * 세로)는 좁은 화면에서 `overview`, `mask`, `pattern`의 거리만 늘린다.
+ * 정거장의 기본 자세. `window`는 `mask`와 `pattern`의 거리만 정한다. `aspect`(장면 상자의 가로 /
+ * 세로)는 좁은 화면에서 `overview`, `mask`, `pattern`의 거리를 늘리고, 가로로 넓은 화면에서 `lens`의
+ * 대상점을 오른쪽으로 옮긴다.
  */
 export function stationPose(
   at: Station,
@@ -160,7 +181,7 @@ export function stationPose(
     case "reticle":
       return partPose("reticle", -20, 32, 1.5);
     case "lens":
-      return partPose("lens", -15, 14, 1.4);
+      return lensPose(aspect);
     case "hood":
       return partPose("hood", -20, 14, 0.8);
     case "stage":
