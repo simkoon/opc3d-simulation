@@ -1,4 +1,8 @@
+import { readFileSync } from "node:fs";
+import { basename, dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
+import { ko } from "../src/i18n/ko";
 import { openAnalysis } from "./open";
 import { blockWebGL } from "./webgl";
 
@@ -134,4 +138,83 @@ test("(4) WebGL이 없어도 2D 히트맵은 그려진다", async ({ page }) => 
     return seen.size;
   });
   expect(distinctColors).toBeGreaterThanOrEqual(2);
+});
+
+test("(5) WebGL이 없으면 2D 분석으로 열고 알리며 3D 코드를 받지 않는다", async ({
+  page,
+}) => {
+  const scripts: string[] = [];
+  page.on("response", (response) => {
+    const { pathname } = new URL(response.url());
+    if (pathname.endsWith(".js")) scripts.push(pathname);
+  });
+  await blockWebGL(page);
+  await page.goto("./");
+
+  await expect(page.getByTestId("plot-aerial")).toBeVisible();
+  await expect(page.getByTestId("scene")).toHaveCount(0);
+  await expect(page.getByTestId("webgl-notice")).toContainText(
+    ko["webgl.unavailable"],
+  );
+  // 주소를 다 쓴 뒤에도 screen은 그대로다.
+  await expect
+    .poll(() => new URL(page.url()).searchParams.get("p"))
+    .toBe("dense_ls");
+  expect(new URL(page.url()).searchParams.has("screen")).toBe(false);
+
+  const scene = page.getByTestId("screen-3d");
+  await expect(scene).toHaveAttribute("aria-disabled", "true");
+  await scene.hover();
+  await expect(page.getByRole("tooltip")).toHaveText(
+    ko["screen.scene_disabled"],
+  );
+  await scene.click({ force: true });
+  await expect(page.getByTestId("plot-aerial")).toBeVisible();
+  await expect(page.getByTestId("scene")).toHaveCount(0);
+  await expect(page.getByTestId("screen-2d")).toHaveAttribute(
+    "data-state",
+    "on",
+  );
+
+  const assets = resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    "../dist/assets",
+  );
+  expect(scripts.length).toBeGreaterThan(0);
+  for (const path of scripts) {
+    const code = readFileSync(resolve(assets, basename(path)));
+    expect(code.includes("isWebGLRenderer"), path).toBe(false);
+  }
+});
+
+test("(6) 3D 화면도 CSP 위반과 바깥 origin 요청이 없다", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __violations: string[] };
+    w.__violations = [];
+    window.addEventListener("securitypolicyviolation", (event) => {
+      w.__violations.push(`${event.violatedDirective} ${event.blockedURI}`);
+    });
+  });
+  const origins: string[] = [];
+  page.on("request", (request) => {
+    origins.push(new URL(request.url()).origin);
+  });
+
+  await page.goto("./");
+  await expect(page.getByTestId("scene")).toHaveAttribute(
+    "data-camera",
+    "idle",
+  );
+  await expect(page.getByTestId("rail-aerial")).toContainText(/\d\.\d{4}/);
+  await expect(
+    page.locator('meta[http-equiv="Content-Security-Policy"]'),
+  ).toHaveCount(1);
+
+  const violations = await page.evaluate(
+    () => (window as unknown as { __violations: string[] }).__violations,
+  );
+  expect(violations).toEqual([]);
+  const own = new URL(page.url()).origin;
+  expect(origins.length).toBeGreaterThan(0);
+  expect(origins.filter((origin) => origin !== own)).toEqual([]);
 });
