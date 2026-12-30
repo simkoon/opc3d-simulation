@@ -61,6 +61,38 @@ export interface CutData {
   values: Float32Array;
 }
 
+/** 창 안의 결과가 어떤 종류인지. 코어의 ResistState와 같은 이름이다. */
+export type ResistState = "patterned" | "all_resist" | "all_removed";
+
+/**
+ * 워커가 붙이는 한 창의 레지스트(C-16, C-17). 좌표는 타일 중심 기준 웨이퍼 nm이고 점 배열은
+ * `[x, y, x, y, …]`다. 오프셋 배열은 선(고리)마다 시작 점 번호이고 끝에 전체 점 수가 온다.
+ */
+export interface ResistResult {
+  state: ResistState;
+  /** 읽은 창 [x0, x1, y0, y1]. 고립 패턴은 타일 안으로 잘린다. */
+  windowNm: [number, number, number, number];
+  stepNm: number;
+  /** 컨투어의 임계선(임계값 ÷ 도즈). */
+  level: number;
+  diffusionNm: number;
+  /** 도즈가 이보다 크면 창 안에 열리는 곳이 생긴다. 무한대일 수 있다. */
+  opensAt: number;
+  /** 도즈가 이 이하면 창 안에 레지스트가 남는 곳이 생긴다. 무한대일 수 있다. */
+  remainsAt: number;
+  /** 인쇄 경계만 담은 선. 닫힌 선은 첫 점을 끝에 되풀이한다. */
+  linePoints: Float32Array;
+  lineOffsets: Uint32Array;
+  /** 창으로 잘라 닫은 레지스트 영역의 고리. 첫 점을 되풀이하지 않는다. */
+  polygonPoints: Float32Array;
+  ringOffsets: Uint32Array;
+  /** 폴리곤마다 첫 고리 번호(끝에 전체 고리 수). 첫 고리가 바깥, 나머지가 구멍이다. */
+  polygonRings: Uint32Array;
+  /** 타깃 레이아웃의 윤곽. 닫힌 선은 첫 점을 끝에 되풀이한다. */
+  targetPoints: Float32Array;
+  targetOffsets: Uint32Array;
+}
+
 /** 조명 형태 하나와 그 형태의 컨트롤. 목록에 없는 값은 계산과 검증에 들어가지 않는다. */
 export interface ShapeInfo {
   id: SourceShape;
@@ -224,6 +256,8 @@ export type ComputeResult =
       pupil?: PupilData;
       /** 워커가 붙이는 컷라인 표본. 코어의 compute 결과에는 없다. */
       cut?: CutData;
+      /** 워커가 표시 영역의 창으로 읽어 붙이는 컨투어. 코어의 compute 결과에는 없다. */
+      resist?: ResistResult;
     }
   | { ok: false; violations: Violation[] };
 

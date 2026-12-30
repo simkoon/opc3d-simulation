@@ -1,9 +1,11 @@
 //! `litho-core`를 브라우저 워커에 노출하는 wasm-bindgen 바인딩.
 
-use js_sys::{Array, Float32Array, Object, Reflect};
+use js_sys::{Array, Float32Array, Object, Reflect, Uint32Array};
 use litho_core::{
-    CutOrientation, PupilContent, PupilData, Quality, Scenario, Simulator,
+    Axis, CutOrientation, LithoError, PupilContent, PupilData, Quality, Scenario, Simulator,
     optics_catalog as core_optics, preset_catalog as core_catalog,
+    resist::{ResistRead, Window},
+    resist_catalog as core_resist,
 };
 use serde::Serialize;
 use serde_wasm_bindgen::Serializer;
@@ -181,4 +183,151 @@ pub fn preset_catalog() -> Result<JsValue, JsValue> {
 #[wasm_bindgen]
 pub fn optics_catalog() -> Result<JsValue, JsValue> {
     Ok(core_optics().serialize(&serializer())?)
+}
+
+/// 코어의 오류를 JS 예외로 옮긴다. 창과 간격은 화면의 입력이 아니라 워커가 만드는 값이라
+/// 위반 목록이 아니라 예외다.
+fn thrown(error: LithoError) -> JsValue {
+    js_sys::Error::new(&error.to_string()).into()
+}
+
+/// 꺾은선 여럿을 `[x, y, x, y, …]`의 `Float32Array` 하나와 시작 점 번호의 `Uint32Array`로
+/// 옮긴다. 번호의 단위는 점이고 끝에 전체 점 수를 더한다.
+fn flattened<'a>(paths: impl Iterator<Item = &'a Vec<[f64; 2]>>) -> (Float32Array, Uint32Array) {
+    let mut points: Vec<f32> = Vec::new();
+    let mut offsets: Vec<u32> = vec![0];
+    for path in paths {
+        points.extend(path.iter().flat_map(|&[x, y]| [x as f32, y as f32]));
+        offsets.push((points.len() / 2) as u32);
+    }
+    (
+        Float32Array::from(points.as_slice()),
+        Uint32Array::from(offsets.as_slice()),
+    )
+}
+
+fn resist_value(read: &ResistRead) -> Result<JsValue, JsValue> {
+    let contours = &read.contours;
+    let value = Object::new();
+    set(&value, "state", &contours.state.serialize(&serializer())?)?;
+    let w = contours.window;
+    let window: Array = [w.x0, w.x1, w.y0, w.y1]
+        .into_iter()
+        .map(JsValue::from_f64)
+        .collect();
+    set(&value, "window_nm", &window)?;
+    // 숫자는 직접 넣는다. 한계 도즈는 무한대일 수 있다.
+    for (key, number) in [
+        ("step_nm", contours.step_nm),
+        ("level", read.level),
+        ("diffusion_nm", read.diffusion_nm),
+        ("opens_at", read.limit.opens_at),
+        ("remains_at", read.limit.remains_at),
+    ] {
+        set(&value, key, &number.into())?;
+    }
+    let (points, offsets) = flattened(contours.lines.iter());
+    set(&value, "line_points", &points)?;
+    set(&value, "line_offsets", &offsets)?;
+    let (points, offsets) = flattened(
+        contours
+            .polygons
+            .iter()
+            .flat_map(|p| std::iter::once(&p.outer).chain(&p.holes)),
+    );
+    set(&value, "polygon_points", &points)?;
+    set(&value, "ring_offsets", &offsets)?;
+    let mut rings = vec![0u32];
+    for polygon in &contours.polygons {
+        rings.push(rings[rings.len() - 1] + 1 + polygon.holes.len() as u32);
+    }
+    set(
+        &value,
+        "polygon_rings",
+        &Uint32Array::from(rings.as_slice()),
+    )?;
+    let (points, offsets) = flattened(read.target.iter());
+    set(&value, "target_points", &points)?;
+    set(&value, "target_offsets", &offsets)?;
+    Ok(value.into())
+}
+
+/// 마지막으로 계산한 영상에서 창 `[x0, x1] × [y0, y1]`(웨이퍼 nm)의 인쇄 컨투어와 타깃 윤곽을
+/// 읽는다(C-16, C-17). `max_step_nm`은 격자 간격의 상한이고 코어가 4 nm와 견줘 작은 쪽을 쓴다.
+///
+/// 영상이 없거나 마지막 계산이 위반이면 `null`이다. 있으면
+/// `{ state, window_nm, step_nm, level, diffusion_nm, opens_at, remains_at, line_points,
+/// line_offsets, polygon_points, ring_offsets, polygon_rings, target_points, target_offsets }`다.
+/// `polygon_rings`는 폴리곤마다 첫 고리 번호이고 그 고리가 바깥, 나머지가 구멍이다. 잘못된 창과
+/// 간격은 JS 예외다.
+#[wasm_bindgen]
+pub fn resist(
+    x0_nm: f64,
+    x1_nm: f64,
+    y0_nm: f64,
+    y1_nm: f64,
+    max_step_nm: f64,
+) -> Result<JsValue, JsValue> {
+    let window = Window {
+        x0: x0_nm,
+        x1: x1_nm,
+        y0: y0_nm,
+        y1: y1_nm,
+    };
+    match SIMULATOR.with_borrow_mut(|sim| sim.resist(window, max_step_nm)) {
+        Ok(Some(read)) => resist_value(&read),
+        Ok(None) => Ok(JsValue::NULL),
+        Err(error) => Err(thrown(error)),
+    }
+}
+
+/// [`cutline`]과 같은 줄에서 확산 뒤 표본과 레지스트가 남는 구간을 읽는다.
+///
+/// 영상이 없거나 마지막 계산이 위반이면 `null`이다. 있으면 `{ blurred, intervals }`이고
+/// `intervals`는 구간마다 `from, to`(nm) 두 수다. 고립 패턴은 범위를 타일 안으로 자른다. 타일 밖의
+/// 줄과 모르는 방향은 JS 예외다.
+#[wasm_bindgen]
+pub fn resist_cutline(
+    orientation: JsValue,
+    position_nm: f64,
+    from_nm: f64,
+    to_nm: f64,
+) -> Result<JsValue, JsValue> {
+    let along = match serde_wasm_bindgen::from_value(orientation)? {
+        CutOrientation::Horizontal => Axis::X,
+        CutOrientation::Vertical => Axis::Y,
+    };
+    let read = SIMULATOR.with_borrow_mut(|sim| sim.resist_line(along, position_nm, from_nm, to_nm));
+    let Some(line) = read.map_err(thrown)? else {
+        return Ok(JsValue::NULL);
+    };
+    let intervals: Vec<f32> = line
+        .intervals
+        .iter()
+        .flat_map(|&[from, to]| [from as f32, to as f32])
+        .collect();
+    let value = Object::new();
+    set(
+        &value,
+        "blurred",
+        &Float32Array::from(line.blurred.as_slice()),
+    )?;
+    set(
+        &value,
+        "intervals",
+        &Float32Array::from(intervals.as_slice()),
+    )?;
+    Ok(value.into())
+}
+
+/// 확산을 씌운 영상의 `(x_nm, y_nm)` 값. `undefined`인 조건은 [`sample_aerial`]과 같다.
+#[wasm_bindgen]
+pub fn sample_resist(x_nm: f64, y_nm: f64) -> Option<f32> {
+    SIMULATOR.with_borrow_mut(|sim| sim.sample_blurred(x_nm, y_nm))
+}
+
+/// 레지스트 카탈로그: `{ controls, thickness_nm }`. 컨트롤의 모양은 [`preset_catalog`]와 같다.
+#[wasm_bindgen]
+pub fn resist_catalog() -> Result<JsValue, JsValue> {
+    Ok(core_resist().serialize(&serializer())?)
 }
