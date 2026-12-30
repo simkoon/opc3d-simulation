@@ -1,6 +1,6 @@
 import { Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { LAYER, UNIT_NM, waferToScene } from "./coords";
+import { fitRect, LAYER, UNIT_NM, waferToScene } from "./coords";
 
 // 웨이퍼 좌표를 장면 좌표로 옮기는 규칙(SCN-02). 2D의 위쪽(+y)이 3D의 뒤쪽(-z)이다.
 
@@ -31,5 +31,24 @@ describe("층의 높이", () => {
 
   it("장면 단위 1은 패턴과 마스크에서 100 nm다", () => {
     expect(UNIT_NM).toEqual({ pattern: 100, mask: 100 });
+  });
+});
+
+describe("fitRect", () => {
+  it("정사각 창은 한 변을 채운다", () => {
+    expect(fitRect(720, 720, 0.21)).toEqual({
+      width: 0.21,
+      height: 0.21,
+      scale: 0.21 / 720,
+    });
+  });
+
+  it("가로세로 비를 지킨다", () => {
+    const wide = fitRect(1200, 600, 3);
+    expect(wide.width).toBeCloseTo(3);
+    expect(wide.height).toBeCloseTo(1.5);
+    const tall = fitRect(600, 1200, 3);
+    expect(tall.width).toBeCloseTo(1.5);
+    expect(tall.height).toBeCloseTo(3);
   });
 });

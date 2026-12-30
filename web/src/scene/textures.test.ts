@@ -1,5 +1,6 @@
 import {
   LinearFilter,
+  MeshBasicMaterial,
   PlaneGeometry,
   RGBAFormat,
   SRGBColorSpace,
@@ -16,6 +17,7 @@ import {
   makeDataTexture,
   maskBytes,
   roiTransform,
+  unlitMaterial,
 } from "./textures";
 
 // 3D의 데이터 텍스처는 2D와 같은 LUT, 같은 색 범위, 같은 방향이다(SCN-02, D-02).
@@ -172,5 +174,30 @@ describe("방향", () => {
     const [x, z] = planePoint(view.cx, view.cy, 400, 100, mesh);
     expect(x).toBeCloseTo(sceneX, 6);
     expect(z).toBeCloseTo(sceneZ, 6);
+  });
+});
+
+describe("unlitMaterial", () => {
+  it("조명 없는 재질이고 toneMapped를 끄며 그 텍스처를 map으로 쓴다", () => {
+    const texture = makeDataTexture(new Uint8Array(4), 1, 1);
+    const material = unlitMaterial(texture);
+    expect(material).toBeInstanceOf(MeshBasicMaterial);
+    expect(material.map).toBe(texture);
+    expect(material.toneMapped).toBe(false);
+    expect(texture.colorSpace).toBe(SRGBColorSpace);
+    expect(texture.flipY).toBe(false);
+  });
+});
+
+describe("텍스처의 0행", () => {
+  it("배열의 0행(-y)이 바이트의 맨 앞에 있다. 행을 뒤집지 않는다", () => {
+    const values = new Float32Array(16);
+    values.fill(AERIAL_DISPLAY_MAX, 0, 4);
+    const texture = makeDataTexture(aerialBytes(values, 4, 4), 4, 4);
+    const data = texture.image.data as Uint8Array;
+    for (let i = 0; i < 4; i++) {
+      expect(texel(data, i)).toEqual(texel(aerialLut, 255));
+    }
+    expect(texel(data, 4)).toEqual(texel(aerialLut, 0));
   });
 });
