@@ -118,8 +118,8 @@ export function Section({
 
   if (!shown || !base) return null;
   const { cx, cy } = computeView("roi", meta);
+  // `transparent`를 바꾸면 재질을 새로 만든다. `key`는 펼치는 객체에 넣지 않고 JSX에 직접 준다.
   const material = {
-    key: String(dimmed),
     transparent: dimmed,
     opacity: dimmed ? NOT_COMPUTED_OPACITY : 1,
     toneMapped: false,
@@ -129,12 +129,20 @@ export function Section({
     // 코어의 좌표는 웨이퍼의 것이라 창의 중심만큼 옮긴다.
     <group position={[-cx / UNIT, 0, cy / UNIT]}>
       <mesh geometry={base}>
-        <meshBasicMaterial {...material} color={colors["scene-substrate"]} />
+        <meshBasicMaterial
+          key={String(dimmed)}
+          {...material}
+          color={colors["scene-substrate"]}
+        />
       </mesh>
       <Hairlines segments={shown.border} color={colors["scene-edge"]} />
       {solid && (
         <mesh geometry={solid}>
-          <meshBasicMaterial {...material} color={colors["scene-resist-cut"]} />
+          <meshBasicMaterial
+            key={String(dimmed)}
+            {...material}
+            color={colors["scene-resist-cut"]}
+          />
         </mesh>
       )}
     </group>

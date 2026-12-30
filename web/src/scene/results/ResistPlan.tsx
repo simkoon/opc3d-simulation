@@ -33,9 +33,8 @@ export function ResistPlan({
   }, [resist, meta, side]);
   useEffect(() => () => remains?.dispose(), [remains]);
 
-  // `transparent`를 바꾸면 재질을 새로 만든다(key).
+  // `transparent`를 바꾸면 재질을 새로 만든다. `key`는 펼치는 객체에 넣지 않고 JSX에 직접 준다.
   const fade = {
-    key: String(dimmed),
     transparent: dimmed,
     opacity: dimmed ? NOT_COMPUTED_OPACITY : 1,
     toneMapped: false,
@@ -45,7 +44,11 @@ export function ResistPlan({
     <group>
       <mesh rotation-x={-Math.PI / 2}>
         <planeGeometry args={[side, side]} />
-        <meshBasicMaterial {...fade} color={colors["scene-substrate"]} />
+        <meshBasicMaterial
+          key={String(dimmed)}
+          {...fade}
+          color={colors["scene-substrate"]}
+        />
       </mesh>
       {remains && (
         <mesh
@@ -53,7 +56,11 @@ export function ResistPlan({
           position-y={LAYER_STEP / UNIT_NM.pattern}
           rotation-x={-Math.PI / 2}
         >
-          <meshBasicMaterial {...fade} color={colors["scene-resist"]} />
+          <meshBasicMaterial
+            key={String(dimmed)}
+            {...fade}
+            color={colors["scene-resist"]}
+          />
         </mesh>
       )}
     </group>
