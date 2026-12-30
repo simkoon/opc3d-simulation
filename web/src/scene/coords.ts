@@ -1,0 +1,21 @@
+// 웨이퍼 좌표를 장면 좌표로 옮기는 규칙은 여기 하나다(SCN-02).
+//
+// 평면과 Shape는 XY에 만들고(x → x, y → y) 메시를 x축으로 -90도 돌린다. 돌린 결과가
+// `waferToScene`의 식이다. 2D 화면의 위쪽(+y)이 3D의 뒤쪽(-z)이 되고, 높이는 +y다.
+// 그래서 위에서 내려다본 3D는 2D와 같은 그림이고 거울이 아니다.
+
+/** 웨이퍼 (x, y)와 그 위의 높이 h(모두 nm)를 장면 좌표로. 장면 단위 1은 `unitNm`이다. */
+export function waferToScene(
+  xNm: number,
+  yNm: number,
+  hNm: number,
+  unitNm: number,
+): [number, number, number] {
+  return [xNm / unitNm, hNm / unitNm, -yNm / unitNm];
+}
+
+/** 겹쳐 그리는 층의 높이 오프셋(nm). 위에 있는 것이 아래를 가린다. */
+export const LAYER = { map: 0, target: 1, contour: 2 } as const;
+
+/** 축척마다 장면 단위 1에 해당하는 길이(nm). 마스크 좌표는 4배다. */
+export const UNIT_NM = { pattern: 100, mask: 100 } as const;
