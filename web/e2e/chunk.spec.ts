@@ -113,7 +113,17 @@ test("(3) 3D 코드를 기다리는 동안 자리 표시가 보이고 배치가 
   await expect(page.getByTestId("scene-loading")).toBeVisible();
   // 위의 단계 띠 값이 다 온 뒤에 잰다.
   await expect(page.getByTestId("rail-aerial")).toContainText(/\d\.\d{4}/);
-  const before = await page.getByTestId("scene").boundingBox();
+  // 장면 상자의 자리와, 장면 상자 + 주석의 높이. 장면이 온 뒤에 화질의 한 줄이 주석에 더해진다. 글꼴이
+  // 넓으면 그 때문에 주석이 한 줄 길어지고 장면 상자가 그만큼 준다(D-44). 기준 글꼴에서는 주석이 그대로라
+  // 합이 같으면 장면 상자의 높이도 같다.
+  const place = async () => {
+    const frame = await page.getByTestId("scene").boundingBox();
+    const notes = await page.getByTestId("scene-notes").boundingBox();
+    if (!frame || !notes) throw new Error("장면이나 주석의 상자가 없다");
+    const { x, y, width, height } = frame;
+    return { x, y, width, withNotes: height + notes.height };
+  };
+  const before = await place();
 
   release();
   await expect(sceneCanvas(page)).toBeVisible();
@@ -122,7 +132,7 @@ test("(3) 3D 코드를 기다리는 동안 자리 표시가 보이고 배치가 
     "idle",
   );
   await expect(page.getByTestId("scene-loading")).toHaveCount(0);
-  expect(await page.getByTestId("scene").boundingBox()).toEqual(before);
+  expect(await place()).toEqual(before);
 });
 
 /** 3D 코드의 요청을 끊고 연다. */
