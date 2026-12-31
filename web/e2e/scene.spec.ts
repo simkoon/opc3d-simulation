@@ -107,8 +107,14 @@ test("(1b) 1280 x 720의 기본 구성에서 3D 화면은 페이지 스크롤이
       return root.scrollHeight - root.clientHeight;
     }),
   ).toBe(0);
-  // 장면 상자의 높이는 100dvh - 176px다.
-  expect((await scene(page).boundingBox())?.height).toBe(544);
+  // 장면 상자의 높이는 100dvh - 176px이고, 주석이 두 줄(32px)보다 높으면 그만큼 준다(D-44). 주석의
+  // 높이는 글꼴에 달려 있어 둘의 합을 본다(544 + 32).
+  const frame = await scene(page).boundingBox();
+  const notes = await page.getByTestId("scene-notes").boundingBox();
+  if (!frame || !notes) throw new Error("장면이나 주석의 상자가 없다");
+  expect(notes.height).toBeGreaterThanOrEqual(32);
+  expect(frame.height + notes.height).toBe(576);
+  expect(notes.y + notes.height).toBeLessThanOrEqual(720);
 });
 
 test("(2) 2D 분석으로 갔다가 돌아오고 주소가 따라간다", async ({ page }) => {

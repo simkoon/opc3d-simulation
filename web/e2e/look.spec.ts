@@ -420,32 +420,43 @@ async function openLevel(page: Page, address: string) {
   await expect(scene(page)).toHaveAttribute("data-result-version", /\d/);
 }
 
-/** 한 줄(`text-label`, 16px)의 안내가 둘째 줄이다. */
+/** 둘째 문단이 안내이고, 주석은 화면 안에 온전히 있다. */
 async function expectIsofocalLine(page: Page) {
   await expect(secondNote(page)).toHaveText(ko["note.isofocal"]);
   await expect(orientation(page)).toHaveCount(0);
-  await expect
-    .poll(async () => (await secondNote(page).boundingBox())?.height)
-    .toBe(16);
+  await expectNotesFit(page, "isofocal");
 }
 
-/** 주석은 두 줄(32px) 이하이고 720 안에서 끝나며 페이지가 스크롤되지 않는다. */
-async function expectTwoLines(page: Page, state: string) {
+/**
+ * 1280×720의 주석은 문단이 둘 이하이고 잘리지 않으며 720 안에서 끝나고 페이지가 스크롤되지 않는다.
+ * 문단 하나가 몇 줄인지는 글꼴에 달려 있다. 늘어난 만큼 장면 상자가 줄어 둘의 높이는 늘 576px이다
+ * (기준 글꼴에서 544 + 32, D-44).
+ */
+async function expectNotesFit(page: Page, state: string) {
   await expect(noteLines(page).first()).toContainText(ko["note.conceptual"]);
   expect(await noteLines(page).count(), state).toBeLessThanOrEqual(2);
+  expect(
+    await noteLines(page).evaluateAll((all) =>
+      all
+        .filter((p) => p.scrollHeight > p.clientHeight)
+        .map((p) => p.textContent),
+    ),
+    state,
+  ).toEqual([]);
   const box = await notes(page).boundingBox();
-  if (!box) throw new Error("주석의 상자가 없다");
-  expect(box.height, state).toBeLessThanOrEqual(32);
+  const frame = await scene(page).boundingBox();
+  if (!box || !frame) throw new Error("주석이나 장면의 상자가 없다");
   expect(box.y + box.height, state).toBeLessThanOrEqual(720);
+  expect(frame.height + box.height, state).toBe(576);
   const scroll = await page.evaluate(
     () =>
       document.documentElement.scrollHeight -
       document.documentElement.clientHeight,
   );
-  expect(scroll, state).toBeLessThanOrEqual(0);
+  expect(scroll, state).toBe(0);
 }
 
-test("(20) 1280×720의 어느 단계와 표시에서도 주석은 두 줄 이하이고 스크롤이 없다", async ({
+test("(20) 1280×720의 어느 단계와 표시에서도 주석은 문단 둘 이하가 온전히 보이고 스크롤이 없다", async ({
   page,
 }) => {
   test.slow();
@@ -463,7 +474,7 @@ test("(20) 1280×720의 어느 단계와 표시에서도 주석은 두 줄 이�
     "./?at=pattern&show=resist&dose=1.05",
   ]) {
     await openLevel(page, address);
-    await expectTwoLines(page, address);
+    await expectNotesFit(page, address);
   }
   // 렌즈의 주석은 퓨필에 그린 것을 말한다.
   await openLevel(page, "./?v=1&at=lens");
@@ -472,7 +483,7 @@ test("(20) 1280×720의 어느 단계와 표시에서도 주석은 두 줄 이�
   await open(page, "./?show=resist");
   await label(page, "laser").click();
   await at(page, "laser");
-  await expectTwoLines(page, "resist laser");
+  await expectNotesFit(page, "resist laser");
   await expect(secondNote(page)).toContainText(ko["note.wall"]);
   await expect(label(page, "laser")).toHaveAccessibleDescription(
     ko["part.laser.desc"]({ lambda: "193" }),
@@ -539,7 +550,7 @@ test("(22) 레지스트 표시의 둘째 줄은 레지스트의 두 문장이다
     }
     await expect(isofocal(page), address).toHaveCount(0);
     await expect(notes(page), address).not.toContainText(ko["note.orders"]);
-    await expectTwoLines(page, address);
+    await expectNotesFit(page, address);
   }
 });
 

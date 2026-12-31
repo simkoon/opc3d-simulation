@@ -635,6 +635,11 @@ test("(18) 플롯 밖으로 나온 손잡이 반쪽도 범례에 가리지 않�
   for (const orientation of ["horizontal", "vertical"] as const) {
     await page.getByTestId(`cutline-${orientation}`).click();
     for (const panel of ["mask", "aerial"] as const) {
+      // 토글을 누르며 페이지가 밀렸을 수 있다(글꼴이 넓으면 페이지가 길다). `elementFromPoint`는 화면
+      // 안의 점만 답하므로 재기 전에 플롯을 화면 가운데에 둔다.
+      await page
+        .getByTestId(`plot-${panel}`)
+        .evaluate((el) => el.scrollIntoView({ block: "center" }));
       const b = await box(page, `plot-${panel}`);
       const cx = b.x + b.width / 2;
       const cy = b.y + b.height / 2;
