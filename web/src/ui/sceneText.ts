@@ -12,6 +12,10 @@ import { PART_NAMES } from "./PartList";
 import { SCALE_TITLES } from "./ScaleBadge";
 import { LEVEL_NAMES } from "./ScaleLadder";
 
+/** 숫자 칸의 빈 값과 글자는 `NaN`으로 시나리오에 든다(D-07). 값 자리에 "NaN"을 읽지 않는다. */
+const spoken = (v: number, format: (v: number) => string): string =>
+  Number.isFinite(v) ? format(v) : t("compute.none");
+
 /** 코어의 카탈로그가 오기 전에는 값을 모르므로 null이다. */
 export function useSceneSummary(): string | null {
   const shape = useSimStore(selectShape);
@@ -22,8 +26,8 @@ export function useSceneSummary(): string | null {
   return t("scene.summary", {
     shape: t(`shape.${shape}`),
     preset: presetName(preset),
-    na: formatField(na, 2),
-    f: formatDim(defocus),
+    na: spoken(na, (v) => formatField(v, 2)),
+    f: spoken(defocus, formatDim),
   });
 }
 

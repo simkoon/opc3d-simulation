@@ -545,6 +545,30 @@ test("(15b) 카메라가 도착한 뒤 2D로 바꿔도 완료를 다시 알리�
   await expect(announced(page)).toHaveText(ko["status.done_sr"]);
 });
 
+test("(14b) 숫자가 아닌 입력에서 장면 요약은 NaN을 읽지 않는다", async ({
+  page,
+}) => {
+  await open(page);
+  const summary = page.getByTestId("scene-summary");
+  const sentence = (na: string, f: string) =>
+    ko["scene.summary"]({
+      shape: ko["shape.annular"],
+      preset: ko["preset.dense_ls.name"],
+      na,
+      f,
+    });
+  for (const [field, value, na, f] of [
+    ["na", "", ko["compute.none"], "0"],
+    ["defocus", "abc", ko["compute.none"], ko["compute.none"]],
+  ]) {
+    const input = page.getByTestId(`control-${field}-input`);
+    await input.fill(value);
+    await input.press("Enter");
+    await expect(summary).toHaveText(sentence(na, f));
+  }
+  await expect(summary).not.toContainText("NaN");
+});
+
 /** 지금부터 알림 문단에 새로 들어온 글을 모은다. */
 async function watchAnnounced(page: Page) {
   await announced(page).evaluate((element) => {
