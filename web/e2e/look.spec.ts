@@ -582,7 +582,7 @@ const apart = (a: number[], b: number[]) =>
     ? Math.max(...a.map((v, i) => Math.abs(v - b[i])))
     : Number.POSITIVE_INFINITY;
 
-test("(24) 기본 조건에서 디포커스와 확산 길이는 컨투어의 자리를 옮기지 않는다", async ({
+test("(24) 기본 조건에서 디포커스와 확산 길이는 컨투어의 자리를 0.5 px보다 많이 옮기지 않는다", async ({
   page,
 }) => {
   test.slow();
@@ -626,4 +626,53 @@ test("(25) 문장에 적힌 디포커스에서 + 쪽과 − 쪽 모두 대비가
       await center.innerText(),
     );
   }
+});
+
+// 안내는 최종 결과를 두고 잰 말이다(`compute/wasm.isofocal.test.ts`). 기본 조건의 밀집 L/S는 미리보기도
+// 최종과 같은 광원점을 쓰므로, 디포커스를 끄는 동안의 컨투어에도 같은 말이 선다. 이것이 깨지면 안내가
+// 재지 않은 미리보기 컨투어 위에 서게 된다.
+test("(26) 기본 조건에서 디포커스를 끄는 동안에도 안내가 서고 결과는 미리보기가 아니다", async ({
+  page,
+}) => {
+  await openLevel(page, "./");
+  await expectIsofocalLine(page);
+  const status = scene(page).getByTestId("result-status");
+  await expect(status).toHaveAttribute("data-quality", "final");
+  // 잠깐 스친 미리보기도 놓치지 않게 바뀐 값을 모두 적는다.
+  await status.evaluate((el) => {
+    const seen: (string | null)[] = [el.getAttribute("data-quality")];
+    Object.assign(window, { __quality: seen });
+    new MutationObserver(() => {
+      seen.push(el.getAttribute("data-quality"));
+    }).observe(el, { attributes: true, attributeFilter: ["data-quality"] });
+  });
+  const version = async () =>
+    Number(await scene(page).getAttribute("data-result-version"));
+  const before = await version();
+
+  const slider = page.getByTestId("control-defocus-slider");
+  const thumb = slider.getByRole("slider");
+  await thumb.scrollIntoViewIfNeeded();
+  const track = await slider.boundingBox();
+  const knob = await thumb.boundingBox();
+  if (!track || !knob)
+    throw new Error("디포커스 슬라이더의 위치를 읽지 못했다");
+  const x = knob.x + knob.width / 2;
+  const y = knob.y + knob.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + track.width * 0.2, y, { steps: 10 });
+
+  // 누른 채다. 장면이 끄는 도중의 결과를 그렸고, 안내는 그대로다.
+  await expect.poll(version).toBeGreaterThan(before);
+  await expect(page.getByTestId("control-defocus-input")).not.toHaveValue("0");
+  await expectIsofocalLine(page);
+  await page.mouse.up();
+  await expect(status).toHaveAttribute("data-quality", "final");
+
+  const seen = await page.evaluate(
+    () => (window as unknown as { __quality: string[] }).__quality,
+  );
+  expect(seen).not.toContain("preview");
+  await expectIsofocalLine(page);
 });
