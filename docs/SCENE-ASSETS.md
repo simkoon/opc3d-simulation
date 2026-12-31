@@ -15,7 +15,7 @@
 | 액침 후드 | 이 저장소의 코드로 만든 형상 (`web/src/scene/parts.ts`): 뒤쪽 절반의 두 단 고리(웨이퍼에서 5.5 cm 띄움), 고리가 잡는 물의 몸통, 그 아래의 물과 잘린 단면을 긋는 선 | 끝 렌즈와 웨이퍼 사이를 물(193 nm에서 n ≈ 1.44)로 채운다. [Wikipedia "Immersion lithography"](https://en.wikipedia.org/wiki/Immersion_lithography) | 자체 코드 | 고리를 실제보다 높이 띄우고 물의 아랫부분과 단면은 면 없이 선으로만 그린다. 웨이퍼 무늬의 가운데를 가리지 않기 위해서다. 물의 공급과 회수 구조는 그리지 않는다. 물의 모양과 크기는 예시다 |
 | 웨이퍼 스테이지 | 이 저장소의 코드로 만든 형상 (`web/src/scene/parts.ts`): 레일, 블록, 거울 막대, 척, 원판 | 웨이퍼 지름 300 mm. [Wikipedia "Wafer (electronics)"](https://en.wikipedia.org/wiki/Wafer_(electronics)), SEMI M1 | 자체 코드 | 원판의 지름만 실제 값이다. 장비 단계에서는 노치를 그리지 않는다 |
 | 받침 뼈대 | 이 저장소의 코드로 만든 형상 (`web/src/scene/parts.ts`): 뒤의 기둥과 발, 조명계·레티클 스테이지·경통에 닿는 팔 | 없음(부품이 뜨지 않게 받치는 그림) | 자체 코드 | 실제 장비의 프레임, 방진, 덮개를 그리지 않는다. 레이저는 바닥에 서므로 받치는 장과 다리가 없다 |
-| 바닥 | 이 저장소의 코드로 만든 형상 (`web/src/scene/dimensions.ts`, `levels/MachineLevel.tsx`): 반지름 4 m의 원판과 1 m 간격의 옅은 격자. 반지름 1.2 m부터 바탕색으로 사라진다. 접촉 그림자는 한 번 굽는다 | 없음(크기를 가늠하게 하는 그림) | 자체 코드. 그림자는 drei `ContactShadows`(MIT) | 클린룸의 바닥을 그리지 않는다 |
+| 바닥 | 이 저장소의 코드로 만든 형상 (`web/src/scene/dimensions.ts`, `levels/MachineLevel.tsx`): 반지름 4 m의 원판과 1 m 간격의 옅은 격자. 반지름 1.2 m부터 바탕색으로 사라진다. 접촉 그림자는 한 번 굽는다 | 없음(크기를 가늠하게 하는 그림) | 자체 코드. 그림자는 drei `ContactShadows`(MIT)의 방식을 따라 다시 쓴 자체 코드(`web/src/scene/Environment.tsx`의 `createShadow`)이고, three의 흐림 셰이더 둘(MIT)을 쓴다 | 클린룸의 바닥을 그리지 않는다 |
 
 ## 재질과 계산 결과의 모습
 
