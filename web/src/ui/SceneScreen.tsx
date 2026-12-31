@@ -172,12 +172,15 @@ export function SceneScreen({
 
   return (
     // 1280px 미만에서는 감싼 상자 없이 `main`의 자식이 된다. 그래야 캔버스 블록이 사이드바 끝까지 붙어 있다.
-    <div className="flex w-full min-w-0 flex-col gap-2 max-xl:contents">
-      {/* 붙는 캔버스 블록(D-33). 바탕을 채워 아래로 지나가는 내용이 비치지 않는다. */}
+    // `absorb`(D-44)에서는 이 열의 높이 한도가 화면에서 정해진다. 100px = 헤더 40 + 단계 띠 48 + `main` 위
+    // 여백 8 + 여유 4. 주석이 길어지면 줄 수 있는 것은 장면 상자뿐이라 늘어난 만큼 장면 상자가 준다.
+    <div className="flex w-full min-w-0 flex-col gap-2 max-xl:contents absorb:max-h-[calc(100dvh-100px)]">
+      {/* 붙는 캔버스 블록(D-33). 바탕을 채워 아래로 지나가는 내용이 비치지 않는다. `absorb`에서는 감싼
+        상자 없이 사다리와 장면 상자가 열의 자식이 된다. 그래야 장면 상자가 주석과 높이를 나눈다. */}
       <div
         ref={block}
         data-testid="scene-block"
-        className="flex min-w-0 flex-col gap-2 bg-page stick:sticky stick:top-0 stick:z-10 stick:py-1"
+        className="flex min-w-0 flex-col gap-2 bg-page stick:sticky stick:top-0 stick:z-10 stick:py-1 absorb:contents"
       >
         <ScaleLadder />
         {/* biome-ignore lint/a11y/useSemanticElements: fieldset은 폼 묶음이다. 여기는 그림의 묶음이다. */}
@@ -197,7 +200,7 @@ export function SceneScreen({
           data-camera={arrived === view.at && !busy ? "idle" : "moving"}
           data-show={view.show}
           data-section={view.section ? "1" : "0"}
-          className={`relative h-[clamp(260px,48dvh,480px)] w-full overflow-hidden rounded-lg border border-line bg-page xl:h-[clamp(360px,calc(100dvh-176px),820px)] ${focusRing}`}
+          className={`relative h-[clamp(260px,48dvh,480px)] w-full overflow-hidden rounded-lg border border-line bg-page xl:h-[clamp(360px,calc(100dvh-176px),820px)] absorb:min-h-[360px] ${focusRing}`}
         >
           {lost ? (
             <SceneError lost onRetry={redraw} onAnalysis={toAnalysis} />
