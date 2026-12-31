@@ -6,8 +6,8 @@ export type Tier = "high" | "low";
 /** 첫 이동의 평균 프레임 간격이 이 값(ms)을 넘으면 낮춘다. 30 fps의 간격이다. */
 export const TIER_FRAME_MS = 33;
 /**
- * 첫 값을 버리고 남아야 하는 간격의 수. 800 ms의 이동은 한 프레임이 160 ms인 기기에서도 다섯 프레임이라
- * 넷이 남는다. 이보다 적으면 정하지 않고 다음 이동을 본다.
+ * 평균으로 정하는 데 필요한 간격의 수(첫 값을 버린 뒤). 800 ms의 이동은 한 프레임이 160 ms인 기기에서도
+ * 다섯 프레임이라 넷이 남는다. 이보다 적으면 남은 것이 모두 아주 느릴 때만 정한다.
  */
 export const TIER_MIN_FRAMES = 4;
 /**
@@ -15,14 +15,24 @@ export const TIER_MIN_FRAMES = 4;
  * 않게 한다. 정말 느린 기기는 모든 간격이 상한이라 그대로 걸린다.
  */
 const SAMPLE_CAP_MS = 100;
+/**
+ * 간격이 `TIER_MIN_FRAMES`개보다 적어도 `low`로 정하는 데 필요한 수. 하나는 빠른 기기의 한 번의 멈춤일
+ * 수 있어 둘이다.
+ */
+const SLOW_MIN_FRAMES = 2;
 
 /**
  * 이동 하나의 프레임 간격으로 단계를 정한다. 첫 값은 쉬다가 처음 돈 프레임이라 쉰 시간이 들어 있어
- * 버린다. 표본이 모자라면 null이다.
+ * 버린다. 남은 간격이 `TIER_MIN_FRAMES`개보다 적으면, `SLOW_MIN_FRAMES`개 이상이고 모두
+ * `SAMPLE_CAP_MS` 이상일 때 `low`다. 한 프레임이 수백 ms인 기기는 이동마다 두세 개만 남아, 다음 이동을
+ * 기다리면 끝내 낮추지 못한다. 그 밖에 표본이 모자라면 null이다.
  */
 export function decideTier(intervalsMs: readonly number[]): Tier | null {
   const samples = intervalsMs.slice(1);
-  if (samples.length < TIER_MIN_FRAMES) return null;
+  if (samples.length < TIER_MIN_FRAMES) {
+    const allSlow = samples.every((ms) => ms >= SAMPLE_CAP_MS);
+    return samples.length >= SLOW_MIN_FRAMES && allSlow ? "low" : null;
+  }
   const sum = samples.reduce((s, ms) => s + Math.min(ms, SAMPLE_CAP_MS), 0);
   return sum / samples.length > TIER_FRAME_MS ? "low" : "high";
 }

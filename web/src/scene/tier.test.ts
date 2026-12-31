@@ -29,21 +29,19 @@ describe("decideTier", () => {
   });
 
   // 800 ms의 이동에 프레임이 몇 개 남지 않는 기기다. 다음 이동도 같으므로 여기서 정한다.
-  it.each([
-    [[300, 300]],
-    [[250, 250, 250]],
-    [[100, 100]],
-  ])("goes low when the few samples %j are all very slow", (samples) => {
-    expect(decideTier([16, ...samples])).toBe("low");
-  });
+  it.each([[[300, 300]], [[250, 250, 250]], [[100, 100]]])(
+    "goes low when the few samples %j are all very slow",
+    (samples) => {
+      expect(decideTier([16, ...samples])).toBe("low");
+    },
+  );
 
-  it.each([
-    [[300]],
-    [[16, 300, 300]],
-    [[99, 300]],
-  ])("does not decide from %j", (samples) => {
-    expect(decideTier([16, ...samples])).toBeNull();
-  });
+  it.each([[[300]], [[16, 300, 300]], [[99, 300]]])(
+    "does not decide from %j",
+    (samples) => {
+      expect(decideTier([16, ...samples])).toBeNull();
+    },
+  );
 
   it("is not tipped by one pause in an otherwise fast drag", () => {
     // 끌다가 손을 멈추면 그 시간이 다음 간격에 통째로 들어온다.
