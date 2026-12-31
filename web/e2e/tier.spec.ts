@@ -141,6 +141,38 @@ test("(2) 첫 카메라 이동이 느리면 low로 낮추고 되올리지 않는
   await expect(scene(page)).toHaveAttribute("data-environment", "0");
 });
 
+test("(2c) 이동 중에 페이지가 숨었으면 그 이동으로는 정하지 않는다", async ({
+  page,
+}) => {
+  await pretendHardwareGpu(page);
+  await open(page);
+  await expect(scene(page)).toHaveAttribute("data-tier", "high");
+  await throttle(page, 6);
+
+  // 이동이 시작된 뒤에 탭이 숨었다가 돌아온 것처럼 알린다.
+  await page.evaluate(async () => {
+    const button = document.querySelector('[data-testid="rail-mask"]');
+    (button as HTMLElement).click();
+    await new Promise((done) => setTimeout(done, 0));
+    for (const state of ["hidden", "visible"]) {
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => state,
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }
+  });
+  await idle(page);
+  // 잰 것이 있으면 다음 프레임에 넘긴다.
+  await page.waitForTimeout(1500);
+  await expect(scene(page)).toHaveAttribute("data-tier", "high");
+
+  // 그 뒤의 이동은 그대로 잰다.
+  await page.getByTestId("rail-source").click();
+  await idle(page);
+  await expect(scene(page)).toHaveAttribute("data-tier", "low");
+});
+
 /** 결과 데이터의 해상도를 말하는 속성 */
 const resultShape = async (page: Page) =>
   Object.fromEntries(
