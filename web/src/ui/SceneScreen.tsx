@@ -256,9 +256,10 @@ export function SceneScreen({
         </div>
       </div>
       <div className="flex min-w-0 flex-col gap-2">
-        {/* 600px보다 좁은 화면의 글과 컨트롤. 장면이 올라온 뒤에만 있다. 배지의 둘째 줄과 두께가 먼저이고,
-            컨트롤의 순서는 장면 위에서와 같으며 부품 목록이 끝에 선다. */}
-        {phone && tier !== null && (
+        {/* 600px보다 좁은 화면의 글과 컨트롤. 장면이 올라온 뒤에만 있고, context를 잃은 동안에는 명령을 들을
+            장면이 없어 함께 없다. 배지의 둘째 줄과 두께가 먼저이고, 컨트롤의 순서는 장면 위에서와 같으며 부품
+            목록이 끝에 선다. */}
+        {phone && tier !== null && !lost && (
           <div className="flex flex-col items-center gap-2">
             <div className="w-full text-label">
               <ScaleNote />
@@ -276,7 +277,7 @@ export function SceneScreen({
           </div>
         )}
         <LegendBelow />
-        <SectionBelow />
+        {!lost && <SectionBelow />}
         <SceneNotes partNote={partNote} lowQuality={tier === "low"} />
       </div>
     </div>

@@ -313,6 +313,29 @@ test("(5) context가 돌아오지 않으면 다시 그리기와 2D 분석을 준
   await expect(page.getByTestId("screen-2d")).toBeFocused();
 });
 
+test("(5b) 폰 폭에서 context를 잃으면 장면 컨트롤이 함께 사라진다", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, "./?at=pattern&show=resist&sec=1");
+  // 장면 상자 아래의 컨트롤. 명령을 들을 장면이 없으면 함께 사라져야 한다.
+  const controls = [
+    "view-buttons",
+    "show-light",
+    "section-toggle",
+    "section-position-input",
+  ].map((id) => page.getByTestId(id));
+  for (const control of controls) await expect(control).toBeVisible();
+
+  await lose(page, false);
+  await expect(page.getByTestId("scene-error")).toBeVisible();
+  for (const control of controls) await expect(control).toHaveCount(0);
+
+  await page.getByTestId("scene-retry").click();
+  await expect(page.getByTestId("scene-error")).toHaveCount(0);
+  for (const control of controls) await expect(control).toBeVisible();
+});
+
 /** 값을 바꾸고 장면이 그 결과를 그릴 때까지 기다린다. */
 async function redraw(page: Page, change: () => Promise<unknown>) {
   const before = Number(await attr(page, "data-result-version"));
