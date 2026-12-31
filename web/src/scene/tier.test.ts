@@ -20,11 +20,29 @@ describe("decideTier", () => {
     expect(TIER_FRAME_MS).toBe(33);
   });
 
-  it("does not decide with fewer than TIER_MIN_FRAMES samples", () => {
-    const short = Array(TIER_MIN_FRAMES).fill(100);
+  it("does not decide with fewer than TIER_MIN_FRAMES fast samples", () => {
+    const short = Array(TIER_MIN_FRAMES).fill(16);
     expect(decideTier(short)).toBeNull();
-    expect(decideTier([...short, 100])).toBe("low");
+    expect(decideTier([...short, 16])).toBe("high");
+    expect(decideTier(Array(TIER_MIN_FRAMES + 1).fill(100))).toBe("low");
     expect(decideTier([])).toBeNull();
+  });
+
+  // 800 ms의 이동에 프레임이 몇 개 남지 않는 기기다. 다음 이동도 같으므로 여기서 정한다.
+  it.each([
+    [[300, 300]],
+    [[250, 250, 250]],
+    [[100, 100]],
+  ])("goes low when the few samples %j are all very slow", (samples) => {
+    expect(decideTier([16, ...samples])).toBe("low");
+  });
+
+  it.each([
+    [[300]],
+    [[16, 300, 300]],
+    [[99, 300]],
+  ])("does not decide from %j", (samples) => {
+    expect(decideTier([16, ...samples])).toBeNull();
   });
 
   it("is not tipped by one pause in an otherwise fast drag", () => {
