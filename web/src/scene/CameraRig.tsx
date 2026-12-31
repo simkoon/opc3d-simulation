@@ -43,6 +43,7 @@ import {
   ZOOM_RANGE,
   ZOOM_STEP,
 } from "./controls";
+import { noSamples, sampleFrame } from "./tier";
 import type { SceneResult } from "./useResult";
 
 /**
@@ -113,8 +114,8 @@ export function CameraRig({
   /** 페이지가 휠을 가져갔다. */
   onWheelBlocked: () => void;
   /**
-   * 카메라 이동 하나가 끝나면 그동안의 프레임 간격(ms)을 넘긴다. 첫 값에는 쉬던 시간이 들어 있다.
-   * 끌기는 재지 않는다. null이면 재지 않는다.
+   * 카메라 이동 하나가 끝나면 그 이동의 프레임 간격(ms)을 넘긴다(`sampleFrame`). 끌기는 재지 않는다.
+   * null이면 재지 않는다.
    */
   onFrameSample: ((intervalsMs: number[]) => void) | null;
 }) {
@@ -152,11 +153,9 @@ export function CameraRig({
   /** 손을 뗐다. 다음 프레임에 알린다. */
   const released = useRef(false);
   /** 지금 이동에서 모은 프레임 간격 */
-  const intervals = useRef<number[]>([]);
+  const samples = useRef(noSamples());
   /** 새 장면이 올라가는 중. 셰이더를 컴파일하느라 멈춘 시간은 재지 않는다. */
   const mounting = useRef(false);
-  /** 새 장면이 올라간 뒤의 첫 간격은 버린다. */
-  const skipInterval = useRef(false);
 
   /** 입력을 받거나 끈다. 컨트롤의 setter가 touch-action을 고쳐 쓰므로 다시 덮는다. */
   const setInput = useCallback(
@@ -339,7 +338,8 @@ export function CameraRig({
         frame.current = requestAnimationFrame(() => {
           swapping.current = false;
           mounting.current = false;
-          skipInterval.current = true;
+          // 올라가는 중이던 시간은 다음 프레임의 간격에 넣지 않는다.
+          samples.current.since = null;
           show("1", true);
           c.smoothTime = SMOOTH_TIME_S / 2;
           go(poseOf(station), true);
@@ -362,6 +362,7 @@ export function CameraRig({
       cancel();
       c.smoothTime = SMOOTH_TIME_S;
       goal.current = station;
+      if (document.visibilityState === "hidden") samples.current.hidden = true;
       const next = levelOf(station);
       const instant = !placed.current || reduced.current;
 
@@ -612,17 +613,32 @@ export function CameraRig({
     [cancel],
   );
 
+  // 탭 전환 동안 멈춘 시간이 빠른 기기를 `low`로 낮추지 않게, 그 이동은 버린다.
+  useEffect(() => {
+    const onVisibility = () => {
+      const sampling = goal.current !== null || samples.current.since !== null;
+      if (document.visibilityState === "hidden" && sampling) {
+        samples.current.hidden = true;
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+
   // 컨트롤의 갱신(우선순위 -1) 다음, 그리기 직전이다.
-  useFrame((_, delta) => {
+  useFrame(({ internal }) => {
     // 화질을 정하는 측정(D-33): 프레임이 이어지는 카메라 이동의 간격만 모은다. 끄는 동안의 프레임은
     // 손이 움직일 때만 생겨, 그 간격은 기기의 속도가 아니라 손의 속도다.
-    if (onFrameSample === null) intervals.current = [];
-    else if (goal.current !== null) {
-      if (skipInterval.current) skipInterval.current = false;
-      else if (!mounting.current) intervals.current.push(delta * 1000);
-    } else if (intervals.current.length > 0) {
-      onFrameSample(intervals.current);
-      intervals.current = [];
+    if (onFrameSample === null) samples.current = noSamples();
+    else {
+      const intervalsMs = sampleFrame(samples.current, {
+        nowMs: performance.now(),
+        moving: goal.current !== null,
+        mounting: mounting.current,
+        // 컨트롤의 갱신이 다음 프레임을 예약했으면 남은 프레임이 이번 것보다 많다.
+        continues: internal.frames > 1,
+      });
+      if (intervalsMs) onFrameSample(intervalsMs);
     }
     const station = arriving.current;
     if (station !== null) {
